@@ -1,0 +1,901 @@
+"""Camada de dados: SQLite local com categorias e lançamentos."""
+import json
+import re
+import sqlite3
+from contextlib import contextmanager
+from datetime import date
+from pathlib import Path
+
+DB_PADRAO = Path(__file__).parent / "dados" / "financas.db"
+
+TIPOS = ("entrada", "saida")
+CATEGORIA_INTERNA = "Transferência entre contas"  # não conta como entrada nem saída
+
+CATEGORIAS_INICIAIS = [
+    ("Salário", "entrada"),
+    ("Rendimentos", "entrada"),
+    ("PIX", "entrada"),
+    ("Outras receitas", "entrada"),
+    ("Moradia", "saida"),
+    ("Mercado", "saida"),
+    ("Alimentação", "saida"),
+    ("Farmácia", "saida"),
+    ("Pet", "saida"),
+    ("Carro", "saida"),
+    ("Cartão de crédito", "saida"),
+    ("Internet/Celular", "saida"),
+    ("PIX", "saida"),
+    ("Transporte", "saida"),
+    ("Saúde", "saida"),
+    ("Educação", "saida"),
+    ("Lazer", "saida"),
+    ("Assinaturas", "saida"),
+    ("Compras", "saida"),
+    ("Contas e serviços", "saida"),
+    ("Outras despesas", "saida"),
+]
+
+# Regras da versão 1 (usadas só para reconhecer o que não foi aprendido)
+REGRAS_V1 = {"SALARIO", "RENDIMENTO", "REND PAGO", "TARIFA", "DROGASIL", "DROGA RAIA",
+             "FARMACIA", "ODONTO", "PSICOLOG", "POSTO", "PARK", "UBER", "99APP", "IFOOD",
+             "RESTAURANTE", "SUPERMERCADO", "NETFLIX", "SPOTIFY"}
+
+def _regras_pessoais():
+    """Regras de quem usa o app (lojas, planos de saúde etc.), guardadas fora do código em
+    regras_pessoais.json, para não irem junto quando o programa é compartilhado/atualizado."""
+    arq = Path(__file__).parent / "regras_pessoais.json"
+    if not arq.exists():
+        return []
+    try:
+        return [tuple(r) for r in json.loads(arq.read_text(encoding="utf-8"))]
+    except Exception:
+        return []
+
+
+# Regras fixas: palavra da descrição (sem acento, maiúsculas) -> categoria.
+# A palavra precisa aparecer inteira. "VETERINARI*" casa com qualquer palavra que começa assim,
+# "*PET" com qualquer palavra que termina assim.
+REGRAS_PADRAO = [
+    # regras gerais
+    ("MC DONALDS", "Alimentação"),
+    ("VETERINARI*", "Pet"), ("PET", "Pet"), ("*PET", "Pet"), ("COBASI", "Pet"), ("RACOES", "Pet"),
+    ("RACAO", "Pet"), ("PETZ", "Pet"),
+    ("CENTRO MEDICO", "Saúde"), ("SERVICOS MEDICOS", "Saúde"),
+    ("IOF", "Contas e serviços"),
+    ("PORTOSEG", "Cartão de crédito"), ("ITAU MC", "Cartão de crédito"),
+    ("INSS", "Salário"), ("SALARIO", "Salário"),
+    ("RENDIMENTO*", "Rendimentos"), ("REND PAGO", "Rendimentos"),
+    ("VIVO", "Internet/Celular"),
+    ("DETRAN", "Carro"), ("IPVA", "Carro"),
+    ("SONY*", "Jogos"), ("PLAYSTATION*", "Jogos"), ("STEAM*", "Jogos"),
+    ("AMAZONPRIME*", "Assinaturas"), ("AMAZON PRIME", "Assinaturas"), ("DISCORD*", "Assinaturas"),
+    ("IFD", "Alimentação"), ("MERCADOLIVRE*", "Mercado Livre"), ("MERCADO LIVRE", "Mercado Livre"),
+    ("DROGARIA*", "Farmácia"), ("DROGASIL*", "Farmácia"), ("DROGA RAIA", "Farmácia"),
+    ("FARMACIA*", "Farmácia"),
+    # lojas comuns em faturas de cartão
+    ("DELL", "Eletrônicos"), ("PANINI", "Mangás"), ("AETHON*", "Assinaturas"),
+    ("SALGADO*", "Alimentação"), ("BATTLENET*", "Jogos"), ("JASTUSA*", "Jogos"), ("PLAYSTATI*", "Jogos"),
+    ("AUTOPOSTO*", "Transporte"), ("ESTACIO*", "Transporte"), ("ESTACIONAMENTO*", "Transporte"), ("PARK*", "Transporte"),
+    ("AMAZON*", "Compras"),
+    # complementares
+    ("FATURA", "Cartão de crédito"), ("IFOOD", "Alimentação"), ("RESTAURANTE*", "Alimentação"),
+    ("ODONTO*", "Saúde"), ("PSICOLOG*", "Saúde"), ("TARIFA", "Contas e serviços"),
+    ("POSTO", "Transporte"), ("*PARK", "Transporte"), ("UBER", "Transporte"),
+    ("SUPERMERCADO*", "Mercado"), ("NETFLIX", "Assinaturas"), ("SPOTIFY", "Assinaturas"),
+]
+REGRAS_PADRAO += _regras_pessoais()
+
+
+def regra_casa(padrao, descricao_normalizada):
+    p = padrao.strip()
+    inicio, fim = r"\b", r"\b"
+    if p.startswith("*"):
+        p, inicio = p[1:], r""
+    if p.endswith("*"):
+        p, fim = p[:-1], r""
+    if not p:
+        return False
+    return re.search(inicio + re.escape(p) + fim, descricao_normalizada) is not None
+
+
+class Banco:
+    def __init__(self, caminho=DB_PADRAO, chave=None):
+        """chave: com ela, o banco fica só cifrado no disco (financas.db.cripto) e é aberto na memória."""
+        self.caminho = Path(caminho)
+        self.caminho.parent.mkdir(parents=True, exist_ok=True)
+        self.chave = chave
+        if chave:
+            import threading
+            import cofre
+            self._cifrado = cofre.caminho_banco_cifrado(self.caminho)
+            if not self._cifrado.exists() and self.caminho.exists():
+                raise PermissionError("Este perfil não está mais protegido por senha. Troque de perfil e entre de novo.")
+            self._trava = threading.RLock()
+            self._mem = sqlite3.connect(":memory:", check_same_thread=False)
+            if self._cifrado.exists():
+                self._mem.deserialize(cofre.decifrar(self._cifrado.read_bytes(), chave))
+        self._criar_tabelas()
+        if chave:
+            self._salvar_cifrado()
+
+    def _salvar_cifrado(self):
+        import cofre
+        cofre.gravar(self.caminho, self._mem.serialize(), self.chave)
+
+    @contextmanager
+    def _conexao(self):
+        if self.chave:
+            with self._trava:
+                con = self._mem
+                con.row_factory = sqlite3.Row
+                con.execute("PRAGMA foreign_keys = ON")
+                antes = con.total_changes
+                try:
+                    yield con
+                    con.commit()
+                except BaseException:
+                    con.rollback()
+                    raise
+                if con.total_changes != antes:
+                    self._salvar_cifrado()
+            return
+        import cofre
+        if cofre.caminho_banco_cifrado(self.caminho).exists():
+            raise PermissionError("Este perfil agora é protegido por senha. Troque de perfil e entre de novo.")
+        con = sqlite3.connect(self.caminho)
+        con.row_factory = sqlite3.Row
+        con.execute("PRAGMA foreign_keys = ON")
+        try:
+            yield con
+            con.commit()
+        finally:
+            con.close()
+
+    def _criar_tabelas(self):
+        with self._conexao() as con:
+            con.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS categorias (
+                    id INTEGER PRIMARY KEY,
+                    nome TEXT NOT NULL,
+                    tipo TEXT NOT NULL CHECK (tipo IN ('entrada','saida')),
+                    UNIQUE (nome, tipo)
+                );
+                CREATE TABLE IF NOT EXISTS lancamentos (
+                    id INTEGER PRIMARY KEY,
+                    data TEXT NOT NULL,
+                    descricao TEXT NOT NULL,
+                    valor REAL NOT NULL CHECK (valor > 0),
+                    tipo TEXT NOT NULL CHECK (tipo IN ('entrada','saida')),
+                    categoria_id INTEGER NOT NULL REFERENCES categorias(id),
+                    origem TEXT NOT NULL DEFAULT 'manual',
+                    criado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_lanc_data ON lancamentos(data);
+                CREATE TABLE IF NOT EXISTS regras (
+                    id INTEGER PRIMARY KEY,
+                    padrao TEXT NOT NULL UNIQUE,
+                    categoria_id INTEGER NOT NULL REFERENCES categorias(id) ON DELETE CASCADE
+                );
+                """
+            )
+            if con.execute("SELECT COUNT(*) FROM categorias").fetchone()[0] == 0:
+                con.executemany(
+                    "INSERT INTO categorias (nome, tipo) VALUES (?, ?)",
+                    CATEGORIAS_INICIAIS,
+                )
+            colunas = {r[1] for r in con.execute("PRAGMA table_info(lancamentos)")}
+            if "chave_importacao" not in colunas:
+                con.execute("ALTER TABLE lancamentos ADD COLUMN chave_importacao TEXT")
+            con.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_lanc_chave ON lancamentos(chave_importacao)"
+            )
+            con.execute(
+                "INSERT OR IGNORE INTO categorias (nome, tipo) VALUES ('Rendimentos', 'entrada')"
+            )
+            # corrige importações antigas que trouxeram lançamentos agendados (futuros):
+            # um extrato não tem lançamento realizado depois do dia em que foi importado
+            con.execute(
+                "DELETE FROM lancamentos WHERE origem != 'manual'"
+                " AND chave_importacao IS NOT NULL AND data > date(criado_em, '-3 hours')"
+            )
+            if con.execute("PRAGMA user_version").fetchone()[0] < 2:
+                self._migrar_v2(con)
+                con.execute("PRAGMA user_version = 2")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 3:
+                self._migrar_v3(con)
+                con.execute("PRAGMA user_version = 3")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 4:
+                self._migrar_v4(con)
+                con.execute("PRAGMA user_version = 4")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 5:
+                self._sincronizar_regras_padrao(con)
+                con.execute("PRAGMA user_version = 5")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 6:
+                self._migrar_v6(con)
+                con.execute("PRAGMA user_version = 6")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 7:
+                self._migrar_v7(con)
+                con.execute("PRAGMA user_version = 7")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 8:
+                # categoria Jogos (Sony/PlayStation/Steam) e regras vindas da fatura do cartão
+                con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES ('Jogos', 'saida')")
+                self._sincronizar_regras_padrao(con)
+                con.execute("PRAGMA user_version = 8")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 9:
+                con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES ('Mercado Livre', 'saida')")
+                self._sincronizar_regras_padrao(con)
+                con.execute("PRAGMA user_version = 9")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 10:
+                # faturas do cartão 2026: categorias Eletrônicos e Mangás e novas regras
+                for nome in ("Eletrônicos", "Mangás"):
+                    con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, 'saida')", (nome,))
+                self._sincronizar_regras_padrao(con)
+                con.execute("PRAGMA user_version = 10")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 11:
+                # faturas de cartão de crédito (importadas mês a mês)
+                con.executescript(
+                    """
+                    CREATE TABLE IF NOT EXISTS faturas (
+                        id INTEGER PRIMARY KEY,
+                        banco TEXT NOT NULL,
+                        cartao TEXT NOT NULL,
+                        vencimento TEXT NOT NULL,
+                        emissao TEXT NOT NULL,
+                        total_fatura REAL NOT NULL,
+                        total_lancamentos REAL NOT NULL,
+                        arquivo TEXT,
+                        importado_em TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                        UNIQUE (banco, cartao, vencimento)
+                    );
+                    CREATE TABLE IF NOT EXISTS fatura_itens (
+                        id INTEGER PRIMARY KEY,
+                        fatura_id INTEGER NOT NULL REFERENCES faturas(id) ON DELETE CASCADE,
+                        data TEXT NOT NULL,
+                        descricao TEXT NOT NULL,
+                        parcela TEXT NOT NULL DEFAULT '',
+                        valor REAL NOT NULL,
+                        internacional INTEGER NOT NULL DEFAULT 0,
+                        categoria_id INTEGER NOT NULL REFERENCES categorias(id)
+                    );
+                    CREATE INDEX IF NOT EXISTS idx_fatura_itens ON fatura_itens(fatura_id);
+                    """
+                )
+                self._sincronizar_regras_padrao(con)
+                con.execute("PRAGMA user_version = 11")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 12:
+                # poupança confirmada: transferência para a própria conta com /500 no final
+                from importador import POUPANCA, RE_CONTA_POUPANCA
+                con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, 'saida')", (POUPANCA,))
+                cid = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = 'saida'", (POUPANCA,)).fetchone()[0]
+                for lid, desc in con.execute("SELECT id, descricao FROM lancamentos WHERE tipo = 'saida'").fetchall():
+                    if RE_CONTA_POUPANCA.search(desc):
+                        con.execute("UPDATE lancamentos SET categoria_id = ?, pessoa = ? WHERE id = ?", (cid, POUPANCA, lid))
+                con.execute("PRAGMA user_version = 12")
+
+    def _migrar_v7(self, con):
+        """Categoria "Provável poupança" (conta nos totais) e tabelas de orçamento."""
+        from importador import PROVAVEL_POUPANCA, classificar_forma
+
+        con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, 'saida')", (PROVAVEL_POUPANCA,))
+        cid = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = 'saida'",
+                          (PROVAVEL_POUPANCA,)).fetchone()[0]
+        genericas = "('Outras despesas', 'PIX')"
+        for lid, desc, tipo, cat in con.execute(
+            "SELECT l.id, l.descricao, l.tipo, c.nome FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
+            " WHERE l.forma = 'Transferência'"
+        ).fetchall():
+            forma, pessoa = classificar_forma(desc)
+            if pessoa == PROVAVEL_POUPANCA:
+                con.execute("UPDATE lancamentos SET pessoa = ? WHERE id = ?", (pessoa, lid))
+                if tipo == "saida" and cat in ("Outras despesas", "PIX"):
+                    con.execute("UPDATE lancamentos SET categoria_id = ? WHERE id = ?", (cid, lid))
+        con.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS orcamento (
+                categoria_id INTEGER PRIMARY KEY REFERENCES categorias(id) ON DELETE CASCADE,
+                valor REAL NOT NULL CHECK (valor >= 0)
+            );
+            CREATE TABLE IF NOT EXISTS orcamento_historico (
+                id INTEGER PRIMARY KEY,
+                categoria_id INTEGER NOT NULL REFERENCES categorias(id) ON DELETE CASCADE,
+                valor_anterior REAL,
+                valor_novo REAL,
+                alterado_em TEXT NOT NULL DEFAULT (datetime('now', '-3 hours'))
+            );
+            """
+        )
+
+    # ---------- Orçamento ----------
+    def obter_orcamento(self):
+        """{categoria_id: valor mensal}."""
+        with self._conexao() as con:
+            return {r[0]: r[1] for r in con.execute("SELECT categoria_id, valor FROM orcamento")}
+
+    def salvar_orcamento(self, valores):
+        """valores: {categoria_id: valor ou None}. None/0 remove. Registra cada mudança no histórico.
+        Retorna quantas categorias mudaram."""
+        atual = self.obter_orcamento()
+        mudou = 0
+        with self._conexao() as con:
+            for cid, novo in valores.items():
+                novo = round(float(novo), 2) if novo else None
+                antes = atual.get(cid)
+                if (antes or None) == novo:
+                    continue
+                if novo is None:
+                    con.execute("DELETE FROM orcamento WHERE categoria_id = ?", (cid,))
+                else:
+                    con.execute(
+                        "INSERT INTO orcamento (categoria_id, valor) VALUES (?, ?)"
+                        " ON CONFLICT(categoria_id) DO UPDATE SET valor = excluded.valor", (cid, novo))
+                con.execute(
+                    "INSERT INTO orcamento_historico (categoria_id, valor_anterior, valor_novo) VALUES (?, ?, ?)",
+                    (cid, antes, novo))
+                mudou += 1
+            con.execute(
+                "INSERT INTO config (chave, valor) VALUES ('orcamento_visto', '1')"
+                " ON CONFLICT(chave) DO UPDATE SET valor = '1'")
+        return mudou
+
+    def historico_orcamento(self):
+        with self._conexao() as con:
+            return [dict(r) for r in con.execute(
+                "SELECT h.alterado_em, c.nome AS categoria, h.valor_anterior, h.valor_novo"
+                " FROM orcamento_historico h JOIN categorias c ON c.id = h.categoria_id"
+                " ORDER BY h.id DESC")]
+
+    def orcamento_visto(self):
+        """True depois que a pessoa salvou o orçamento ou escolheu pular."""
+        with self._conexao() as con:
+            return con.execute("SELECT 1 FROM config WHERE chave = 'orcamento_visto'").fetchone() is not None
+
+    def pular_orcamento(self):
+        with self._conexao() as con:
+            con.execute(
+                "INSERT INTO config (chave, valor) VALUES ('orcamento_visto', '1')"
+                " ON CONFLICT(chave) DO UPDATE SET valor = '1'")
+
+    def _migrar_v6(self, con):
+        """Transferências entre contas do próprio titular (não contam nos totais) e PIX sem nome."""
+        con.execute("CREATE TABLE IF NOT EXISTS config (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)")
+        if "interna" not in {r[1] for r in con.execute("PRAGMA table_info(categorias)")}:
+            con.execute("ALTER TABLE categorias ADD COLUMN interna INTEGER NOT NULL DEFAULT 0")
+        for tipo in TIPOS:
+            con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, ?)", (CATEGORIA_INTERNA, tipo))
+        con.execute("UPDATE categorias SET interna = 1 WHERE nome = ?", (CATEGORIA_INTERNA,))
+        con.execute(
+            "UPDATE lancamentos SET pessoa = 'Desconhecido'"
+            " WHERE forma IN ('PIX', 'Transferência') AND (pessoa IS NULL OR pessoa = '')"
+        )
+
+    # ---------- Transferências entre contas próprias ----------
+    def nomes_internos(self):
+        """Nomes tratados como o próprio titular: PIX/transferências para eles não são gasto nem renda."""
+        with self._conexao() as con:
+            r = con.execute("SELECT valor FROM config WHERE chave = 'nomes_internos'").fetchone()
+        return json.loads(r[0]) if r else []
+
+    def _salvar_nomes_internos(self, nomes):
+        with self._conexao() as con:
+            con.execute(
+                "INSERT INTO config (chave, valor) VALUES ('nomes_internos', ?)"
+                " ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+                (json.dumps(nomes, ensure_ascii=False),),
+            )
+        return self.aplicar_transferencias_internas()
+
+    def adicionar_nome_interno(self, nome):
+        from importador import normalizar_texto
+
+        nome = (nome or "").strip()
+        nomes = self.nomes_internos()
+        if not nome or normalizar_texto(nome) in {normalizar_texto(n) for n in nomes}:
+            return 0
+        return self._salvar_nomes_internos(nomes + [nome])
+
+    def remover_nome_interno(self, nome):
+        return self._salvar_nomes_internos([n for n in self.nomes_internos() if n != nome])
+
+    def _eh_interno(self, pessoa, internos_norm):
+        from importador import normalizar_texto
+
+        return bool(pessoa) and normalizar_texto(pessoa) in internos_norm
+
+    def aplicar_transferencias_internas(self):
+        """Move PIX/transferências dos nomes internos para "Transferência entre contas" e
+        devolve à categoria sugerida os que deixaram de ser internos. Retorna quantos mudaram."""
+        from importador import normalizar_texto
+
+        internos = {normalizar_texto(n) for n in self.nomes_internos()}
+        mudou = 0
+        with self._conexao() as con:
+            cat_int = {r[1]: r[0] for r in con.execute("SELECT id, tipo FROM categorias WHERE interna = 1")}
+            for lid, desc, tipo, cid, pessoa in con.execute(
+                "SELECT id, descricao, tipo, categoria_id, pessoa FROM lancamentos"
+                " WHERE forma IN ('PIX', 'Transferência')"
+            ).fetchall():
+                if self._eh_interno(pessoa, internos):
+                    novo = cat_int.get(tipo)
+                elif cid in cat_int.values():
+                    novo = self._sugerir(con, desc, tipo, ignorar_internos=True)
+                else:
+                    continue
+                if novo and novo != cid:
+                    con.execute("UPDATE lancamentos SET categoria_id = ? WHERE id = ?", (novo, lid))
+                    mudou += 1
+        return mudou
+
+    def _sincronizar_regras_padrao(self, con):
+        """Grava as regras fixas, descarta escolhas aprendidas que as contrariam e recategoriza."""
+        for padrao, nome in REGRAS_PADRAO:
+            cid = con.execute("SELECT id FROM categorias WHERE nome = ?", (nome,)).fetchone()
+            if cid:
+                con.execute(
+                    "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 0)"
+                    " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id, automatica = 0",
+                    (padrao, cid[0]),
+                )
+        fixas = [p for p, _ in REGRAS_PADRAO]
+        for rid, padrao in con.execute("SELECT id, padrao FROM regras WHERE automatica = 1").fetchall():
+            if any(regra_casa(f, padrao) for f in fixas):
+                con.execute("DELETE FROM regras WHERE id = ?", (rid,))
+        self._aplicar_regras_fixas(con)
+
+    # ---------- Faturas de cartão ----------
+    def salvar_fatura(self, fatura, arquivo=None, categorias=None):
+        """Grava a fatura (substitui a mesma fatura importada antes). categorias: lista opcional
+        de categoria_id na ordem dos itens. Retorna (fatura_id, substituiu)."""
+        with self._conexao() as con:
+            antiga = con.execute(
+                "SELECT id FROM faturas WHERE banco = ? AND cartao = ? AND vencimento = ?",
+                (fatura.banco, fatura.cartao, fatura.vencimento.isoformat()),
+            ).fetchone()
+            anteriores = {}  # mantém categorias que a pessoa já tinha ajustado
+            if antiga:
+                for d, desc, parc, v, cid in con.execute(
+                    "SELECT data, descricao, parcela, valor, categoria_id FROM fatura_itens WHERE fatura_id = ?",
+                    (antiga[0],),
+                ):
+                    anteriores[(d, desc, parc, round(v, 2))] = cid
+                con.execute("DELETE FROM faturas WHERE id = ?", (antiga[0],))
+            cur = con.execute(
+                "INSERT INTO faturas (banco, cartao, vencimento, emissao, total_fatura, total_lancamentos, arquivo)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (fatura.banco, fatura.cartao, fatura.vencimento.isoformat(), fatura.emissao.isoformat(),
+                 fatura.total_fatura, fatura.total_lancamentos, str(arquivo) if arquivo else None),
+            )
+            fid = cur.lastrowid
+            for n, item in enumerate(fatura.itens):
+                cid = categorias[n] if categorias else None
+                if cid is None:
+                    cid = anteriores.get((item.data.isoformat(), item.descricao, item.parcela, round(item.valor, 2)))
+                if cid is None:
+                    cid = self._sugerir(con, item.descricao, "saida", ignorar_internos=True)
+                con.execute(
+                    "INSERT INTO fatura_itens (fatura_id, data, descricao, parcela, valor, internacional, categoria_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (fid, item.data.isoformat(), item.descricao, item.parcela, item.valor,
+                     int(item.internacional), cid),
+                )
+            return fid, bool(antiga)
+
+    def listar_faturas(self, ano=None, mes=None):
+        sql = "SELECT * FROM faturas"
+        args = ()
+        if ano and mes:
+            sql += " WHERE substr(vencimento, 1, 7) = ?"
+            args = (f"{ano:04d}-{mes:02d}",)
+        elif ano:
+            sql += " WHERE substr(vencimento, 1, 4) = ?"
+            args = (f"{ano:04d}",)
+        with self._conexao() as con:
+            return [dict(r) for r in con.execute(sql + " ORDER BY vencimento, cartao", args)]
+
+    def itens_fatura(self, fatura_ids):
+        if not fatura_ids:
+            return []
+        marcas = ",".join("?" * len(fatura_ids))
+        with self._conexao() as con:
+            return [dict(r) for r in con.execute(
+                "SELECT i.*, c.nome AS categoria, f.cartao, f.vencimento FROM fatura_itens i"
+                " JOIN categorias c ON c.id = i.categoria_id JOIN faturas f ON f.id = i.fatura_id"
+                f" WHERE i.fatura_id IN ({marcas}) ORDER BY f.vencimento, i.internacional, i.data, i.id",
+                tuple(fatura_ids),
+            )]
+
+    def mudar_categoria_item_fatura(self, item_id, categoria_id):
+        with self._conexao() as con:
+            con.execute("UPDATE fatura_itens SET categoria_id = ? WHERE id = ?", (categoria_id, item_id))
+
+    def excluir_fatura(self, fatura_id):
+        with self._conexao() as con:
+            con.execute("DELETE FROM faturas WHERE id = ?", (fatura_id,))
+
+    def _migrar_v4(self, con):
+        """Remove escolhas aprendidas que eram só eco de um erro da versão 1
+        (ex.: "POSTO" casava dentro de "IMPOSTO" e o IOF ia para Transporte)."""
+        v1 = {"POSTO": "Transporte", "PARK": "Transporte", "UBER": "Transporte", "TARIFA": "Contas e serviços",
+              "ODONTO": "Saúde", "PSICOLOG": "Saúde", "FARMACIA": "Saúde", "SALARIO": "Salário"}
+        for rid, padrao, cat in con.execute(
+            "SELECT r.id, r.padrao, c.nome FROM regras r JOIN categorias c ON c.id = r.categoria_id"
+            " WHERE r.automatica = 1"
+        ).fetchall():
+            for p, cv1 in v1.items():
+                if p in padrao and cat == cv1 and not re.search(rf"\b{p}", padrao):
+                    con.execute("DELETE FROM regras WHERE id = ?", (rid,))
+        for padrao, nome in REGRAS_PADRAO:
+            cid = con.execute("SELECT id FROM categorias WHERE nome = ?", (nome,)).fetchone()
+            if cid:
+                con.execute(
+                    "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 0)"
+                    " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id, automatica = 0",
+                    (padrao, cid[0]),
+                )
+        self._aplicar_regras_fixas(con)
+
+    def _migrar_v3(self, con):
+        """Categoria PIX: PIX que estavam em "Outras" passam para PIX."""
+        con.executemany("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, ?)",
+                        [("PIX", "entrada"), ("PIX", "saida")])
+        outras = "('Outras despesas', 'Outras receitas')"
+        con.execute(
+            "DELETE FROM regras WHERE automatica = 1 AND (padrao LIKE 'PIX %' OR padrao LIKE 'PAGAMENTO DE PIX%')"
+            f" AND categoria_id IN (SELECT id FROM categorias WHERE nome IN {outras})"
+        )
+        con.execute(
+            "UPDATE lancamentos SET categoria_id ="
+            " (SELECT id FROM categorias c WHERE c.nome = 'PIX' AND c.tipo = lancamentos.tipo)"
+            f" WHERE forma = 'PIX' AND categoria_id IN (SELECT id FROM categorias WHERE nome IN {outras})"
+        )
+
+    def _migrar_v2(self, con):
+        """Categorias e regras definidas pelo Leo, tipo de transação e pessoa do PIX."""
+        from importador import classificar_forma, normalizar
+
+        colunas = {r[1] for r in con.execute("PRAGMA table_info(lancamentos)")}
+        for col in ("forma", "pessoa"):
+            if col not in colunas:
+                con.execute(f"ALTER TABLE lancamentos ADD COLUMN {col} TEXT")
+        if "automatica" not in {r[1] for r in con.execute("PRAGMA table_info(regras)")}:
+            con.execute("ALTER TABLE regras ADD COLUMN automatica INTEGER NOT NULL DEFAULT 0")
+            marc = ",".join("?" * len(REGRAS_V1))
+            con.execute(f"UPDATE regras SET automatica = 1 WHERE padrao NOT IN ({marc})", list(REGRAS_V1))
+            con.execute(f"DELETE FROM regras WHERE padrao IN ({marc})", list(REGRAS_V1))
+        # "Alimentação fora" passa a se chamar "Alimentação"
+        if not con.execute("SELECT 1 FROM categorias WHERE nome='Alimentação' AND tipo='saida'").fetchone():
+            con.execute("UPDATE categorias SET nome='Alimentação' WHERE nome='Alimentação fora' AND tipo='saida'")
+        con.executemany("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, ?)", CATEGORIAS_INICIAIS)
+        for padrao, nome in REGRAS_PADRAO:
+            cid = con.execute("SELECT id FROM categorias WHERE nome = ?", (nome,)).fetchone()
+            if cid:
+                con.execute(
+                    "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 0)"
+                    " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id, automatica = 0",
+                    (padrao, cid[0]),
+                )
+        # regras aprendidas que contrariam as regras fixas novas deixam de valer
+        fixas = con.execute("SELECT padrao FROM regras WHERE automatica = 0").fetchall()
+        for rid, padrao in con.execute("SELECT id, padrao FROM regras WHERE automatica = 1").fetchall():
+            if any(regra_casa(f[0], padrao) for f in fixas):
+                con.execute("DELETE FROM regras WHERE id = ?", (rid,))
+        # preenche tipo de transação/pessoa e aplica as regras fixas ao que já foi importado
+        for lid, desc in con.execute("SELECT id, descricao FROM lancamentos").fetchall():
+            forma, pessoa = classificar_forma(desc)
+            con.execute("UPDATE lancamentos SET forma = ?, pessoa = ? WHERE id = ?", (forma, pessoa, lid))
+        self._aplicar_regras_fixas(con)
+
+    def _aplicar_regras_fixas(self, con):
+        """Recategoriza lançamentos importados que casam com uma regra fixa. Retorna quantos mudaram."""
+        from importador import normalizar
+
+        regras = con.execute(
+            "SELECT r.padrao, r.categoria_id, c.tipo FROM regras r JOIN categorias c ON c.id = r.categoria_id"
+            " WHERE r.automatica = 0 ORDER BY LENGTH(r.padrao) DESC"
+        ).fetchall()
+        mudou = 0
+        for lid, desc, tipo, cat in con.execute(
+            "SELECT id, descricao, tipo, categoria_id FROM lancamentos WHERE origem != 'manual'"
+        ).fetchall():
+            norm = normalizar(desc)
+            for padrao, cid, ctipo in regras:
+                if ctipo == tipo and regra_casa(padrao, norm):
+                    if cid != cat:
+                        con.execute("UPDATE lancamentos SET categoria_id = ? WHERE id = ?", (cid, lid))
+                        mudou += 1
+                    break
+        return mudou
+
+    def aplicar_regras_fixas(self):
+        with self._conexao() as con:
+            return self._aplicar_regras_fixas(con)
+
+    # ---------- Regras ----------
+    def listar_regras(self, automaticas=False):
+        with self._conexao() as con:
+            return [dict(r) for r in con.execute(
+                "SELECT r.id, r.padrao, c.nome AS categoria, c.tipo FROM regras r"
+                " JOIN categorias c ON c.id = r.categoria_id WHERE r.automatica = ? ORDER BY r.padrao",
+                (1 if automaticas else 0,))]
+
+    def criar_regra(self, padrao, categoria_id):
+        from importador import normalizar_texto
+
+        padrao = re.sub(r"\s+", " ", normalizar_texto(padrao or "")).strip()
+        padrao = re.sub(r"\d+", " ", padrao).strip()
+        if len(padrao.strip("*")) < 2:
+            raise ValueError("Informe uma palavra com pelo menos 2 letras.")
+        with self._conexao() as con:
+            con.execute(
+                "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 0)"
+                " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id, automatica = 0",
+                (padrao, categoria_id),
+            )
+            fixas = [padrao]
+            for rid, p in con.execute("SELECT id, padrao FROM regras WHERE automatica = 1").fetchall():
+                if any(regra_casa(f, p) for f in fixas):
+                    con.execute("DELETE FROM regras WHERE id = ?", (rid,))
+
+    def excluir_regra(self, regra_id):
+        with self._conexao() as con:
+            con.execute("DELETE FROM regras WHERE id = ?", (regra_id,))
+
+    # ---------- Categorias ----------
+    def listar_categorias(self, tipo=None):
+        sql = "SELECT id, nome, tipo FROM categorias"
+        args = ()
+        if tipo:
+            sql += " WHERE tipo = ?"
+            args = (tipo,)
+        sql += " ORDER BY tipo, nome"
+        with self._conexao() as con:
+            return [dict(r) for r in con.execute(sql, args)]
+
+    def criar_categoria(self, nome, tipo):
+        nome = nome.strip()
+        if not nome:
+            raise ValueError("Informe o nome da categoria.")
+        if tipo not in TIPOS:
+            raise ValueError("Tipo inválido.")
+        with self._conexao() as con:
+            try:
+                cur = con.execute(
+                    "INSERT INTO categorias (nome, tipo) VALUES (?, ?)", (nome, tipo)
+                )
+            except sqlite3.IntegrityError:
+                raise ValueError(f"A categoria '{nome}' já existe.")
+            return cur.lastrowid
+
+    def renomear_categoria(self, categoria_id, novo_nome):
+        novo_nome = novo_nome.strip()
+        if not novo_nome:
+            raise ValueError("Informe o nome da categoria.")
+        with self._conexao() as con:
+            try:
+                con.execute(
+                    "UPDATE categorias SET nome = ? WHERE id = ?",
+                    (novo_nome, categoria_id),
+                )
+            except sqlite3.IntegrityError:
+                raise ValueError(f"A categoria '{novo_nome}' já existe.")
+
+    def excluir_categoria(self, categoria_id):
+        with self._conexao() as con:
+            usados = con.execute(
+                "SELECT (SELECT COUNT(*) FROM lancamentos WHERE categoria_id = ?)"
+                " + (SELECT COUNT(*) FROM fatura_itens WHERE categoria_id = ?)",
+                (categoria_id, categoria_id),
+            ).fetchone()[0]
+            if usados:
+                raise ValueError(
+                    f"Esta categoria tem {usados} lançamento(s). "
+                    "Mova-os para outra categoria antes de excluir."
+                )
+            con.execute("DELETE FROM categorias WHERE id = ?", (categoria_id,))
+
+    # ---------- Lançamentos ----------
+    def _validar(self, con, data_, descricao, valor, tipo, categoria_id):
+        if not isinstance(data_, date):
+            raise ValueError("Data inválida.")
+        if not descricao or not descricao.strip():
+            raise ValueError("Informe uma descrição.")
+        if valor is None or valor <= 0:
+            raise ValueError("O valor deve ser maior que zero.")
+        if tipo not in TIPOS:
+            raise ValueError("Tipo inválido.")
+        cat = con.execute(
+            "SELECT tipo FROM categorias WHERE id = ?", (categoria_id,)
+        ).fetchone()
+        if cat is None:
+            raise ValueError("Categoria não encontrada.")
+        if cat["tipo"] != tipo:
+            raise ValueError("A categoria escolhida não corresponde ao tipo.")
+
+    def criar_lancamento(self, data_, descricao, valor, tipo, categoria_id, origem="manual"):
+        with self._conexao() as con:
+            self._validar(con, data_, descricao, valor, tipo, categoria_id)
+            from importador import classificar_forma
+            forma, pessoa = classificar_forma(descricao)
+            cur = con.execute(
+                "INSERT INTO lancamentos (data, descricao, valor, tipo, categoria_id, origem, forma, pessoa)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (data_.isoformat(), descricao.strip(), round(valor, 2), tipo, categoria_id, origem,
+                 forma, pessoa),
+            )
+            return cur.lastrowid
+
+    # ---------- Importação ----------
+    def chaves_existentes(self, chaves):
+        if not chaves:
+            return set()
+        with self._conexao() as con:
+            marc = ",".join("?" * len(chaves))
+            return {
+                r[0]
+                for r in con.execute(
+                    f"SELECT chave_importacao FROM lancamentos WHERE chave_importacao IN ({marc})",
+                    list(chaves),
+                )
+            }
+
+    def importar(self, itens, origem):
+        """itens: dicts com data_, descricao, valor (>0), tipo, categoria_id, chave.
+        Ignora os já importados. Aprende a categoria de cada descrição. Retorna quantos entraram."""
+        from importador import POUPANCA, classificar_forma, normalizar
+
+        novos = 0
+        with self._conexao() as con:
+            for it in itens:
+                self._validar(con, it["data_"], it["descricao"], it["valor"], it["tipo"], it["categoria_id"])
+                forma, pessoa = classificar_forma(it["descricao"])
+                pessoa = it.get("pessoa", pessoa) or None
+                cur = con.execute(
+                    "INSERT OR IGNORE INTO lancamentos"
+                    " (data, descricao, valor, tipo, categoria_id, origem, chave_importacao, forma, pessoa)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (it["data_"].isoformat(), it["descricao"].strip(), round(it["valor"], 2),
+                     it["tipo"], it["categoria_id"], origem, it["chave"], forma, pessoa),
+                )
+                novos += cur.rowcount
+                padrao = normalizar(it["descricao"])
+                interna = con.execute("SELECT interna FROM categorias WHERE id = ?",
+                                      (it["categoria_id"],)).fetchone()[0]
+                if padrao and not interna and pessoa != POUPANCA and self._sugerir(con, it["descricao"], it["tipo"]) != it["categoria_id"]:
+                    # aprende só quando a escolha difere do que as regras já sugerem
+                    con.execute(
+                        "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 1)"
+                        " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id"
+                        " WHERE regras.automatica = 1",
+                        (padrao, it["categoria_id"]),
+                    )
+        return novos
+
+    def marcar_poupanca(self, chaves):
+        """Confirma como Poupança lançamentos já importados que estavam como "Provável poupança"."""
+        from importador import POUPANCA, PROVAVEL_POUPANCA
+        if not chaves:
+            return 0
+        with self._conexao() as con:
+            cid = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = 'saida'", (POUPANCA,)).fetchone()
+            prov = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = 'saida'",
+                               (PROVAVEL_POUPANCA,)).fetchone()
+            if not cid:
+                return 0
+            marcas = ",".join("?" * len(chaves))
+            # só troca a categoria se ainda estava na automática (Provável poupança); a pessoa sempre
+            cur = con.execute(
+                f"UPDATE lancamentos SET pessoa = ?, categoria_id = CASE WHEN categoria_id = ? THEN ? ELSE categoria_id END"
+                f" WHERE pessoa = ? AND chave_importacao IN ({marcas})",
+                (POUPANCA, prov[0] if prov else -1, cid[0], PROVAVEL_POUPANCA, *chaves),
+            )
+            return cur.rowcount
+
+    def sugerir_categoria(self, descricao, tipo):
+        with self._conexao() as con:
+            return self._sugerir(con, descricao, tipo)
+
+    def _sugerir(self, con, descricao, tipo, ignorar_internos=False):
+        """Usa a regra mais específica (padrão mais longo) que casa com a descrição."""
+        from importador import classificar_forma, normalizar, normalizar_texto
+
+        if not ignorar_internos:
+            forma, pessoa = classificar_forma(descricao)
+            r = con.execute("SELECT valor FROM config WHERE chave = 'nomes_internos'").fetchone()
+            internos = {normalizar_texto(n) for n in json.loads(r[0])} if r else set()
+            if forma in ("PIX", "Transferência") and self._eh_interno(pessoa, internos):
+                r = con.execute("SELECT id FROM categorias WHERE interna = 1 AND tipo = ?", (tipo,)).fetchone()
+                if r:
+                    return r[0]
+            from importador import POUPANCA, PROVAVEL_POUPANCA
+            if pessoa in (POUPANCA, PROVAVEL_POUPANCA) and tipo == "saida":
+                r = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = 'saida'",
+                                (pessoa,)).fetchone()
+                if r:
+                    return r[0]
+        desc = normalizar(descricao)
+        regras = con.execute(
+            "SELECT r.padrao, r.categoria_id, r.automatica FROM regras r"
+            " JOIN categorias c ON c.id = r.categoria_id WHERE c.tipo = ?"
+            " ORDER BY LENGTH(r.padrao) DESC",
+            (tipo,),
+        ).fetchall()
+        for padrao, cid, automatica in regras:
+            if (padrao in desc) if automatica else regra_casa(padrao, desc):
+                return cid
+        padrao = "Outras receitas" if tipo == "entrada" else "Outras despesas"
+        if classificar_forma(descricao)[0] == "PIX":
+            padrao = "PIX"  # PIX sem regra específica vai para a categoria PIX
+        r = con.execute(
+            "SELECT id FROM categorias WHERE nome = ? AND tipo = ?", (padrao, tipo)
+        ).fetchone()
+        if r:
+            return r[0]
+        r = con.execute("SELECT id FROM categorias WHERE tipo = ? LIMIT 1", (tipo,)).fetchone()
+        return r[0] if r else None
+
+    def atualizar_lancamento(self, lancamento_id, data_, descricao, valor, tipo, categoria_id, pessoa=None):
+        with self._conexao() as con:
+            self._validar(con, data_, descricao, valor, tipo, categoria_id)
+            con.execute(
+                "UPDATE lancamentos SET data=?, descricao=?, valor=?, tipo=?, categoria_id=?"
+                " WHERE id=?",
+                (data_.isoformat(), descricao.strip(), round(valor, 2), tipo, categoria_id, lancamento_id),
+            )
+            if pessoa is not None:
+                con.execute("UPDATE lancamentos SET pessoa = ? WHERE id = ?",
+                            (pessoa.strip() or None, lancamento_id))
+
+    def excluir_lancamento(self, lancamento_id):
+        with self._conexao() as con:
+            con.execute("DELETE FROM lancamentos WHERE id = ?", (lancamento_id,))
+
+    def listar_lancamentos(self, ano=None, mes=None):
+        sql = (
+            "SELECT l.id, l.data, l.descricao, l.valor, l.tipo, l.categoria_id,"
+            " c.nome AS categoria, l.origem, l.forma, l.pessoa, c.interna"
+            " FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
+        )
+        filtros, args = [], []
+        if ano:
+            filtros.append("strftime('%Y', l.data) = ?")
+            args.append(f"{int(ano):04d}")
+        if mes:
+            filtros.append("strftime('%m', l.data) = ?")
+            args.append(f"{int(mes):02d}")
+        if filtros:
+            sql += " WHERE " + " AND ".join(filtros)
+        sql += " ORDER BY l.data DESC, l.id DESC"
+        with self._conexao() as con:
+            linhas = [dict(r) for r in con.execute(sql, args)]
+        for l in linhas:
+            l["data"] = date.fromisoformat(l["data"])
+        return linhas
+
+    def anos_disponiveis(self):
+        with self._conexao() as con:
+            anos = [
+                int(r[0])
+                for r in con.execute(
+                    "SELECT DISTINCT strftime('%Y', data) FROM lancamentos"
+                    " UNION SELECT DISTINCT substr(vencimento, 1, 4) FROM faturas ORDER BY 1 DESC"
+                )
+            ]
+        hoje = date.today().year
+        if hoje not in anos:
+            anos.insert(0, hoje)
+        return anos
+
+    def ultimo_mes_com_dados(self):
+        """(ano, mês) do lançamento mais recente, ou None se não houver lançamentos."""
+        with self._conexao() as con:
+            r = con.execute("SELECT MAX(data) FROM lancamentos").fetchone()[0]
+        if not r:
+            return None
+        d = date.fromisoformat(r)
+        return d.year, d.month
+
+    def resumo(self, ano=None, mes=None):
+        lanc = [l for l in self.listar_lancamentos(ano, mes) if not l["interna"]]
+        entradas = sum(l["valor"] for l in lanc if l["tipo"] == "entrada")
+        saidas = sum(l["valor"] for l in lanc if l["tipo"] == "saida")
+        return {"entradas": entradas, "saidas": saidas, "saldo": entradas - saidas}

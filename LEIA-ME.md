@@ -1,0 +1,53 @@
+# Minhas Finanças
+
+App local para controlar entradas e saídas por categoria. Os dados ficam só no seu computador, separados por perfil em `perfis/<nome>/` (lançamentos em `dados/financas.db` e extratos em `extratos/`).
+
+## Como abrir (Windows)
+
+1. Instale o Python 3.11 ou mais novo em https://www.python.org/downloads/ (marque **"Add python.exe to PATH"** na instalação).
+2. Dê dois cliques em `iniciar.bat` (só na primeira vez).
+   - Ele prepara o ambiente (leva 1 ou 2 minutos) e cria o atalho **Minhas Finanças** na área de trabalho.
+3. Depois, abra sempre pelo atalho. O app abre no navegador em http://localhost:8501 e roda escondido, sem janela preta.
+   - Se o app já estiver aberto, o atalho só abre o navegador nele.
+   - Para desligar de vez, use **⏻ Fechar o app** na barra lateral.
+
+## O que já tem
+
+- **Perfis:** ao abrir, escolha de quem são as finanças (ex.: Ana, Vó) ou crie um perfil novo, que começa do zero. Para trocar, use "Trocar perfil" na barra lateral. Cada perfil pode ter senha (na barra lateral, "Proteger com senha"). Com senha, o banco de dados e os extratos/faturas do perfil ficam **criptografados** no disco (arquivos `.cripto`, AES-256): fora do app ninguém consegue ler. Ao criar a senha o app mostra uma **chave de recuperação** uma única vez; anote. Se esquecer a senha, use "Esqueci a senha" com essa chave. Sem a senha e sem a chave, os dados não podem ser recuperados.
+- **Painel:** resumo do mês com variação em relação ao mês anterior, despesas por categoria, gráfico mês a mês (entradas x saídas) e comparação ano a ano pela média mensal, sempre com % de melhora ou piora.
+- **Lançamentos:** cadastrar entradas e saídas com data, valor, descrição e categoria; ver o mês com totais de entradas, saídas e saldo; editar e excluir.
+- **Categorias:** categorias iniciais prontas, com opção de criar, renomear e excluir.
+- **Importar › Fatura do cartão:** PDFs das faturas do cartão Itaú (uma por mês; pode escolher várias de uma vez). Cada fatura fica guardada em extratos/ano/mês do vencimento e aparece no **Painel › 💳 Cartão de crédito** do mês em que vence, com gráfico por categoria, evolução das faturas no ano e a lista de compras (categoria editável). Importar a mesma fatura de novo apenas a atualiza.
+- **Importar › Extrato do banco:** PDF do Itaú, OFX de qualquer banco e CSV do Nubank. Você revisa as categorias antes de salvar, e o app aprende suas escolhas para as próximas vezes. Lançamentos já importados não entram duas vezes.
+- **Pasta de extratos:** cada extrato importado é guardado em `perfis/<nome>/extratos/ANO/MM - Mês/`. Se você soltar um extrato direto na pasta do app, o botão "Guardar nos extratos" na tela de importação move ele para a pasta do perfil aberto.
+
+## Atualizações automáticas
+
+O código fica no GitHub (sem nenhum dado pessoal). Toda vez que o app abre pelo atalho, ele compara o arquivo `VERSAO` com o do GitHub e, se houver versão nova, baixa e troca só os arquivos do programa. Nunca mexe em `perfis/`, `config.json`, `regras_pessoais.json` nem nos backups. Os arquivos antigos ficam em `.versoes/<versão>/`. Sem internet, o app abre normalmente na versão atual. O que aconteceu fica anotado em `atualizacao.log`.
+
+- **Em outro computador:** baixe o código do GitHub (Code > Download ZIP), descompacte em `Documentos\Financas` e dê dois cliques em `iniciar.bat`.
+- **Repositório privado:** cada computador precisa de um token de leitura (Backup > Atualizações > Acesso ao repositório).
+- **Regras pessoais de categoria:** ficam em `regras_pessoais.json`, só no seu computador (lista de `["PALAVRA", "Categoria"]`).
+- **Para publicar uma versão nova:** aumente o número em `VERSAO` e envie para o ramo `main`.
+
+## Para desenvolvedores
+
+```
+pip install -r requirements.txt pytest
+pytest tests
+```
+
+## Backup
+
+Todo dia, ao abrir, o app guarda uma cópia de todos os perfis num `.zip` em `Documentos\Financas Backups` (fica com os 14 mais recentes). No menu **Backup** dá para fazer um backup na hora, trocar a pasta (OneDrive ou pen drive protegem também contra defeito no PC) e restaurar um backup. Ao restaurar, os dados atuais não são apagados: ficam em `perfis-antes-da-restauracao-<data>`. Perfis com senha ficam criptografados também dentro do backup.
+
+## Acesso pelo celular (Tailscale)
+
+O app só aceita conexões do próprio PC. Para abrir de fora, sem expor nada na internet:
+
+1. Crie uma conta em tailscale.com (entrando com Google ou Microsoft, **com verificação em duas etapas ligada** nessa conta).
+2. Instale o Tailscale no PC e no celular e entre com a mesma conta nos dois.
+3. Com o app aberto no PC, rode uma vez no Prompt de Comando: `tailscale serve --bg 8501`. Ele mostra o endereço, do tipo `https://nome-do-pc.xxxx.ts.net`. Se pedir para ativar HTTPS, autorize.
+4. No celular, com o Tailscale ligado, abra esse endereço.
+
+Para desligar o acesso: `tailscale serve reset`. Nunca use `tailscale funnel`: ele publica o app na internet aberta. O PC precisa estar ligado. Antes de ativar, coloque senha em todos os perfis.

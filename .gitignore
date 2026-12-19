@@ -1,0 +1,21 @@
+# dados pessoais: nunca vão para o GitHub
+perfis/
+perfis-*/
+config.json
+regras_pessoais.json
+extratos/
+dados/
+*.db
+*.cripto
+*.pdf
+*.ofx
+*.csv
+*.png
+analises/
+Financas Backups/
+# arquivos locais do programa
+.venv/
+.versoes/
+__pycache__/
+.pytest_cache/
+atualizacao.log

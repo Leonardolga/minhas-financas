@@ -12,8 +12,8 @@ TOUR = [
      "Leva menos de um minuto. Se preferir, pule agora e reveja quando quiser em **❓ Ajuda**."),
     ("📥", "1. Traga seus gastos",
      "O jeito mais rápido é **importar o extrato do banco**: no menu, clique em **📥 Importar**.\n\n"
-     "- **Itaú**: baixe o extrato em PDF no site ou app do banco.\n"
-     "- **Nubank e outros bancos**: baixe em OFX ou CSV.\n"
+     "- **Qualquer banco** (Santander, Bradesco, BB, Caixa, Nubank...): baixe em **OFX**, CSV ou Excel.\n"
+     "- **Itaú**: também aceita o PDF.\n"
      "- **Fatura do cartão Itaú**: em PDF, na aba *Fatura do cartão*.\n\n"
      "Não tem o arquivo? Dá para anotar à mão no botão **➕ Novo lançamento**, na barra da esquerda."),
     ("🏷️", "2. O app separa por categoria",
@@ -59,8 +59,9 @@ PAGINAS = {
         "Ligue **Ver (ano) inteiro**, ao lado da busca, para ver todos os meses do ano juntos.",
         "Itens em **Outras** são os que o app não soube classificar: vale revisar.",
     ]),
-    "importar": ("Traga os lançamentos do banco sem digitar nada: extrato (PDF, OFX ou CSV) ou fatura do cartão.", [
-        "Baixe o extrato no site ou app do banco e escolha o arquivo aqui.",
+    "importar": ("Traga os lançamentos do banco sem digitar nada: extrato (OFX, CSV ou Excel de qualquer banco) ou fatura.", [
+        "Baixe o extrato no site ou app do banco (de preferência em OFX) e escolha o arquivo aqui.",
+        "Planilha de formato novo? Na primeira vez, o app pergunta quais colunas são data, descrição e valor.",
         "Antes de gravar, o app mostra tudo numa tabela para você conferir.",
         "Importar o mesmo extrato duas vezes não duplica nada.",
         "O arquivo original fica guardado na pasta do seu perfil.",
@@ -96,12 +97,38 @@ FAQ = [
     ("Começando", "O que é um perfil?",
      "Cada pessoa da casa pode ter o seu perfil, com gastos, categorias e orçamento separados. "
      "Para trocar, clique no seu nome no pé da barra da esquerda e depois em **Trocar perfil**."),
-    ("Importar", "Como baixo o extrato do Itaú?",
+    ("Bancos", "Em que formato eu baixo o extrato?",
+     "Prefira **OFX**. Às vezes ele aparece com o nome **Money** ou **Quicken**. Funciona com qualquer banco e "
+     "traz os lançamentos certinhos. Se o banco não tiver OFX, use **CSV** ou **Excel (.xlsx)**. PDF, por "
+     "enquanto, só o do Itaú.\n\n"
+     "Dica: o **site do banco no computador** costuma ter mais opções de formato que o app do celular. Muitos "
+     "bancos só deixam baixar uns 60 a 90 dias por vez."),
+    ("Bancos", "Como baixo o extrato do Itaú?",
      "No app ou site do Itaú, abra **Extrato**, escolha o período (de preferência o mês inteiro) e toque em "
-     "**Salvar em PDF** ou **Exportar PDF**. Depois, em **📥 Importar**, escolha esse arquivo."),
-    ("Importar", "Como baixo o extrato do Nubank ou de outro banco?",
-     "No app do banco, procure **Exportar extrato** e escolha o formato **OFX** (ou **CSV**, no Nubank). "
-     "Envie o arquivo para o computador e escolha em **📥 Importar**."),
+     "**Salvar em PDF** ou **Exportar**. O app aceita o PDF e também o OFX do Itaú."),
+    ("Bancos", "Como baixo o extrato do Nubank?",
+     "No app do Nubank, abra a conta, procure **Exportar extrato** (ou **Pedir extrato**), escolha o período "
+     "e o formato **OFX** ou **CSV**. O Nubank manda o arquivo por e-mail: salve o anexo no computador."),
+    ("Bancos", "Como baixo o extrato do Bradesco?",
+     "No site do Bradesco (Internet Banking): **Saldos e Extratos › Extrato Mensal / Por Período**, escolha o "
+     "período e clique em **Buscar**. Depois, **Salvar como arquivo › OFX (Money 2000 em diante)**."),
+    ("Bancos", "Como baixo o extrato do Santander?",
+     "No site do Santander (Internet Banking): **Conta corrente › Extrato (MoneY)**, escolha o período e salve. "
+     "Esse é o arquivo OFX."),
+    ("Bancos", "Como baixo o extrato do Banco do Brasil?",
+     "No site do BB (Internet Banking): **Conta corrente › Extrato**, escolha o mês e procure o botão de "
+     "**salvar/exportar**. Escolha o formato **OFX (Money)**. Se só aparecer CSV ou Excel, também serve."),
+    ("Bancos", "Como baixo o extrato da Caixa?",
+     "No site da Caixa (Internet Banking): **Minhas contas › Extrato**, escolha o período e procure "
+     "**Exportar** ou **Salvar arquivo**. Prefira o formato **OFX**; CSV também serve."),
+    ("Bancos", "Meu banco não está na lista. Funciona?",
+     "Funciona, se o banco exportar **OFX, CSV ou Excel**, o que quase todos fazem. Na primeira vez com uma "
+     "planilha de formato novo, o app pergunta qual coluna é a data, a descrição e o valor. Ele guarda a "
+     "resposta e, nas próximas vezes, importa direto."),
+    ("Bancos", "O app pediu para eu indicar as colunas da planilha. O que faço?",
+     "Olhe a amostra que aparece na tela e escolha: a coluna com a **data**, a com o **texto** do lançamento "
+     "(histórico, descrição) e a do **valor**. Se o banco separa entradas e saídas em duas colunas, marque "
+     "essa opção. É só na primeira vez com cada formato."),
     ("Importar", "Como importo a fatura do cartão?",
      "Baixe a fatura em PDF e, em **📥 Importar**, abra a aba **💳 Fatura do cartão**. Dá para escolher "
      "várias faturas de uma vez. Hoje o app lê faturas do Itaú."),

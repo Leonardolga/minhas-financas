@@ -5,6 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 import hashlib
+import json
 
 import pandas as pd
 
@@ -140,7 +141,14 @@ def vazio(titulo, texto="Para começar, traga seus lançamentos do banco ou anot
         if c2.button("➕ Anotar um gasto à mão", type="tertiary", key=f"vazio_novo_{titulo}"):
             st.session_state["abrir_novo"] = True
             st.switch_page(PAGINAS["lancamentos"])
-        c3.page_link(PAGINAS["ajuda"], label="Como baixar o extrato?", icon="❓")
+        c3.button("❓ Como baixar o extrato?", type="tertiary", key=f"vazio_ajuda_{titulo}",
+                  on_click=ajuda_extrato)
+
+
+def ajuda_extrato():
+    """Abre a Ajuda já mostrando como baixar o extrato de cada banco."""
+    st.session_state["ajuda_busca"] = "baixo extrato"
+    st.session_state["ir_para_ajuda"] = True
 
 
 def _tour_visto():
@@ -176,7 +184,8 @@ def tour():
 def pagina_ajuda():
     cabecalho("ajuda", "❓ Ajuda")
     c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
-    termo = c1.text_input("🔎 Procure sua dúvida", placeholder="ex.: senha, fatura, outras, backup, extrato")
+    termo = c1.text_input("🔎 Procure sua dúvida", placeholder="ex.: senha, fatura, outras, backup, extrato",
+                          key="ajuda_busca")
     if c2.button("▶️ Rever o tour de boas-vindas", width="stretch"):
         st.session_state["ver_tour"] = True
         st.session_state["tour_passo"] = 0
@@ -959,7 +968,7 @@ def primeiros_passos(b, lancs, tem_dados):
     cats_ok = bool(b.obter_config("categorias_conferidas")) or (tem_dados and outras <= 0.1 * len(lancs))
     passos = [
         ("Traga seus lançamentos", tem_dados, "importar",
-         "Importe o extrato do banco (PDF do Itaú, OFX ou CSV do Nubank) ou as faturas do cartão. "
+         "Importe o extrato do seu banco (OFX, CSV ou Excel de qualquer banco, ou PDF do Itaú) ou as faturas do cartão. "
          "Se preferir, cadastre à mão em Lançamentos."),
         ("Confira as categorias", cats_ok, "lancamentos",
          "O app sugere a categoria de cada gasto e aprende com as suas correções. "
@@ -1393,14 +1402,56 @@ def importar_faturas():
                 st.rerun()
 
 
+def ensinar_colunas(b, e, formatos):
+    """Planilha de um formato novo: a pessoa indica as colunas uma vez e o app lembra nas próximas."""
+    st.info("**Primeira vez com este formato de planilha.** Diga quais colunas são a data, a descrição e o "
+            "valor. O app guarda a resposta e, nas próximas vezes, importa direto.", icon="🧩")
+    st.dataframe(pd.DataFrame(e.amostra, columns=e.colunas) if e.amostra else pd.DataFrame(columns=e.colunas),
+                 hide_index=True, width="stretch")
+    cols = e.colunas
+    def idx(papel):
+        return cols.index(e.palpite[papel]) if e.palpite.get(papel) in cols else None
+    c1, c2 = st.columns(2)
+    data = c1.selectbox("Coluna da data", cols, index=idx("data"), placeholder="Escolha")
+    desc = c2.selectbox("Coluna da descrição", cols, index=idx("descricao"), placeholder="Escolha",
+                        help="O texto que diz o que foi o gasto: histórico, lançamento, estabelecimento...")
+    modo = st.radio("Como aparecem os valores?",
+                    ["Uma coluna só (gasto com sinal de menos ou marcado com D)",
+                     "Duas colunas (uma de entradas/créditos e outra de saídas/débitos)"],
+                    index=1 if e.palpite.get("credito") and not e.palpite.get("valor") else 0)
+    mapa = {"data": data, "descricao": desc}
+    if modo.startswith("Uma"):
+        c3, c4 = st.columns(2)
+        mapa["valor"] = c3.selectbox("Coluna do valor", cols, index=idx("valor"), placeholder="Escolha")
+        dc = c4.selectbox("Coluna que diz se é débito (D) ou crédito (C)", ["Não tem"] + cols,
+                          index=(cols.index(e.palpite["dc"]) + 1) if e.palpite.get("dc") in cols else 0,
+                          help="Alguns bancos mostram o valor sem sinal e uma coluna com D ou C.")
+        if dc != "Não tem":
+            mapa["dc"] = dc
+    else:
+        c3, c4 = st.columns(2)
+        mapa["credito"] = c3.selectbox("Coluna das entradas (créditos)", cols, index=idx("credito"),
+                                       placeholder="Escolha")
+        mapa["debito"] = c4.selectbox("Coluna das saídas (débitos)", cols, index=idx("debito"),
+                                      placeholder="Escolha")
+    pronto = importador.mapa_completo(mapa)
+    if st.button("Usar este formato", type="primary", disabled=not pronto):
+        formatos[e.assinatura] = {k: v for k, v in mapa.items() if v}
+        b.definir_config("formatos_planilha", json.dumps(formatos, ensure_ascii=False))
+        st.toast("Formato guardado. Das próximas vezes, este tipo de planilha entra direto.", icon="✅")
+        st.rerun()
+    if not pronto:
+        st.caption("Escolha as colunas acima para continuar.")
+
+
 def importar_extrato():
     b = banco()
-    st.caption("Aceita PDF do Itaú, OFX de qualquer banco e CSV do Nubank. "
-               "Cada extrato importado é guardado em extratos/ano/mês.")
+    st.caption("Aceita **OFX, CSV ou Excel de qualquer banco** (Santander, Bradesco, Banco do Brasil, Caixa, "
+               "Nubank, Itaú...) e o PDF do Itaú. Cada extrato importado é guardado em extratos/ano/mês.")
 
     pasta_extratos = perfil_atual().extratos
     soltos = [a for a in perfis.PASTA_APP.iterdir()
-              if a.is_file() and a.suffix.lower() in (".pdf", ".ofx", ".csv")]
+              if a.is_file() and a.suffix.lower() in (".pdf", ".ofx", ".csv", ".xlsx")]
     if soltos:
         st.info(f"Há {len(soltos)} extrato(s) solto(s) na pasta do app: "
                 + ", ".join(a.name for a in soltos))
@@ -1426,15 +1477,21 @@ def importar_extrato():
             return
         nome_arquivo, conteudo = cofre.nome_real(caminho).name, cofre.ler(caminho, chave_atual())
     else:
-        arquivo = st.file_uploader("Escolha o extrato", type=["pdf", "ofx", "csv"],
-                                   help="Baixe o extrato no site ou app do banco. Itaú: PDF. "
-                                        "Nubank: CSV ou OFX. Outros bancos: OFX.")
+        arquivo = st.file_uploader("Escolha o extrato", type=["ofx", "csv", "xlsx", "xls", "txt", "pdf"],
+                                   help="Baixe o extrato no site ou app do banco. O formato que funciona melhor "
+                                        "é o OFX (às vezes chamado de Money ou Quicken). CSV e Excel também "
+                                        "servem. PDF, por enquanto, só do Itaú.")
+        st.button("❓ Como baixar o extrato do meu banco?", type="tertiary", on_click=ajuda_extrato)
         if not arquivo:
             return
         nome_arquivo, conteudo = arquivo.name, arquivo.getvalue()
     hash_arq = hashlib.sha1(conteudo).hexdigest()[:12]
+    formatos = json.loads(b.obter_config("formatos_planilha", "{}"))
     try:
-        extrato = importador.ler_extrato(nome_arquivo, conteudo)
+        extrato = importador.ler_extrato(nome_arquivo, conteudo, formatos)
+    except importador.PrecisaColunas as e:
+        ensinar_colunas(b, e, formatos)
+        return
     except Exception as e:
         st.error(f"Não consegui ler o arquivo: {e}")
         return
@@ -2009,6 +2066,8 @@ with st.sidebar:
             st.success("App fechado. Pode fechar esta aba do navegador.")
             threading.Timer(1.0, lambda: os._exit(0)).start()
             st.stop()
+if st.session_state.pop("ir_para_ajuda", False):
+    st.switch_page(PAGINAS["ajuda"])
 aviso_recuperacao()
 # tour de boas-vindas: uma vez por perfil (ou quando pedido na Ajuda); só uma vez por sessão
 if st.session_state.pop("ver_tour", False) or (

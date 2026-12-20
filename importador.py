@@ -1,4 +1,4 @@
-"""Leitura de extratos bancários (Itaú PDF, OFX, Nubank CSV) e arquivamento por ano/mês."""
+"""Leitura de extratos bancários (Itaú PDF, OFX de qualquer banco, CSV) e arquivamento por ano/mês."""
 import csv
 import hashlib
 import io
@@ -130,25 +130,70 @@ def titular_itau(texto):
     return None
 
 
-# ---------------- OFX (Itaú, Nubank e outros bancos) ----------------
+# ---------------- OFX (qualquer banco) ----------------
+# código de compensação (BANKID no OFX) → nome do banco
+BANCOS = {
+    "001": "Banco do Brasil", "033": "Santander", "104": "Caixa", "237": "Bradesco",
+    "341": "Itaú", "260": "Nubank", "077": "Inter", "336": "C6 Bank", "212": "Banco Original",
+    "756": "Sicoob", "748": "Sicredi", "290": "PagBank", "323": "Mercado Pago", "380": "PicPay",
+    "041": "Banrisul", "070": "BRB", "422": "Safra", "208": "BTG Pactual", "655": "Neon",
+}
+# nome do banco no campo <ORG> ou no texto, para quando o BANKID não vem
+_NOMES_BANCO = [
+    (r"nu\s?pagamentos|nubank", "Nubank"), (r"ita[uú]", "Itaú"), (r"santander", "Santander"),
+    (r"bradesco", "Bradesco"), (r"banco do brasil|\bbb\b", "Banco do Brasil"),
+    (r"caixa econ[oô]mica|\bcaixa\b|\bcef\b", "Caixa"),
+]
+# tipos de transação do OFX que são sempre saída (alguns bancos mandam o valor sem o sinal de menos)
+_TIPOS_SAIDA = {"DEBIT", "PAYMENT", "CHECK", "FEE", "SRVCHG", "ATM", "POS", "CASH", "DIRECTDEBIT"}
+
+
+def decodificar(conteudo: bytes):
+    """Texto do arquivo. Bancos brasileiros costumam gravar OFX e CSV em Windows-1252 (latin-1)."""
+    try:
+        return conteudo.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return conteudo.decode("cp1252", errors="replace")
+
+
+def banco_do_ofx(texto, padrao="OFX"):
+    m = re.search(r"<BANKID>\s*0*(\d{1,3})\b", texto, re.I)
+    if m and m.group(1).zfill(3) in BANCOS:
+        return BANCOS[m.group(1).zfill(3)]
+    org = re.search(r"<ORG>([^<\r\n]*)", texto, re.I)
+    for alvo in ([org.group(1)] if org else []) + [texto[:3000]]:
+        for padrao_re, nome in _NOMES_BANCO:
+            if re.search(padrao_re, alvo, re.I):
+                return nome
+    return padrao
+
+
 def ler_ofx(texto, banco="OFX"):
+    banco = banco_do_ofx(texto, banco)
     transacoes = []
     for bloco in re.findall(r"<STMTTRN>(.*?)(?:</STMTTRN>|(?=<STMTTRN>)|</BANKTRANLIST>)", texto, re.S | re.I):
         def campo(nome):
             m = re.search(rf"<{nome}>([^<\r\n]*)", bloco, re.I)
-            return m.group(1).strip() if m else ""
+            return re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
         dt, val = campo("DTPOSTED")[:8], campo("TRNAMT")
         if not dt or not val:
             continue
-        desc = campo("MEMO") or campo("NAME") or "Sem descrição"
-        transacoes.append(Transacao(datetime.strptime(dt, "%Y%m%d").date(), desc,
-                                    float(val.replace(",", "."))))
+        valor = float(val.replace(" ", "").replace(",", "."))
+        if valor > 0 and campo("TRNTYPE").upper() in _TIPOS_SAIDA:
+            valor = -valor
+        memo, nome = campo("MEMO"), campo("NAME")
+        if banco in ("Itaú", "Nubank") or not nome or not memo:
+            desc = memo or nome  # Itaú e Nubank: igual às versões anteriores (não duplica o que já foi importado)
+        elif normalizar_texto(nome) in normalizar_texto(memo):
+            desc = memo
+        elif normalizar_texto(memo) in normalizar_texto(nome):
+            desc = nome
+        else:  # alguns bancos põem o tipo num campo e o favorecido no outro
+            desc = f"{memo} {nome}"
+        if valor:
+            transacoes.append(Transacao(datetime.strptime(dt, "%Y%m%d").date(), desc or "Sem descrição", valor))
     fim = re.search(r"<DTEND>(\d{8})", texto, re.I)
     periodo_fim = datetime.strptime(fim.group(1), "%Y%m%d").date() if fim else None
-    if re.search(r"nu\s?pagamentos|nubank|<BANKID>0*260\b", texto, re.I):
-        banco = "Nubank"
-    elif re.search(r"ita[uú]|<BANKID>0*341\b", texto, re.I):
-        banco = "Itaú"
     return Extrato(banco, transacoes, periodo_fim)
 
 
@@ -172,7 +217,156 @@ def ler_nubank_csv(texto):
     return Extrato("Nubank", transacoes)
 
 
-def ler_extrato(nome_arquivo, conteudo: bytes):
+# ---------------- CSV e Excel de qualquer banco ----------------
+class PrecisaColunas(ValueError):
+    """O app não reconheceu sozinho as colunas da planilha: a pessoa indica uma vez e o formato fica salvo."""
+
+    def __init__(self, colunas, amostra, assinatura, palpite):
+        super().__init__("Não reconheci as colunas desta planilha.")
+        self.colunas, self.amostra, self.assinatura, self.palpite = colunas, amostra, assinatura, palpite
+
+
+_NOMES_COLUNA = {
+    "data": ["DATA LANCAMENTO", "DATA DO LANCAMENTO", "DATA MOVIMENTO", "DATA", "DT LANCAMENTO", "DT", "DATE"],
+    "descricao": ["DESCRICAO", "HISTORICO", "LANCAMENTO", "DETALHAMENTO", "DETALHES", "DESCRICAO DO LANCAMENTO",
+                  "ESTABELECIMENTO", "FAVORECIDO", "TITLE", "MEMO"],
+    "valor": ["VALOR (R$)", "VALOR R$", "VALOR", "MONTANTE", "AMOUNT", "QUANTIA"],
+    "credito": ["CREDITO (R$)", "CREDITO", "ENTRADA", "ENTRADAS", "CREDITOS"],
+    "debito": ["DEBITO (R$)", "DEBITO", "SAIDA", "SAIDAS", "DEBITOS"],
+    "dc": ["D/C", "C/D", "TIPO", "NATUREZA"],
+}
+
+
+def _celula(v):
+    if v is None:
+        return ""
+    if isinstance(v, datetime):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, date):
+        return v.strftime("%d/%m/%Y")
+    if isinstance(v, float):
+        return repr(v)
+    return str(v).strip()
+
+
+def ler_tabela(nome_arquivo, conteudo: bytes):
+    """(colunas, linhas) de um CSV ou Excel (.xlsx), pulando o cabeçalho do banco até a linha dos títulos."""
+    ext = Path(nome_arquivo).suffix.lower()
+    if ext == ".xlsx":
+        import openpyxl
+        wb = openpyxl.load_workbook(io.BytesIO(conteudo), read_only=True, data_only=True)
+        linhas = [[_celula(v) for v in linha] for linha in wb.worksheets[0].iter_rows(values_only=True)]
+    elif ext == ".xls":
+        raise ValueError("Arquivo .xls (Excel antigo). Abra no Excel e use Salvar como › .xlsx ou CSV, "
+                         "ou baixe o extrato em OFX.")
+    else:
+        texto = decodificar(conteudo)
+        amostra = texto[:5000]
+        sep = max(";,\t|", key=amostra.count)
+        linhas = [[c.strip() for c in l] for l in csv.reader(io.StringIO(texto), delimiter=sep)]
+    linhas = [l for l in linhas if any(c for c in l)]
+    inicio = 0
+    for i, l in enumerate(linhas[:40]):
+        norm = [normalizar_texto(c) for c in l if c]
+        if len(norm) >= 2 and any(n.startswith(("DATA", "DT", "DATE")) for n in norm):
+            inicio = i
+            break
+    if not linhas:
+        raise ValueError("A planilha está vazia.")
+    colunas = [c or f"Coluna {j + 1}" for j, c in enumerate(linhas[inicio])]
+    corpo = [l + [""] * (len(colunas) - len(l)) for l in linhas[inicio + 1:]]
+    return colunas, corpo
+
+
+def assinatura_colunas(colunas):
+    return hashlib.sha1("|".join(normalizar_texto(c) for c in colunas).encode()).hexdigest()[:12]
+
+
+def adivinhar_colunas(colunas):
+    """Palpite de quais colunas são data, descrição e valor, pelos títulos."""
+    norm = [normalizar_texto(c) for c in colunas]
+    mapa = {}
+    for papel, nomes in _NOMES_COLUNA.items():
+        for nome in nomes:  # nomes mais específicos primeiro
+            achou = next((colunas[i] for i, n in enumerate(norm) if n == nome and colunas[i] not in mapa.values()),
+                         None) or next((colunas[i] for i, n in enumerate(norm)
+                                        if n.startswith(nome) and colunas[i] not in mapa.values()), None)
+            if achou:
+                mapa[papel] = achou
+                break
+    if "valor" in mapa:
+        mapa.pop("credito", None), mapa.pop("debito", None)
+    return mapa
+
+
+def mapa_completo(mapa):
+    return bool(mapa.get("data") and mapa.get("descricao") and (mapa.get("valor") or
+                                                               (mapa.get("credito") and mapa.get("debito"))))
+
+
+def valor_flex(txt):
+    """Valor em qualquer formato comum: 1.234,56 · -1234.56 · R$ 1.234,56 D · (12,30) · 12,30-"""
+    t = (txt or "").strip().upper().replace("R$", "").replace(" ", "").replace("\xa0", "")
+    if not t:
+        return None
+    negativo = t.startswith("-") or t.endswith("-") or t.endswith("D") or (t.startswith("(") and t.endswith(")"))
+    t = re.sub(r"[^\d.,]", "", t)
+    if not t or not re.search(r"\d", t):
+        return None
+    if "," in t and "." in t:
+        t = t.replace(".", "").replace(",", ".") if t.rfind(",") > t.rfind(".") else t.replace(",", "")
+    elif "," in t:
+        t = t.replace(".", "").replace(",", ".")
+    try:
+        v = float(t)
+    except ValueError:
+        return None
+    return -v if negativo else v
+
+
+def data_flex(txt):
+    t = (txt or "").strip()[:19]
+    for fmt in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d %H:%M:%S",
+                "%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S"):
+        try:
+            return datetime.strptime(t if " " in fmt else t.split(" ")[0], fmt).date()
+        except ValueError:
+            pass
+    return None
+
+
+def ler_planilha(nome_arquivo, conteudo: bytes, formatos=None):
+    """Extrato em CSV/Excel de qualquer banco. `formatos` = {assinatura: mapa} salvos pela pessoa."""
+    colunas, corpo = ler_tabela(nome_arquivo, conteudo)
+    assinatura = assinatura_colunas(colunas)
+    mapa = (formatos or {}).get(assinatura) or adivinhar_colunas(colunas)
+    if not mapa_completo(mapa):
+        raise PrecisaColunas(colunas, corpo[:5], assinatura, mapa)
+    idx = {papel: colunas.index(c) for papel, c in mapa.items() if c in colunas}
+    transacoes = []
+    for l in corpo:
+        d = data_flex(l[idx["data"]])
+        desc = re.sub(r"\s+", " ", l[idx["descricao"]]).strip()
+        if not d or not desc or normalizar_texto(desc).startswith(("SALDO", "S A L D O", "TOTAL")):
+            continue
+        if "valor" in idx:
+            v = valor_flex(l[idx["valor"]])
+            if v is not None and "dc" in idx and normalizar_texto(l[idx["dc"]]).startswith("D"):
+                v = -abs(v)
+        else:
+            cred, deb = valor_flex(l[idx["credito"]]), valor_flex(l[idx["debito"]])
+            v = (abs(cred) if cred else 0) - (abs(deb) if deb else 0)
+        if v:
+            transacoes.append(Transacao(d, desc, round(v, 2)))
+    if not transacoes:
+        raise PrecisaColunas(colunas, corpo[:5], assinatura, mapa)
+    texto_busca = nome_arquivo + " " + " ".join(" ".join(l) for l in corpo[:3])
+    banco = next((nome for padrao, nome in _NOMES_BANCO if re.search(padrao, texto_busca, re.I)), "Planilha")
+    return Extrato(banco, transacoes)
+
+
+def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
+    """Lê o extrato. `formatos`: colunas de planilhas já ensinadas pela pessoa ({assinatura: mapa})."""
     ext = Path(nome_arquivo).suffix.lower()
     if ext == ".pdf":
         import pdfplumber
@@ -180,14 +374,19 @@ def ler_extrato(nome_arquivo, conteudo: bytes):
             texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
         if re.search(r"ita[uú]", texto, re.I) and "Data Lançamentos" in texto:
             return ler_itau_pdf(texto)
-        raise ValueError("Ainda não sei ler este modelo de PDF. Por enquanto: PDF do Itaú, "
-                         "OFX de qualquer banco e CSV do Nubank.")
-    texto = conteudo.decode("utf-8", errors="ignore")
+        raise ValueError("Ainda não sei ler o PDF deste banco. Baixe o extrato em OFX (todos os bancos "
+                         "grandes oferecem) ou em CSV/Excel, que funcionam com qualquer banco.")
+    if ext in (".xlsx", ".xls"):
+        return ler_planilha(nome_arquivo, conteudo, formatos)
+    texto = decodificar(conteudo)
     if ext == ".ofx" or "<OFX>" in texto.upper():
         return ler_ofx(texto)
-    if ext == ".csv":
-        return ler_nubank_csv(texto)
-    raise ValueError("Formato não suportado. Use PDF (Itaú), OFX ou CSV (Nubank).")
+    if ext in (".csv", ".txt"):
+        cabeca = normalizar_texto(texto[:200])
+        if cabeca.startswith(("DATA,VALOR,IDENTIFICADOR", "DATE,TITLE,AMOUNT")):
+            return ler_nubank_csv(texto)
+        return ler_planilha(nome_arquivo, conteudo, formatos)
+    raise ValueError("Formato não suportado. Use OFX, CSV, Excel (.xlsx) ou PDF do Itaú.")
 
 
 def chave_importacao(transacoes):
@@ -228,7 +427,7 @@ def organizar_soltos(pasta_app=Path(__file__).parent, pasta=PASTA_EXTRATOS, chav
     """Move extratos soltos na pasta do app para extratos/AAAA/MM. Retorna lista de (origem, destino)."""
     movidos = []
     for arq in Path(pasta_app).iterdir():
-        if arq.suffix.lower() not in (".pdf", ".ofx", ".csv") or not arq.is_file():
+        if arq.suffix.lower() not in (".pdf", ".ofx", ".csv", ".xlsx") or not arq.is_file():
             continue
         conteudo = arq.read_bytes()
         try:
@@ -301,6 +500,44 @@ def classificar_forma(descricao):
                     return forma, PROVAVEL_POUPANCA
                 return forma, DESCONHECIDO
             return forma, _formatar_pessoa(resto)
+    return _forma_generica(descricao, norm)
+
+
+# Outros bancos (Santander, Bradesco, Banco do Brasil, Caixa...): cada um escreve de um jeito
+# ("Pix - Enviado", "TRANSF PIX DES:", "ENVIO PIX", "PIX EMIT"), então procura palavras-chave em qualquer posição.
+_GENERICAS = [
+    (r"\bPIX\b", "PIX", True),
+    (r"\b(TED|DOC|TEV|TRANSF\w*|TRANSFERENCIA)\b", "Transferência", True),
+    (r"\b(BOLETO|COBRANCA|TITULO|PAGTO? CONTA|CONVENIO)\b", "Boleto", False),
+    (r"\b(FATURA|CARTAO DE CREDITO|CART CRED)\b", "Fatura", False),
+    (r"\b(COMPRA|VISA ELECTRON|MAESTRO|ELO DEBITO|DEB(ITO)? (EM )?CARTAO|CARTAO DEBITO|COMPRA CARTAO)\b",
+     "Cartão de débito", False),
+    (r"\b(DEB(ITO)?\.? AUT(OMATICO)?|DEBITO AUTOM)\b", "Débito automático", False),
+    (r"\b(TARIFA|TAR\b|CESTA|PACOTE SERV|MENSALIDADE PACOTE)", "Tarifa", False),
+    (r"\b(SAQUE|SAQ)\b", "Saque", False),
+    (r"\b(IOF|IMPOSTO|IPVA|DARF|GPS|DAS)\b", "Imposto", False),
+    (r"\b(RENDIMENTO|REND\b|JUROS POUP|REMUNERACAO)", "Rendimento", False),
+    (r"\b(DEPOSITO|DEP\b)", "Depósito", False),
+    (r"\b(SALARIO|PROVENTOS|FOLHA)\b", "Salário", False),
+    (r"\b(INSS|BENEFICIO)\b", "Benefício", False),
+]
+# palavras que acompanham PIX/transferência e não fazem parte do nome da pessoa
+_SEM_NOME = re.compile(
+    r"\b(PIX|TED|DOC|TEV|TRANSF\w*|TRANSFERENCIA|ENVIAD[OA]|RECEBID[OA]|EMIT(IDO)?|RECEB|ENVIO|"
+    r"ENV|REC|DES|REM|PARA|DE|QR ?CODE|QRCODE|AGENDAD[OA]|CHAVE|CONTA|CORRENTE|POUPANCA|"
+    r"MESMA TITULARIDADE|OUTRA TITULARIDADE|INTERNET|BANKING|MOBILE|APP|CEL|ON ?LINE|SAIDA|ENTRADA|"
+    r"CREDITO|DEBITO|CR|DB|C|D|OUTRA IF|IF|PAGAMENTO|PAGTO|PGTO|COMPRA)\b|[-–:/*.]|\d+", re.I)
+
+
+def _forma_generica(descricao, norm=None):
+    norm = norm or normalizar_texto(descricao)
+    for padrao, forma, tem_pessoa in _GENERICAS:
+        if re.search(padrao, norm):
+            if not tem_pessoa:
+                return forma, None
+            sem_acento = unicodedata.normalize("NFKD", descricao).encode("ascii", "ignore").decode()
+            resto = re.sub(r"\s+", " ", _SEM_NOME.sub(" ", sem_acento)).strip()
+            return forma, (_formatar_pessoa(resto) if len(resto) >= 3 else DESCONHECIDO)
     return "Outros", None
 
 
@@ -318,6 +555,8 @@ def _formatar_pessoa(nome):
     if not nome:
         return None
     nome = re.sub(r"\s*-\s*$", "", nome.strip())
+    nome = re.sub(r"^(REM|DES|DE|PARA)\s*:\s*", "", nome, flags=re.I)  # Bradesco: "REM: FULANO", "DES: FULANO"
+    nome = re.sub(r"\s+\d{2}/\d{2}(/\d{2,4})?$", "", nome)
     palavras = []
     for i, p in enumerate(nome.split()):
         if p.upper() in _SIGLAS:

@@ -1,7 +1,10 @@
 import re
 from pathlib import Path
 
-import ajuda
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import ajuda  # noqa: E402
 
 
 def test_busca_ignora_acento_e_maiuscula():
@@ -16,7 +19,7 @@ def test_busca_vazia_mostra_tudo_e_sem_resultado_vazio():
 
 
 def test_toda_pagina_do_app_tem_explicacao():
-    codigo = Path(__file__).with_name("app.py").read_text(encoding="utf-8")
+    codigo = (Path(__file__).resolve().parent.parent / "app.py").read_text(encoding="utf-8")
     usadas = set(re.findall(r'cabecalho\("(\w+)"', codigo))
     assert usadas and usadas <= set(ajuda.PAGINAS)
     assert set(ajuda.PAGINAS) - usadas == set()  # nenhuma explicação sobrando

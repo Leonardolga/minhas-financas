@@ -192,3 +192,123 @@ def test_poupanca_conta_500():
     assert ext.eh_poupanca(Transacao(date(2026, 3, 10), "TRANSFERÊNCIA ENVIADA TRANSFERÊNCIA ENVIADA", -200.0))
     assert not ext.eh_poupanca(Transacao(date(2026, 3, 10), "TRANSFERÊNCIA ENVIADA TRANSFERÊNCIA ENVIADA", -150.0))
     assert not ext.eh_poupanca(Transacao(date(2026, 3, 10), "TRANSFERÊNCIA ENVIADA MARIA SILVA", -200.0))
+
+
+# ---------------- OFX de outros bancos ----------------
+def _ofx(bankid, trns, org=""):
+    corpo = "".join(f"<STMTTRN><TRNTYPE>{t}<DTPOSTED>{d}120000[-3:BRT]<TRNAMT>{v}<FITID>{i}"
+                    f"{'<NAME>' + n if n else ''}{'<MEMO>' + m if m else ''}</STMTTRN>"
+                    for i, (t, d, v, n, m) in enumerate(trns))
+    fi = f"<FI><ORG>{org}</FI>" if org else ""
+    return (f"OFXHEADER:100\nCHARSET:1252\n<OFX><SIGNONMSGSRSV1><SONRS>{fi}</SONRS></SIGNONMSGSRSV1>"
+            f"<BANKACCTFROM><BANKID>{bankid}<ACCTID>12345</BANKACCTFROM><BANKTRANLIST>"
+            f"<DTSTART>20261101<DTEND>20261130{corpo}</BANKTRANLIST></OFX>")
+
+
+@pytest.mark.parametrize("bankid,nome", [("0033", "Santander"), ("237", "Bradesco"), ("001", "Banco do Brasil"),
+                                         ("104", "Caixa"), ("341", "Itaú"), ("0260", "Nubank")])
+def test_ofx_reconhece_banco_pelo_codigo(bankid, nome):
+    ext = I.ler_ofx(_ofx(bankid, [("DEBIT", "20261105", "-10.00", "", "COMPRA")]))
+    assert ext.banco == nome
+
+
+def test_ofx_reconhece_banco_pelo_org_quando_sem_codigo():
+    ext = I.ler_ofx(_ofx("999", [("DEBIT", "20261105", "-10.00", "", "X")], org="Banco Bradesco S.A."))
+    assert ext.banco == "Bradesco"
+
+
+def test_ofx_em_windows_1252_mantem_acentos():
+    conteudo = _ofx("104", [("DEBIT", "20261105", "-25,50", "", "PAGAMENTO CONTA ÁGUA")]).encode("cp1252")
+    ext = I.ler_extrato("extrato.ofx", conteudo)
+    t = ext.transacoes[0]
+    assert ext.banco == "Caixa" and t.descricao == "PAGAMENTO CONTA ÁGUA" and t.valor == -25.5
+    assert ext.periodo_fim == date(2026, 11, 30)
+
+
+def test_ofx_debito_sem_sinal_vira_saida():
+    ext = I.ler_ofx(_ofx("033", [("DEBIT", "20261105", "80.00", "", "TARIFA"),
+                                          ("CREDIT", "20261106", "100.00", "", "PIX RECEBIDO")]))
+    assert [t.valor for t in ext.transacoes] == [-80.0, 100.0]
+
+
+def test_ofx_junta_nome_e_memo_diferentes():
+    ext = I.ler_ofx(_ofx("001", [("DEBIT", "20261105", "-50.00", "MARIA SILVA", "Pix - Enviado"),
+                                          ("DEBIT", "20261106", "-9.90", "NETFLIX", "NETFLIX.COM")]))
+    assert [t.descricao for t in ext.transacoes] == ["Pix - Enviado MARIA SILVA", "NETFLIX.COM"]
+
+
+def test_ofx_itau_continua_usando_so_o_memo():
+    ext = I.ler_ofx(_ofx("341", [("DEBIT", "20261105", "-50.00", "OUTRO", "PIX ENVIADO JOAO")]))
+    assert ext.transacoes[0].descricao == "PIX ENVIADO JOAO"
+
+
+@pytest.mark.parametrize("desc,forma,pessoa", [
+    ("Pix - Enviado 05/11 10:22 MARIA DA SILVA", "PIX", "Maria da Silva"),
+    ("TRANSF PIX DES: JOAO SOUZA 12/11", "PIX", "Joao Souza"),
+    ("ENVIO PIX JOSE ALVES", "PIX", "Jose Alves"),
+    ("PIX EMIT OUTRA IF ANA PAULA", "PIX", "Ana Paula"),
+    ("PIX RECEB QR CODE", "PIX", "Desconhecido"),
+    ("Pagamento Pix - Supermercado Bom Preço Ltda", "PIX", "Supermercado Bom Preco LTDA"),
+    ("Pagto cobrança BANCO X", "Boleto", None),
+    ("COMPRA CARTAO DEB MC PADARIA", "Cartão de débito", None),
+    ("TARIFA BANCARIA CESTA", "Tarifa", None),
+    ("SAQUE 24H", "Saque", None),
+])
+def test_forma_em_outros_bancos(desc, forma, pessoa):
+    assert I.classificar_forma(desc) == (forma, pessoa)
+
+
+# ---------------- CSV e Excel de qualquer banco ----------------
+def test_csv_bradesco_com_credito_e_debito_separados():
+    csv_txt = ("Extrato de: Agência: 1234 Conta: 56789-0\n\n"
+               "Data;Histórico;Docto.;Crédito (R$);Débito (R$);Saldo (R$)\n"
+               "01/11/2026;SALDO ANTERIOR;;;;1.000,00\n"
+               "03/11/2026;PIX RECEBIDO REM: ANA LIMA;123;1.500,00;;2.500,00\n"
+               "05/11/2026;COMPRA CARTAO DEB MC PADARIA;456;;35,90;2.464,10\n").encode("cp1252")
+    ext = I.ler_extrato("Bradesco_extrato.csv", csv_txt)
+    assert ext.banco == "Bradesco"
+    assert [(t.data, t.valor) for t in ext.transacoes] == [(date(2026, 11, 3), 1500.0), (date(2026, 11, 5), -35.9)]
+    assert ext.transacoes[0].descricao == "PIX RECEBIDO REM: ANA LIMA"
+
+
+def test_csv_com_coluna_valor_e_sinal():
+    csv_txt = "Data Lançamento,Descrição,Valor\n2026-11-02,Pix - Enviado JOAO,-50.00\n2026-11-03,Salario,3000.00\n"
+    ext = I.ler_extrato("extrato.csv", csv_txt.encode())
+    assert [t.valor for t in ext.transacoes] == [-50.0, 3000.0]
+
+
+def test_csv_desconhecido_pede_colunas_e_depois_usa_o_formato_salvo():
+    csv_txt = "Quando;O que;Quanto\n02/11/2026;Mercado;-80,00\n".encode()
+    with pytest.raises(I.PrecisaColunas) as erro:
+        I.ler_extrato("banco.csv", csv_txt)
+    e = erro.value
+    assert e.colunas == ["Quando", "O que", "Quanto"]
+    formatos = {e.assinatura: {"data": "Quando", "descricao": "O que", "valor": "Quanto"}}
+    ext = I.ler_extrato("banco.csv", csv_txt, formatos)
+    assert ext.transacoes[0].valor == -80.0 and ext.transacoes[0].descricao == "Mercado"
+
+
+def test_xlsx(tmp_path):
+    import openpyxl
+    from datetime import datetime as dt
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.append(["Banco do Brasil - Extrato"])
+    ws.append(["Data", "Lançamento", "Valor", "D/C"])
+    ws.append([dt(2026, 11, 4), "Pix - Enviado MARIA", 120.5, "D"])
+    ws.append([dt(2026, 11, 6), "Pix - Recebido JOSE", 200, "C"])
+    arq = tmp_path / "bb.xlsx"
+    wb.save(arq)
+    ext = I.ler_extrato("bb.xlsx", arq.read_bytes())
+    assert ext.banco == "Banco do Brasil"
+    assert [(t.data, t.valor) for t in ext.transacoes] == [(date(2026, 11, 4), -120.5), (date(2026, 11, 6), 200.0)]
+
+
+@pytest.mark.parametrize("txt,valor", [("1.234,56", 1234.56), ("-1234.56", -1234.56), ("R$ 1.234,56 D", -1234.56),
+                                       ("(12,30)", -12.3), ("12,30-", -12.3), ("", None), ("abc", None)])
+def test_valor_flex(txt, valor):
+    assert I.valor_flex(txt) == valor
+
+
+def test_pix_bradesco_sem_rem_des_no_nome():
+    assert I.classificar_forma("PIX RECEBIDO REM: ANA LIMA") == ("PIX", "Ana Lima")

@@ -1,0 +1,33 @@
+name: Instalador
+
+on:
+  push:
+    branches: [main]
+    paths: [VERSAO]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  instalador:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Instalar o Inno Setup
+        run: choco install innosetup -y --no-progress
+      - name: Compilar o instalador
+        shell: pwsh
+        run: |
+          $versao = (Get-Content VERSAO -Raw).Trim()
+          "VERSAO=$versao" >> $env:GITHUB_ENV
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$versao" instalador\MinhasFinancas.iss
+      - name: Publicar na página de versões
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "v$env:VERSAO"
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) { gh release upload $tag instalador\saida\Instalar-Minhas-Financas.exe --clobber }
+          else { gh release create $tag instalador\saida\Instalar-Minhas-Financas.exe --title "Minhas Finanças $env:VERSAO" --notes "Baixe e execute Instalar-Minhas-Financas.exe. Quem já tem o app instalado recebe esta versão sozinho." --latest }

@@ -1,0 +1,84 @@
+﻿; Instalador do Minhas Finanças (Inno Setup 6). O GitHub Actions compila este arquivo a cada versão nova.
+; Instala na pasta Documentos do usuário, sem pedir administrador. Os dados (pasta perfis) nunca são apagados.
+#ifndef MyAppVersion
+  #define MyAppVersion "0.0.0"
+#endif
+#define MyAppName "Minhas Finanças"
+
+[Setup]
+AppId={{6F2B8C1E-3D4A-4B5C-9E7F-1A2B3C4D5E6F}
+AppName={#MyAppName}
+AppVersion={#MyAppVersion}
+AppVerName={#MyAppName} {#MyAppVersion}
+AppPublisher=Minhas Finanças
+DefaultDirName={userdocs}\Financas
+DefaultGroupName={#MyAppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+OutputDir=saida
+OutputBaseFilename=Instalar-Minhas-Financas
+SetupIconFile=..\icone.ico
+UninstallDisplayIcon={app}\icone.ico
+UninstallDisplayName={#MyAppName}
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+ShowLanguageDialog=no
+CloseApplications=no
+
+[Languages]
+Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+
+[Messages]
+pt.WelcomeLabel2=Este assistente vai instalar o [name/ver] no seu computador.%n%nSeus dados ficam só neste computador. Não é preciso instalar o Python: o instalador prepara tudo sozinho (precisa de internet e leva alguns minutos).
+pt.FinishedLabel=O [name] foi instalado. Use o atalho "Minhas Finanças" na área de trabalho ou no menu Iniciar para abrir.
+
+[Tasks]
+Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"
+
+[Files]
+Source: "..\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "\.git\*,\.github\*,\instalador\*,\tests\*,\perfis\*,\.venv\*,\ferramentas\*,\.versoes\*,__pycache__,*.png,\config.json,\regras_pessoais.json,\analises\*,\capturas\*,.gitignore,atualizacao.log"
+
+[Icons]
+Name: "{group}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\abrir.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Abrir o app de finanças"
+Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
+Name: "{userdesktop}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\abrir.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Abrir o app de finanças"; Tasks: desktopicon
+
+[Run]
+Filename: "{sys}\wscript.exe"; Parameters: """{app}\abrir.vbs"""; WorkingDir: "{app}"; Description: "Abrir o Minhas Finanças agora"; Flags: postinstall nowait skipifsilent
+
+[UninstallRun]
+; desliga o app se estiver aberto (a pasta perfis, com os dados, NÃO é apagada)
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.Name -like 'python*' -and $_.CommandLine -like '*streamlit run app.py*8501*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "fecha"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\.venv"
+Type: filesandordirs; Name: "{app}\ferramentas"
+Type: filesandordirs; Name: "{app}\.versoes"
+Type: filesandordirs; Name: "{app}\__pycache__"
+Type: files; Name: "{app}\atualizacao.log"
+
+[Code]
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Codigo: Integer;
+begin
+  if CurStep = ssPostInstall then
+  begin
+    WizardForm.StatusLabel.Caption := 'Preparando o app (baixando o que falta). Pode levar alguns minutos...';
+    WizardForm.ProgressGauge.Style := npbstMarquee;
+    if not Exec(ExpandConstant('{cmd}'), '/c "' + ExpandConstant('{app}\preparar.bat') + '"',
+                ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Codigo) or (Codigo <> 0) then
+      MsgBox('Não foi possível terminar a preparação agora (confira a internet).' + #13#10 +
+             'Não tem problema: ela será concluída na primeira vez que você abrir o app pelo atalho.',
+             mbInformation, MB_OK);
+    WizardForm.ProgressGauge.Style := npbstNormal;
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := MsgBox('Desinstalar o Minhas Finanças?' + #13#10 + #13#10 +
+                   'Seus dados (pasta perfis) e os backups NÃO serão apagados.',
+                   mbConfirmation, MB_YESNO) = IDYES;
+end;

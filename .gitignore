@@ -20,3 +20,4 @@ ferramentas/
 __pycache__/
 .pytest_cache/
 atualizacao.log
+instalador/saida/

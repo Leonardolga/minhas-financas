@@ -4,6 +4,10 @@ App local para controlar entradas e saídas por categoria. Os dados ficam só no
 
 ## Como abrir (Windows)
 
+**Jeito mais fácil:** baixe o instalador em https://github.com/Leonardolga/minhas-financas/releases/latest/download/Instalar-Minhas-Financas.exe, dê dois cliques e siga o assistente (Avançar, Instalar, Concluir). Ele instala em Documentos\Financas, cria os atalhos e não pede administrador. Para desinstalar, use "Adicionar ou remover programas" do Windows; os dados (pasta perfis) e os backups não são apagados.
+
+**Sem instalador (ZIP):**
+
 1. Não precisa instalar o Python. Dê dois cliques em `iniciar.bat` (só na primeira vez).
    - Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
    - Se o computador já tiver Python 3.11 ou mais novo, ele é usado. Se não tiver, o `iniciar.bat` baixa um Python portátil que fica só dentro da pasta `ferramentas` do app (não instala nada no Windows e não pede administrador). Precisa de internet nessa primeira vez.

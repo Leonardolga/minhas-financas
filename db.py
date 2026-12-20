@@ -284,7 +284,160 @@ class Banco:
                     if RE_CONTA_POUPANCA.search(desc):
                         con.execute("UPDATE lancamentos SET categoria_id = ?, pessoa = ? WHERE id = ?", (cid, POUPANCA, lid))
                 con.execute("PRAGMA user_version = 12")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 13:
+                self._migrar_v13(con)
+                con.execute("PRAGMA user_version = 13")
             self._sincronizar_comunidade(con)
+
+    def _migrar_v13(self, con):
+        """Contas (um banco/conta por extrato), conta de cada lançamento e par das transferências entre contas."""
+        con.execute("CREATE TABLE IF NOT EXISTS contas (id INTEGER PRIMARY KEY, nome TEXT UNIQUE NOT NULL,"
+                    " banco TEXT NOT NULL DEFAULT '', numero TEXT NOT NULL DEFAULT '', saldo REAL, saldo_data TEXT)")
+        colunas = {r[1] for r in con.execute("PRAGMA table_info(lancamentos)")}
+        if "conta_id" not in colunas:
+            con.execute("ALTER TABLE lancamentos ADD COLUMN conta_id INTEGER REFERENCES contas(id)")
+        if "par_id" not in colunas:  # transferência entre contas: id do lançamento do outro lado
+            con.execute("ALTER TABLE lancamentos ADD COLUMN par_id INTEGER")
+        for (origem,) in con.execute("SELECT DISTINCT origem FROM lancamentos WHERE origem != 'manual'").fetchall():
+            con.execute("INSERT OR IGNORE INTO contas (nome, banco) VALUES (?, ?)", (origem, origem))
+            cid = con.execute("SELECT id FROM contas WHERE nome = ?", (origem,)).fetchone()[0]
+            con.execute("UPDATE lancamentos SET conta_id = ? WHERE origem = ?", (cid, origem))
+
+    # ---------- Contas ----------
+    def listar_contas(self):
+        with self._conexao() as con:
+            return [dict(r) for r in con.execute(
+                "SELECT c.*, (SELECT COUNT(*) FROM lancamentos l WHERE l.conta_id = c.id) AS lancamentos"
+                " FROM contas c ORDER BY c.nome")]
+
+    def conta_do_extrato(self, banco, numero=""):
+        """Conta já cadastrada para este banco/número (ou None). Uma conta antiga sem número do mesmo banco
+        é reaproveitada, para que extratos importados antes das contas continuem na mesma."""
+        numero = (numero or "").strip()
+        with self._conexao() as con:
+            if numero:
+                r = con.execute("SELECT id FROM contas WHERE banco = ? AND numero = ?", (banco, numero)).fetchone()
+                if r:
+                    return r[0]
+            r = con.execute("SELECT id FROM contas WHERE banco = ? AND numero = '' ORDER BY id", (banco,)).fetchone()
+            if r:
+                return r[0]
+            if not numero:  # sem número: se o banco só tem uma conta, é ela
+                rs = con.execute("SELECT id FROM contas WHERE banco = ?", (banco,)).fetchall()
+                if len(rs) == 1:
+                    return rs[0][0]
+        return None
+
+    def nome_sugerido_conta(self, banco, numero=""):
+        nomes = {c["nome"] for c in self.listar_contas()}
+        nome = banco or "Conta"
+        if nome in nomes and numero:
+            nome = f"{banco} final {numero[-4:]}"
+        base, i = nome, 2
+        while nome in nomes:
+            nome, i = f"{base} {i}", i + 1
+        return nome
+
+    def criar_conta(self, nome, banco="", numero=""):
+        nome = (nome or "").strip()
+        if not nome:
+            raise ValueError("Dê um nome para a conta.")
+        with self._conexao() as con:
+            if con.execute("SELECT 1 FROM contas WHERE nome = ?", (nome,)).fetchone():
+                raise ValueError(f"Já existe uma conta chamada {nome}.")
+            return con.execute("INSERT INTO contas (nome, banco, numero) VALUES (?, ?, ?)",
+                               (nome, banco or "", (numero or "").strip())).lastrowid
+
+    def renomear_conta(self, conta_id, nome):
+        nome = (nome or "").strip()
+        if not nome:
+            raise ValueError("Dê um nome para a conta.")
+        with self._conexao() as con:
+            if con.execute("SELECT 1 FROM contas WHERE nome = ? AND id != ?", (nome, conta_id)).fetchone():
+                raise ValueError(f"Já existe uma conta chamada {nome}.")
+            con.execute("UPDATE contas SET nome = ? WHERE id = ?", (nome, conta_id))
+
+    def preparar_conta(self, conta_id, numero="", saldo=None, saldo_data=None):
+        """Depois de importar: guarda o número (se a conta não tinha) e o saldo informado no extrato."""
+        with self._conexao() as con:
+            if numero:
+                con.execute("UPDATE contas SET numero = ? WHERE id = ? AND numero = ''", (numero.strip(), conta_id))
+            if saldo is not None and saldo_data:
+                con.execute("UPDATE contas SET saldo = ?, saldo_data = ? WHERE id = ?"
+                            " AND (saldo_data IS NULL OR saldo_data <= ?)",
+                            (round(saldo, 2), saldo_data, conta_id, saldo_data))
+
+    def excluir_conta(self, conta_id):
+        """Só apaga a conta; os lançamentos continuam, sem conta."""
+        with self._conexao() as con:
+            con.execute("UPDATE lancamentos SET conta_id = NULL WHERE conta_id = ?", (conta_id,))
+            con.execute("DELETE FROM contas WHERE id = ?", (conta_id,))
+
+    def ja_importadas(self, chaves, chaves_antigas, conta_id):
+        """Chaves (novas) das transações que já estão no banco. Considera também a chave antiga, sem conta,
+        dos extratos importados antes da versão com contas, quando o lançamento é da mesma conta."""
+        existentes = self.chaves_existentes(chaves)
+        if not chaves_antigas:
+            return existentes
+        with self._conexao() as con:
+            marc = ",".join("?" * len(chaves_antigas))
+            antigas = {r[0] for r in con.execute(
+                f"SELECT chave_importacao FROM lancamentos WHERE chave_importacao IN ({marc})"
+                " AND (conta_id IS NULL OR conta_id = ?)", list(chaves_antigas) + [conta_id])}
+        return existentes | {n for n, a in zip(chaves, chaves_antigas) if a in antigas}
+
+    # ---------- Transferências entre as próprias contas ----------
+    def transferencias_entre_contas(self, dias=2):
+        """Pares (saída, entrada) de mesmo valor entre contas diferentes, com até `dias` de diferença,
+        que ainda não foram confirmados nem descartados. A pessoa confirma antes de sair dos totais."""
+        descartados = set(json.loads(self.obter_config("pares_descartados", "[]")))
+        with self._conexao() as con:
+            linhas = [dict(r) for r in con.execute(
+                "SELECT l.id, l.data, l.descricao, l.valor, l.tipo, l.conta_id, l.forma, ct.nome AS conta"
+                " FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
+                " JOIN contas ct ON ct.id = l.conta_id"
+                " WHERE l.par_id IS NULL AND c.interna = 0"
+                " AND COALESCE(l.forma, 'Outros') IN ('PIX', 'Transferência', 'Outros')")]
+        entradas = {}
+        for l in linhas:
+            if l["tipo"] == "entrada":
+                entradas.setdefault(round(l["valor"], 2), []).append(l)
+        pares, usados = [], set()
+        for s in sorted((l for l in linhas if l["tipo"] == "saida"), key=lambda l: (l["data"], l["id"])):
+            ds = date.fromisoformat(s["data"])
+            for e in entradas.get(round(s["valor"], 2), []):
+                if (e["id"] in usados or e["conta_id"] == s["conta_id"]
+                        or s["id"] in descartados or e["id"] in descartados):
+                    continue
+                if abs((date.fromisoformat(e["data"]) - ds).days) <= dias:
+                    pares.append((s, e))
+                    usados.add(e["id"])
+                    break
+        return pares
+
+    def confirmar_transferencia(self, saida_id, entrada_id):
+        with self._conexao() as con:
+            cat_int = {r[1]: r[0] for r in con.execute("SELECT id, tipo FROM categorias WHERE interna = 1")}
+            con.execute("UPDATE lancamentos SET categoria_id = ?, par_id = ?, forma = COALESCE(NULLIF(forma, 'Outros'),"
+                        " 'Transferência') WHERE id = ?", (cat_int["saida"], entrada_id, saida_id))
+            con.execute("UPDATE lancamentos SET categoria_id = ?, par_id = ?, forma = COALESCE(NULLIF(forma, 'Outros'),"
+                        " 'Transferência') WHERE id = ?", (cat_int["entrada"], saida_id, entrada_id))
+
+    def descartar_transferencia(self, saida_id, entrada_id):
+        """Nenhum dos dois lados volta a ser oferecido como transferência."""
+        descartados = json.loads(self.obter_config("pares_descartados", "[]"))
+        descartados += [saida_id, entrada_id]
+        self.definir_config("pares_descartados", json.dumps(descartados))
+
+    def desfazer_transferencia(self, lancamento_id):
+        """Volta os dois lados de uma transferência confirmada para a categoria sugerida."""
+        with self._conexao() as con:
+            r = con.execute("SELECT par_id FROM lancamentos WHERE id = ?", (lancamento_id,)).fetchone()
+            ids = [lancamento_id] + ([r[0]] if r and r[0] else [])
+            for lid in ids:
+                desc, tipo = con.execute("SELECT descricao, tipo FROM lancamentos WHERE id = ?", (lid,)).fetchone()
+                con.execute("UPDATE lancamentos SET par_id = NULL, categoria_id = ? WHERE id = ?",
+                            (self._sugerir(con, desc, tipo, ignorar_internos=True), lid))
 
     def _migrar_v7(self, con):
         """Categoria "Provável poupança" (conta nos totais) e tabelas de orçamento."""
@@ -436,7 +589,7 @@ class Banco:
             cat_int = {r[1]: r[0] for r in con.execute("SELECT id, tipo FROM categorias WHERE interna = 1")}
             for lid, desc, tipo, cid, pessoa in con.execute(
                 "SELECT id, descricao, tipo, categoria_id, pessoa FROM lancamentos"
-                " WHERE forma IN ('PIX', 'Transferência')"
+                " WHERE forma IN ('PIX', 'Transferência') AND par_id IS NULL"
             ).fetchall():
                 if self._eh_interno(pessoa, internos):
                     novo = cat_int.get(tipo)
@@ -782,16 +935,16 @@ class Banco:
         if cat["tipo"] != tipo:
             raise ValueError("A categoria escolhida não corresponde ao tipo.")
 
-    def criar_lancamento(self, data_, descricao, valor, tipo, categoria_id, origem="manual"):
+    def criar_lancamento(self, data_, descricao, valor, tipo, categoria_id, origem="manual", conta_id=None):
         with self._conexao() as con:
             self._validar(con, data_, descricao, valor, tipo, categoria_id)
             from importador import classificar_forma
             forma, pessoa = classificar_forma(descricao)
             cur = con.execute(
-                "INSERT INTO lancamentos (data, descricao, valor, tipo, categoria_id, origem, forma, pessoa)"
-                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO lancamentos (data, descricao, valor, tipo, categoria_id, origem, forma, pessoa, conta_id)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (data_.isoformat(), descricao.strip(), round(valor, 2), tipo, categoria_id, origem,
-                 forma, pessoa),
+                 forma, pessoa, conta_id),
             )
             return cur.lastrowid
 
@@ -809,7 +962,7 @@ class Banco:
                 )
             }
 
-    def importar(self, itens, origem):
+    def importar(self, itens, origem, conta_id=None):
         """itens: dicts com data_, descricao, valor (>0), tipo, categoria_id, chave.
         Ignora os já importados. Aprende a categoria de cada descrição. Retorna quantos entraram."""
         from importador import POUPANCA, classificar_forma, normalizar
@@ -822,10 +975,10 @@ class Banco:
                 pessoa = it.get("pessoa", pessoa) or None
                 cur = con.execute(
                     "INSERT OR IGNORE INTO lancamentos"
-                    " (data, descricao, valor, tipo, categoria_id, origem, chave_importacao, forma, pessoa)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    " (data, descricao, valor, tipo, categoria_id, origem, chave_importacao, forma, pessoa, conta_id)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (it["data_"].isoformat(), it["descricao"].strip(), round(it["valor"], 2),
-                     it["tipo"], it["categoria_id"], origem, it["chave"], forma, pessoa),
+                     it["tipo"], it["categoria_id"], origem, it["chave"], forma, pessoa, conta_id),
                 )
                 novos += cur.rowcount
                 padrao = normalizar(it["descricao"])
@@ -917,9 +1070,12 @@ class Banco:
         r = con.execute("SELECT id FROM categorias WHERE tipo = ? LIMIT 1", (tipo,)).fetchone()
         return r[0] if r else None
 
-    def atualizar_lancamento(self, lancamento_id, data_, descricao, valor, tipo, categoria_id, pessoa=None):
+    def atualizar_lancamento(self, lancamento_id, data_, descricao, valor, tipo, categoria_id, pessoa=None,
+                             conta_id=False):
         with self._conexao() as con:
             self._validar(con, data_, descricao, valor, tipo, categoria_id)
+            if conta_id is not False:  # False = não mexe; None = sem conta
+                con.execute("UPDATE lancamentos SET conta_id = ? WHERE id = ?", (conta_id, lancamento_id))
             con.execute(
                 "UPDATE lancamentos SET data=?, descricao=?, valor=?, tipo=?, categoria_id=?"
                 " WHERE id=?",
@@ -933,13 +1089,19 @@ class Banco:
         with self._conexao() as con:
             con.execute("DELETE FROM lancamentos WHERE id = ?", (lancamento_id,))
 
-    def listar_lancamentos(self, ano=None, mes=None):
+    def listar_lancamentos(self, ano=None, mes=None, conta_id=None):
+        """conta_id: só os lançamentos dessa conta (None = todas)."""
         sql = (
             "SELECT l.id, l.data, l.descricao, l.valor, l.tipo, l.categoria_id,"
-            " c.nome AS categoria, l.origem, l.forma, l.pessoa, c.interna"
+            " c.nome AS categoria, l.origem, l.forma, l.pessoa, c.interna, l.conta_id, l.par_id,"
+            " ct.nome AS conta"
             " FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
+            " LEFT JOIN contas ct ON ct.id = l.conta_id"
         )
         filtros, args = [], []
+        if conta_id:
+            filtros.append("l.conta_id = ?")
+            args.append(conta_id)
         if ano:
             filtros.append("strftime('%Y', l.data) = ?")
             args.append(f"{int(ano):04d}")

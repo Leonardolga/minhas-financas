@@ -39,6 +39,9 @@ class Extrato:
     titular: str | None = None  # nome do dono da conta, quando o extrato informa
     # valores das transferências agendadas para a poupança (conta/500), vistas em "Lançamentos futuros"
     valores_poupanca: set = field(default_factory=set)
+    numero: str = ""  # agência/conta, quando o arquivo informa (OFX)
+    saldo: float | None = None  # saldo informado no fim do extrato
+    saldo_data: date | None = None
 
     def eh_poupanca(self, t):
         """Transferência enviada sem nome com o mesmo valor da transferência agendada para a poupança."""
@@ -194,7 +197,18 @@ def ler_ofx(texto, banco="OFX"):
             transacoes.append(Transacao(datetime.strptime(dt, "%Y%m%d").date(), desc or "Sem descrição", valor))
     fim = re.search(r"<DTEND>(\d{8})", texto, re.I)
     periodo_fim = datetime.strptime(fim.group(1), "%Y%m%d").date() if fim else None
-    return Extrato(banco, transacoes, periodo_fim)
+    conta = re.search(r"<ACCTID>\s*([^<\r\n]+)", texto, re.I)
+    agencia = re.search(r"<BRANCHID>\s*([^<\r\n]+)", texto, re.I)
+    numero = "/".join(x.group(1).strip() for x in (agencia, conta) if x and x.group(1).strip())
+    saldo, saldo_data = None, None
+    bal = re.search(r"<LEDGERBAL>(.*?)(?:</LEDGERBAL>|<AVAILBAL>|</STMTRS>|$)", texto, re.S | re.I)
+    if bal:
+        v = re.search(r"<BALAMT>\s*([-\d.,]+)", bal.group(1), re.I)
+        d = re.search(r"<DTASOF>\s*(\d{8})", bal.group(1), re.I)
+        if v:
+            saldo = float(v.group(1).replace(",", "."))
+            saldo_data = datetime.strptime(d.group(1), "%Y%m%d").date() if d else periodo_fim
+    return Extrato(banco, transacoes, periodo_fim, numero=numero, saldo=saldo, saldo_data=saldo_data)
 
 
 # ---------------- Nubank (CSV da conta e do cartão) ----------------
@@ -389,11 +403,13 @@ def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
     raise ValueError("Formato não suportado. Use OFX, CSV, Excel (.xlsx) ou PDF do Itaú.")
 
 
-def chave_importacao(transacoes):
-    """Identificador estável de cada transação para não importar duas vezes."""
+def chave_importacao(transacoes, conta_id=None):
+    """Identificador estável de cada transação para não importar duas vezes. Com conta_id, a mesma
+    transação em contas diferentes (ex.: a mesma tarifa em dois bancos) gera chaves diferentes."""
     vistos, chaves = {}, []
+    prefixo = f"conta{conta_id}|" if conta_id else ""
     for t in transacoes:
-        base = f"{t.data.isoformat()}|{normalizar(t.descricao)}|{t.valor:.2f}"
+        base = f"{prefixo}{t.data.isoformat()}|{normalizar(t.descricao)}|{t.valor:.2f}"
         n = vistos.get(base, 0)
         vistos[base] = n + 1
         chaves.append(hashlib.sha1(f"{base}|{n}".encode()).hexdigest())

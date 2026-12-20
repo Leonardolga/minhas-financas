@@ -142,3 +142,79 @@ def test_regras_da_comunidade(tmp_path, monkeypatch):
     b.excluir_regra(regra["id"])
     b = Banco(tmp_path / "t.db")
     assert nome[b.sugerir_categoria("EMPRESA OMEGA", "saida")] == "Outras despesas"  # apagada não volta
+
+
+# ---------------- Contas ----------------
+import importador as I  # noqa: E402
+
+
+def _importar(b, conta_id, transacoes, banco="Banco X"):
+    chaves = I.chave_importacao(transacoes, conta_id)
+    itens = [{"data_": t.data, "descricao": t.descricao, "valor": abs(t.valor), "tipo": t.tipo,
+              "categoria_id": cat(b, "Outras despesas" if t.valor < 0 else "Outras receitas"), "chave": ch}
+             for t, ch in zip(transacoes, chaves)]
+    return b.importar(itens, origem=banco, conta_id=conta_id)
+
+
+def test_migracao_cria_conta_para_extratos_antigos(tmp_path):
+    import sqlite3
+    b = Banco(tmp_path / "t.db")
+    t = [I.Transacao(date(2026, 11, 3), "TARIFA", -30.0)]
+    itens = [{"data_": t[0].data, "descricao": "TARIFA", "valor": 30.0, "tipo": "saida",
+              "categoria_id": cat(b, "Outras despesas"), "chave": I.chave_importacao(t)[0]}]
+    b.importar(itens, origem="Itaú")
+    con = sqlite3.connect(tmp_path / "t.db")  # simula banco anterior às contas
+    con.execute("UPDATE lancamentos SET conta_id = NULL")
+    con.execute("DELETE FROM contas")
+    con.execute("PRAGMA user_version = 12")
+    con.commit()
+    con.close()
+    b = Banco(tmp_path / "t.db")
+    contas = b.listar_contas()
+    assert [c["nome"] for c in contas] == ["Itaú"] and contas[0]["lancamentos"] == 1
+    cid = b.conta_do_extrato("Itaú", "0001/12345")  # conta antiga sem número é reaproveitada
+    assert cid == contas[0]["id"]
+    # o mesmo extrato de antes, agora com chave por conta, é reconhecido como já importado
+    novas = I.chave_importacao(t, cid)
+    assert b.ja_importadas(novas, I.chave_importacao(t), cid) == set(novas)
+
+
+def test_mesma_transacao_em_dois_bancos_nao_some(b):
+    t = [I.Transacao(date(2026, 11, 3), "TARIFA PACOTE", -30.0)]
+    a, c = b.criar_conta("Itaú", "Itaú"), b.criar_conta("Bradesco", "Bradesco")
+    assert _importar(b, a, t) == 1
+    assert _importar(b, c, t) == 1
+    assert _importar(b, c, t) == 0
+    assert len(b.listar_lancamentos(conta_id=c)) == 1 and len(b.listar_lancamentos()) == 2
+
+
+def test_transferencia_entre_contas(b):
+    a, c = b.criar_conta("Itaú"), b.criar_conta("Nubank")
+    _importar(b, a, [I.Transacao(date(2026, 11, 3), "PIX ENVIADO LEO", -500.0),
+                     I.Transacao(date(2026, 11, 3), "MERCADO", -500.0)])
+    _importar(b, c, [I.Transacao(date(2026, 11, 4), "Transferência recebida pelo Pix - LEO", 500.0)])
+    pares = b.transferencias_entre_contas()
+    assert len(pares) == 1
+    s, e = pares[0]
+    assert s["descricao"] == "PIX ENVIADO LEO" and e["conta"] == "Nubank"
+    b.confirmar_transferencia(s["id"], e["id"])
+    assert b.transferencias_entre_contas() == []
+    assert b.resumo(2026, 11)["entradas"] == 0  # não conta mais
+    b.aplicar_transferencias_internas()  # não desfaz o par confirmado
+    assert b.resumo(2026, 11)["entradas"] == 0
+    b.desfazer_transferencia(e["id"])
+    assert b.resumo(2026, 11)["entradas"] == 500
+    pares = b.transferencias_entre_contas()
+    b.descartar_transferencia(pares[0][0]["id"], pares[0][1]["id"])
+    assert b.transferencias_entre_contas() == []
+
+
+def test_conta_renomear_e_excluir(b):
+    a = b.criar_conta("Itaú")
+    with pytest.raises(ValueError):
+        b.criar_conta("Itaú")
+    b.renomear_conta(a, "Itaú salário")
+    b.criar_lancamento(date(2026, 11, 5), "Feira", 50, "saida", cat(b, "Mercado"), conta_id=a)
+    assert b.listar_lancamentos()[0]["conta"] == "Itaú salário"
+    b.excluir_conta(a)
+    assert b.listar_lancamentos()[0]["conta"] is None and b.listar_contas() == []

@@ -76,6 +76,11 @@ PAGINAS = {
         "Ao criar uma regra, os lançamentos já importados também são corrigidos.",
         "Transferências para você mesmo não contam como gasto: confira a lista de titulares.",
     ]),
+    "contas": ("Cada banco ou conta que você usa. Dê nomes fáceis e veja o que entrou e saiu em cada uma.", [
+        "As contas aparecem sozinhas ao importar o extrato de um banco.",
+        "Crie contas sem extrato, como **Dinheiro**, para os gastos anotados à mão.",
+        "Para ver só uma conta em todas as páginas, use o filtro **Conta** na barra da esquerda.",
+    ]),
     "backup": ("Cópias de segurança dos seus dados e atualização do app.", [
         "O backup é feito sozinho, todo dia, ao abrir o app.",
         "Para levar os dados para outro computador, copie o arquivo .zip do backup.",
@@ -129,6 +134,17 @@ FAQ = [
      "Olhe a amostra que aparece na tela e escolha: a coluna com a **data**, a com o **texto** do lançamento "
      "(histórico, descrição) e a do **valor**. Se o banco separa entradas e saídas em duas colunas, marque "
      "essa opção. É só na primeira vez com cada formato."),
+    ("Contas", "Tenho conta em mais de um banco. Posso importar os dois?",
+     "Pode. Importe o extrato de cada banco normalmente: ao importar, o app pergunta de qual conta é o "
+     "extrato (e já sugere). Na barra da esquerda aparece o filtro **Conta** para ver uma de cada vez, e o "
+     "Resumo mostra o quadro **Por conta**."),
+    ("Contas", "Passei dinheiro de um banco para outro. Conta como gasto?",
+     "Não deveria, e o app ajuda: quando o mesmo valor sai de uma conta sua e entra em outra em até 2 dias, "
+     "aparece o aviso **Encontrei possíveis transferências entre as suas contas**. Confirme e elas saem dos "
+     "totais. Errou? Abra o lançamento e clique em **Não é transferência entre minhas contas**."),
+    ("Contas", "Como mudo o nome de uma conta?",
+     "Em **🏦 Contas** (no menu, em Ajustes), troque o nome e clique em **Salvar**. Ex.: \"Itaú\" para "
+     "\"Itaú salário\"."),
     ("Importar", "Como importo a fatura do cartão?",
      "Baixe a fatura em PDF e, em **📥 Importar**, abra a aba **💳 Fatura do cartão**. Dá para escolher "
      "várias faturas de uma vez. Hoje o app lê faturas do Itaú."),

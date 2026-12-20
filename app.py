@@ -87,8 +87,9 @@ def _detectar_poupanca(caminho_banco, chave=None):
             ext = importador.ler_extrato(cofre.nome_real(arq).name, conteudo)
         except Exception:
             continue
-        chaves = importador.chave_importacao(ext.transacoes)
-        total += b.marcar_poupanca([c for t, c in zip(ext.transacoes, chaves) if ext.eh_poupanca(t)])
+        conta = b.conta_do_extrato(ext.banco, ext.numero)
+        for chaves in (importador.chave_importacao(ext.transacoes), importador.chave_importacao(ext.transacoes, conta)):
+            total += b.marcar_poupanca([c for t, c in zip(ext.transacoes, chaves) if ext.eh_poupanca(t)])
     return total
 
 
@@ -129,6 +130,10 @@ def cabecalho(chave, titulo):
                 st.markdown(f"- {d}")
             st.page_link(PAGINAS["ajuda"], label="Mais perguntas na Ajuda", icon="❓")
     st.caption(sobre)
+    if chave in ("resumo", "painel", "insights", "lancamentos") and conta_filtro():
+        nome = next((c["nome"] for c in banco().listar_contas() if c["id"] == conta_filtro()), "")
+        st.info(f"Mostrando só a conta **{nome}**. Para ver tudo, escolha *Todas as contas* na barra lateral.",
+                icon="🏦")
 
 
 def vazio(titulo, texto="Para começar, traga seus lançamentos do banco ou anote um gasto à mão."):
@@ -254,6 +259,27 @@ def seletor_mes_lateral():
             st.rerun()
 
 
+def conta_filtro():
+    """Conta escolhida na barra lateral (None = todas as contas)."""
+    return st.session_state.get(f"filtro_conta_{st.session_state.get('perfil', '')}") or None
+
+
+def seletor_conta_lateral():
+    """Filtro de conta na barra lateral; só aparece quando há duas contas ou mais."""
+    contas = banco().listar_contas()
+    chave = f"filtro_conta_{st.session_state.get('perfil', '')}"
+    if len(contas) < 2:
+        st.session_state.pop(chave, None)
+        return
+    nomes = {c["id"]: c["nome"] for c in contas}
+    if st.session_state.get(chave) not in nomes:
+        st.session_state[chave] = 0  # 0 = todas
+    st.selectbox("Conta", [0] + list(nomes), key=chave,
+                 format_func=lambda c: "🏦 Todas as contas" if not c else f"🏦 {nomes[c]}",
+                 help="Mostra só os lançamentos de uma conta em todas as páginas. As faturas do cartão "
+                      "não pertencem a uma conta e não entram neste filtro.")
+
+
 def ver_lancamentos(categoria=None, ano=None, mes=None):
     """Abre Lançamentos já filtrado pela categoria e pelo mês."""
     if ano and mes:
@@ -289,6 +315,15 @@ def formulario_lancamento(prefixo, inicial=None):
         categoria_id = st.selectbox("Categoria", ids, index=idx if ids else None,
                                     format_func=nomes.get,
                                     help="Não achou a categoria certa? Crie uma nova na página Categorias.")
+        contas = b.listar_contas()
+        conta_id = None
+        if contas:
+            nomes_c = {c["id"]: c["nome"] for c in contas}
+            opcoes = [None] + list(nomes_c)
+            atual = inicial.get("conta_id") if inicial else conta_filtro()
+            conta_id = st.selectbox("Conta", opcoes, index=opcoes.index(atual) if atual in opcoes else 0,
+                                    format_func=lambda c: "Sem conta (dinheiro, outro)" if c is None else nomes_c[c],
+                                    help="De qual conta saiu (ou em qual entrou) o dinheiro.")
         pessoa = None
         if inicial:
             pessoa = st.text_input("Pessoa / empresa (PIX e transferências)",
@@ -296,7 +331,7 @@ def formulario_lancamento(prefixo, inicial=None):
         enviado = st.form_submit_button("Salvar", type="primary")
     if enviado:
         dados = {"data_": data_, "descricao": descricao, "valor": valor,
-                 "tipo": tipo, "categoria_id": categoria_id}
+                 "tipo": tipo, "categoria_id": categoria_id, "conta_id": conta_id}
         if inicial:
             dados["pessoa"] = pessoa
         return dados
@@ -306,6 +341,7 @@ def formulario_lancamento(prefixo, inicial=None):
 def pagina_lancamentos():
     b = banco()
     cabecalho("lancamentos", "Lançamentos")
+    aviso_transferencias(b)
 
     with st.expander("➕ Novo lançamento", expanded=st.session_state.pop("abrir_novo", False)):
         dados = formulario_lancamento("novo")
@@ -330,7 +366,7 @@ def pagina_lancamentos():
     if c_ano_todo.toggle(f"Ver {ano} inteiro", key=f"{chave}_anotodo",
                          help="Desligado: só o mês escolhido na barra lateral."):
         mes = 0
-    lancs = b.listar_lancamentos(ano, mes) if mes else b.listar_lancamentos(ano)
+    lancs = b.listar_lancamentos(ano, mes, conta_filtro()) if mes else b.listar_lancamentos(ano, conta_id=conta_filtro())
     em_outras = [l for l in lancs if l["categoria"] in INCERTAS]
     cats_outras = sorted({l["categoria"] for l in em_outras})
     if em_outras and sorted(st.session_state.get(f"{chave}_cats", [])) != cats_outras:
@@ -343,7 +379,7 @@ def pagina_lancamentos():
     if busca.strip():
         todos_meses = st.toggle("Buscar em todos os meses", key=f"{chave}_todos")
         if todos_meses:
-            lancs = b.listar_lancamentos()
+            lancs = b.listar_lancamentos(conta_id=conta_filtro())
 
     c_tipo, c_cat, c_forma = st.columns([1.3, 2, 1])
     tipo_f = c_tipo.segmented_control("Tipo", ["Todos", "Entradas", "Saídas"], default="Todos",
@@ -401,6 +437,8 @@ def pagina_lancamentos():
         "Pessoa / empresa": [l["pessoa"] or "" for l in lancs],
         "Valor": [l["valor"] if l["tipo"] == "entrada" else -l["valor"] for l in lancs],
     })
+    if any(l["conta"] for l in lancs) and not conta_filtro():
+        tabela.insert(3, "Conta", [l["conta"] or "" for l in lancs])
     cor_ent, cor_sai = ("#6fb1ff", "#ff9a5c") if tema_escuro() else (COR_ENTRADA, "#c4511a")
     estilo = (tabela.style
               .format({"Valor": brl, "Data": lambda d: d.strftime("%d/%m/%Y")})
@@ -431,6 +469,11 @@ def pagina_lancamentos():
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
+        if l.get("par_id") and st.button("↩️ Não é transferência entre minhas contas", key=f"par_{escolhido}",
+                                         help="Volta este lançamento e o do outro banco para a categoria de antes."):
+            b.desfazer_transferencia(escolhido)
+            st.toast("Os dois lançamentos voltaram a contar nos totais.", icon="✅")
+            st.rerun()
         if st.button("🗑️ Excluir este lançamento", key=f"del_{escolhido}"):
             b.excluir_lancamento(escolhido)
             st.toast("Lançamento excluído.")
@@ -960,6 +1003,101 @@ def kpis_do_mes(df, ano, mes, atual, ant, colunas=None):
               border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["saldo"]], chart_type="area")
 
 
+def aviso_transferencias(b):
+    """Pares saída/entrada de mesmo valor entre contas diferentes: a pessoa confirma se é dinheiro dela
+    passando de uma conta para outra (aí sai dos totais, para não contar duas vezes)."""
+    pares = b.transferencias_entre_contas()
+    if not pares:
+        return
+    with st.expander(f"🔁 Encontrei {len(pares)} possível(is) transferência(s) entre as suas contas", expanded=True):
+        st.caption("O mesmo valor saiu de uma conta e entrou em outra sua em até 2 dias. Se for você mudando "
+                   "dinheiro de lugar, confirme: assim ele não conta como gasto nem como ganho.")
+        for s_, e_ in pares[:8]:
+            c1, c2, c3 = st.columns([5, 1.3, 1], vertical_alignment="center")
+            ds = date.fromisoformat(s_["data"])
+            c1.markdown(f"**{brl(s_['valor'])}** em {ds:%d/%m/%Y} · saiu de **{s_['conta']}** → "
+                        f"entrou em **{e_['conta']}**  \n:gray[{s_['descricao']} · {e_['descricao']}]")
+            if c2.button("É transferência", key=f"tr_ok_{s_['id']}_{e_['id']}", type="primary", width="stretch"):
+                b.confirmar_transferencia(s_["id"], e_["id"])
+                st.toast("Confirmado: não conta mais nos totais.", icon="✅")
+                st.rerun()
+            if c3.button("Não é", key=f"tr_nao_{s_['id']}_{e_['id']}", width="stretch"):
+                b.descartar_transferencia(s_["id"], e_["id"])
+                st.rerun()
+        if len(pares) > 1 and st.button(f"Confirmar as {min(len(pares), 8)} como transferência", type="tertiary"):
+            for s_, e_ in pares[:8]:
+                b.confirmar_transferencia(s_["id"], e_["id"])
+            st.toast("Transferências confirmadas.", icon="✅")
+            st.rerun()
+
+
+def quadro_por_conta(b, ano, mes):
+    """Entradas e saídas do mês em cada conta, e o último saldo informado pelo banco."""
+    contas = b.listar_contas()
+    if not contas:
+        return
+    lancs = [l for l in b.listar_lancamentos(ano, mes) if not l["interna"]]
+    with st.container(border=True):
+        st.subheader("🏦 Por conta")
+        linhas = []
+        for c in contas:
+            dela = [l for l in lancs if l["conta_id"] == c["id"]]
+            ent = sum(l["valor"] for l in dela if l["tipo"] == "entrada")
+            sai = sum(l["valor"] for l in dela if l["tipo"] == "saida")
+            saldo = (f"{brl(c['saldo'])} em {date.fromisoformat(c['saldo_data']):%d/%m}"
+                     if c["saldo"] is not None and c["saldo_data"] else "–")
+            linhas.append({"Conta": c["nome"], "Entradas": brl(ent), "Saídas": brl(sai),
+                           "Resultado do mês": brl(ent - sai), "Saldo no último extrato": saldo})
+        sem = [l for l in lancs if not l["conta_id"]]
+        if sem:
+            ent = sum(l["valor"] for l in sem if l["tipo"] == "entrada")
+            sai = sum(l["valor"] for l in sem if l["tipo"] == "saida")
+            linhas.append({"Conta": "Sem conta (à mão)", "Entradas": brl(ent), "Saídas": brl(sai),
+                           "Resultado do mês": brl(ent - sai), "Saldo no último extrato": "–"})
+        st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+        st.caption("O saldo vem do próprio extrato (OFX). Transferências entre as suas contas não entram nas "
+                   "entradas e saídas.")
+        st.page_link(PAGINAS["contas"], label="Dar nome e organizar as contas", icon="🏦")
+
+
+def pagina_contas():
+    b = banco()
+    cabecalho("contas", "Contas")
+    contas = b.listar_contas()
+    if not contas:
+        st.info("Ainda não há contas. Elas aparecem sozinhas quando você importa o extrato de um banco. "
+                "Também dá para criar uma abaixo, por exemplo **Dinheiro** ou **Carteira**.", icon="🏦")
+    for c in contas:
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
+            novo = c1.text_input("Nome", value=c["nome"], key=f"cnome_{c['id']}")
+            detalhe = " · ".join(x for x in (c["banco"], f"conta {c['numero']}" if c["numero"] else "",
+                                             f"{c['lancamentos']} lançamento(s)") if x)
+            c2.caption(detalhe)
+            if novo.strip() != c["nome"] and c3.button("Salvar", key=f"csalvar_{c['id']}", type="primary"):
+                try:
+                    b.renomear_conta(c["id"], novo)
+                    st.toast("Nome salvo.", icon="✅")
+                    st.rerun()
+                except ValueError as e:
+                    st.error(str(e))
+            with c3.popover("Excluir", width="stretch"):
+                st.caption("Os lançamentos continuam no app, só deixam de ter conta.")
+                if st.button("Excluir conta", key=f"cexc_{c['id']}"):
+                    b.excluir_conta(c["id"])
+                    st.rerun()
+    with st.form("nova_conta", clear_on_submit=True):
+        c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+        nome = c1.text_input("Nova conta", placeholder="Ex.: Dinheiro, Caixa da Vó")
+        if c2.form_submit_button("Criar conta", width="stretch"):
+            try:
+                b.criar_conta(nome)
+                st.toast(f"Conta {nome} criada.", icon="✅")
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+
+
 def primeiros_passos(b, lancs, tem_dados):
     """Guia de 3 passos para quem está começando. Some quando tudo estiver feito ou se a pessoa dispensar."""
     if b.obter_config("guia_dispensado") or (tem_dados and b.orcamento_visto()):
@@ -997,7 +1135,7 @@ def primeiros_passos(b, lancs, tem_dados):
 
 def pagina_resumo():
     b = banco()
-    lancs = b.listar_lancamentos()
+    lancs = b.listar_lancamentos(conta_id=conta_filtro())
     fats = b.listar_faturas()
     tem_dados = bool(lancs or fats)
     if not tem_dados:
@@ -1011,6 +1149,7 @@ def pagina_resumo():
     ano, mes = periodo()
     cabecalho("resumo", f"Resumo de {MESES[mes - 1].lower()} de {ano}")
     primeiros_passos(b, lancs, tem_dados)
+    aviso_transferencias(b)
 
     df = analise.para_dataframe(lancs)
     a_ant, m_ant = analise.mes_anterior(ano, mes)
@@ -1088,7 +1227,7 @@ def pagina_resumo():
     with col4.container(border=True, height="stretch"):
         st.subheader("💡 Avisos")
         itens_todos = b.itens_fatura([f["id"] for f in fats])
-        gastos = insights.gastos_detalhados(lancs, fats, itens_todos)
+        gastos = insights.gastos_detalhados(lancs, [] if conta_filtro() else fats, itens_todos)
         avisos = []
         for a in insights.fora_do_normal(gastos, ano, mes)[:2]:
             quanto = f"{a['pct']:+.0f}%" if a["pct"] is not None else "nova"
@@ -1102,11 +1241,13 @@ def pagina_resumo():
             st.success("Nada fora do normal neste mês.", icon="✅")
         st.page_link(PAGINAS["insights"], label="Ver todos os insights", icon="💡")
 
+    quadro_por_conta(b, ano, mes)
+
 
 def pagina_painel():
     b = banco()
     cabecalho("painel", "Painel")
-    lancs = b.listar_lancamentos()
+    lancs = b.listar_lancamentos(conta_id=conta_filtro())
     if not lancs and not b.listar_faturas():
         vazio("Os gráficos aparecem aqui", "Importe pelo menos um extrato para ver os gastos por categoria. "
               "Com dois meses ou mais, o painel também compara um mês com o outro.")
@@ -1122,7 +1263,7 @@ def pagina_painel():
     kpis_do_mes(df, ano, mes, atual, ant)
     nota = (f"Comparado com {MESES[m_ant - 1].lower()}/{a_ant}." if tem_ant
             else "Sem dados do mês anterior para comparar.")
-    internas = [l for l in b.listar_lancamentos(ano, mes) if l["interna"]]
+    internas = [l for l in b.listar_lancamentos(ano, mes, conta_filtro()) if l["interna"]]
     if internas:
         env = sum(l["valor"] for l in internas if l["tipo"] == "saida")
         rec = sum(l["valor"] for l in internas if l["tipo"] == "entrada")
@@ -1266,6 +1407,7 @@ def pagina_importar():
 
 
 INCERTAS = ("Outras despesas", "Outras receitas")
+NOVA_CONTA = "__nova__"
 
 
 def perguntar_duvidas(duvidas, cats, chave, historico=(), limite=15):
@@ -1502,8 +1644,25 @@ def importar_extrato():
     if extrato.titular and b.adicionar_nome_interno(extrato.titular):
         st.toast(f"{extrato.titular} marcado como titular: transferências para a própria conta não contam.")
     ano, mes = extrato.mes_referencia()
-    chaves = importador.chave_importacao(extrato.transacoes)
-    ja = b.chaves_existentes(chaves)
+    # ---- conta do extrato ----
+    contas = b.listar_contas()
+    nome_conta = {c["id"]: c["nome"] for c in contas}
+    sugerida = b.conta_do_extrato(extrato.banco, extrato.numero)
+    opcoes = list(nome_conta) + [NOVA_CONTA]
+    c_conta, c_nome = st.columns(2)
+    conta_sel = c_conta.selectbox(
+        "Conta deste extrato", opcoes, index=opcoes.index(sugerida) if sugerida in opcoes else len(opcoes) - 1,
+        format_func=lambda c: "➕ Nova conta" if c == NOVA_CONTA else nome_conta[c], key=f"conta_{hash_arq}",
+        help="Cada banco (ou cada conta) fica separado. Assim dá para ver os gastos por conta e o app "
+             "reconhece as transferências entre as suas próprias contas.")
+    nome_nova = None
+    if conta_sel == NOVA_CONTA:
+        nome_nova = c_nome.text_input("Nome da nova conta", value=b.nome_sugerido_conta(extrato.banco, extrato.numero),
+                                      key=f"nconta_{hash_arq}", help="Ex.: Itaú Leo, Nubank, Conta salário")
+    conta_id = None if conta_sel == NOVA_CONTA else conta_sel
+    legado = importador.chave_importacao(extrato.transacoes)
+    chaves = importador.chave_importacao(extrato.transacoes, conta_id) if conta_id else legado
+    ja = b.ja_importadas(chaves, legado, conta_id)
     cats = b.listar_categorias()
     nome_cat = {c["id"]: c["nome"] for c in cats}
     id_cat = {(c["nome"], c["tipo"]): c["id"] for c in cats}
@@ -1514,7 +1673,8 @@ def importar_extrato():
 
     linhas = []
     poupanca = [ch for t, ch in zip(extrato.transacoes, chaves) if extrato.eh_poupanca(t)]
-    if b.marcar_poupanca([ch for ch in poupanca if ch in ja]):
+    if b.marcar_poupanca([c for i, ch in enumerate(chaves) if ch in poupanca and ch in ja
+                          for c in (ch, legado[i])]):
         st.toast("Transferências para a poupança (conta /500) confirmadas como Poupança.")
     sugestoes = []
     for t, ch in zip(extrato.transacoes, chaves):
@@ -1575,7 +1735,18 @@ def importar_extrato():
         if erros:
             st.error("Corrija antes de importar:\n\n" + "\n\n".join(erros))
             return
-        n = b.importar(itens, origem=extrato.banco)
+        if conta_id is None:
+            try:
+                conta_id = b.criar_conta(nome_nova, extrato.banco, extrato.numero)
+            except ValueError as e:
+                st.error(str(e))
+                return
+            finais = importador.chave_importacao(extrato.transacoes, conta_id)
+            for it, i in zip(itens, selecionados.index):
+                it["chave"] = finais[i]
+        n = b.importar(itens, origem=extrato.banco, conta_id=conta_id)
+        b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
+                         extrato.saldo_data.isoformat() if extrato.saldo_data else None)
         destino = importador.arquivar(nome_arquivo, conteudo, extrato.banco, ano, mes, pasta_extratos,
                                       chave_atual())
         definir_periodo(ano, mes)  # as outras páginas já abrem no mês importado
@@ -1591,7 +1762,7 @@ def importar_extrato():
 def pagina_insights():
     b = banco()
     cabecalho("insights", "Insights")
-    lancs = b.listar_lancamentos()
+    lancs = b.listar_lancamentos(conta_id=conta_filtro())
     fats = b.listar_faturas()
     if not lancs and not fats:
         vazio("Os avisos aparecem aqui", "Depois de importar alguns meses de extrato, o app mostra gastos "
@@ -1602,7 +1773,7 @@ def pagina_insights():
     ano, mes = periodo()
     st.caption(f"{MESES[mes - 1]} de {ano} · troque o mês na barra lateral")
     itens = b.itens_fatura([f["id"] for f in fats])
-    gastos = insights.gastos_detalhados(lancs, fats, itens)
+    gastos = insights.gastos_detalhados(lancs, [] if conta_filtro() else fats, itens)
     nome_mes = f"{MESES[mes - 1].lower()}/{ano}"
     hoje = date.today()
 
@@ -2027,13 +2198,14 @@ PAGINAS = {
     "orcamento": st.Page(pagina_orcamento, title="Orçamento ⚠️" if _estouro else "Orçamento", icon="🎯",
                          url_path="orcamento", default=_primeira_vez),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
+    "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),
     "backup": st.Page(pagina_backup, title="Backup e atualizações", icon="💾", url_path="backup"),
     "ajuda": st.Page(pagina_ajuda, title="Ajuda", icon="❓", url_path="ajuda"),
 }
 pg = st.navigation({
     "Visão geral": [PAGINAS["resumo"], PAGINAS["painel"], PAGINAS["insights"]],
     "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"]],
-    "Ajustes": [PAGINAS["categorias"], PAGINAS["backup"], PAGINAS["ajuda"]],
+    "Ajustes": [PAGINAS["categorias"], PAGINAS["contas"], PAGINAS["backup"], PAGINAS["ajuda"]],
 })
 
 
@@ -2044,6 +2216,7 @@ def _novo_lancamento():
 with st.sidebar:
     st.caption("Mês")
     seletor_mes_lateral()
+    seletor_conta_lateral()
     if st.button("➕ Novo lançamento", width="stretch", on_click=_novo_lancamento):
         st.switch_page(PAGINAS["lancamentos"])
     if st.button("📥 Importar extrato ou fatura", width="stretch"):

@@ -312,3 +312,11 @@ def test_valor_flex(txt, valor):
 
 def test_pix_bradesco_sem_rem_des_no_nome():
     assert I.classificar_forma("PIX RECEBIDO REM: ANA LIMA") == ("PIX", "Ana Lima")
+
+
+def test_ofx_numero_e_saldo():
+    txt = _ofx("237", [("DEBIT", "20261105", "-10.00", "", "X")]).replace(
+        "<BANKID>237", "<BANKID>237<BRANCHID>1234").replace("</BANKTRANLIST>",
+        "</BANKTRANLIST><LEDGERBAL><BALAMT>1520.33<DTASOF>20261130</LEDGERBAL>")
+    ext = I.ler_ofx(txt)
+    assert ext.numero == "1234/12345" and ext.saldo == 1520.33 and ext.saldo_data == date(2026, 11, 30)

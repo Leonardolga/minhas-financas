@@ -101,3 +101,44 @@ def test_aprender_regra_da_resposta(tmp_path):
     assert nome[b.sugerir_categoria("LOJA ZETA ARTIGOS", "saida")] == "Outras despesas"
     b.aprender_regra("LOJA ZETA ARTIGOS", compras)
     assert b.sugerir_categoria("LOJA ZETA ARTIGOS", "saida") == compras
+
+
+def test_regras_para_compartilhar_sem_dados_pessoais(tmp_path):
+    from datetime import date as d
+    b = Banco(tmp_path / "t.db")
+    cat = {(c["nome"], c["tipo"]): c["id"] for c in b.listar_categorias()}
+    b.adicionar_nome_interno("Fulana de Tal")
+    b.importar([
+        {"data_": d(2026, 1, 5), "descricao": "LOJA ZETA ARTIGOS", "valor": 50, "tipo": "saida",
+         "categoria_id": cat[("Compras", "saida")], "chave": "a"},
+        {"data_": d(2026, 1, 6), "descricao": "PIX ENVIADO MARIA DE SOUZA", "valor": 80, "tipo": "saida",
+         "categoria_id": cat[("Lazer", "saida")], "chave": "b"},
+        {"data_": d(2026, 1, 7), "descricao": "SALARIO EMPRESA SECRETA", "valor": 5000, "tipo": "entrada",
+         "categoria_id": cat[("Outras receitas", "entrada")], "chave": "c"},
+    ], "Itaú")
+    padroes = {r["padrao"] for r in b.regras_para_compartilhar()}
+    assert "LOJA ZETA ARTIGOS" in padroes
+    assert not any("MARIA" in p or "EMPRESA SECRETA" in p for p in padroes)
+
+
+def test_regras_da_comunidade(tmp_path, monkeypatch):
+    import json
+    import db
+    arq = tmp_path / "comunidade.json"
+    arq.write_text(json.dumps({"regras": [
+        {"padrao": "EMPRESA OMEGA", "categoria": "Saúde", "tipo": "saida"},
+        {"padrao": "LOJA ZETA ARTIGOS", "categoria": "Pet", "tipo": "saida"},
+        {"padrao": "ESTUDIO YOGA", "categoria": "Bem-estar", "tipo": "saida"}]}), encoding="utf-8")
+    b = Banco(tmp_path / "t.db")
+    compras = next(c["id"] for c in b.listar_categorias("saida") if c["nome"] == "Compras")
+    b.aprender_regra("LOJA ZETA ARTIGOS", compras)  # escolha da pessoa antes da versão nova
+    monkeypatch.setattr(db, "ARQ_COMUNIDADE", arq)
+    b = Banco(tmp_path / "t.db")  # abrir de novo = versão nova chegando
+    nome = {c["id"]: c["nome"] for c in b.listar_categorias()}
+    assert nome[b.sugerir_categoria("PAGAMENTO DE BOLETO EMPRESA OMEGA S A", "saida")] == "Saúde"
+    assert nome[b.sugerir_categoria("LOJA ZETA ARTIGOS", "saida")] == "Compras"  # a pessoa manda
+    assert nome[b.sugerir_categoria("ESTUDIO YOGA CENTRO", "saida")] == "Bem-estar"  # categoria nova
+    regra = next(r for r in b.listar_regras() if r["padrao"] == "EMPRESA OMEGA")
+    b.excluir_regra(regra["id"])
+    b = Banco(tmp_path / "t.db")
+    assert nome[b.sugerir_categoria("EMPRESA OMEGA", "saida")] == "Outras despesas"  # apagada não volta

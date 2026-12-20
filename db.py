@@ -52,6 +52,18 @@ def _regras_pessoais():
         return []
 
 
+ARQ_COMUNIDADE = Path(__file__).parent / "regras_comunidade.json"
+
+
+def regras_comunidade():
+    """Regras que outros usuários compartilharam e entraram numa versão do app (regras_comunidade.json).
+    Lista de dicts {padrao, categoria, tipo}."""
+    try:
+        return json.loads(ARQ_COMUNIDADE.read_text(encoding="utf-8")).get("regras", [])
+    except Exception:
+        return []
+
+
 # Regras fixas: palavra da descrição (sem acento, maiúsculas) -> categoria.
 # A palavra precisa aparecer inteira. "VETERINARI*" casa com qualquer palavra que começa assim,
 # "*PET" com qualquer palavra que termina assim.
@@ -272,6 +284,7 @@ class Banco:
                     if RE_CONTA_POUPANCA.search(desc):
                         con.execute("UPDATE lancamentos SET categoria_id = ?, pessoa = ? WHERE id = ?", (cid, POUPANCA, lid))
                 con.execute("PRAGMA user_version = 12")
+            self._sincronizar_comunidade(con)
 
     def _migrar_v7(self, con):
         """Categoria "Provável poupança" (conta nos totais) e tabelas de orçamento."""
@@ -435,6 +448,54 @@ class Banco:
                     con.execute("UPDATE lancamentos SET categoria_id = ? WHERE id = ?", (novo, lid))
                     mudou += 1
         return mudou
+
+    def _sincronizar_comunidade(self, con):
+        """Acrescenta as regras compartilhadas por outros usuários que chegaram numa versão nova.
+        Nunca muda uma escolha da pessoa nem recategoriza o que já foi lançado: só vale para o que
+        ainda não tem regra. Cada regra é oferecida uma vez (se a pessoa apagar, não volta)."""
+        comunidade = regras_comunidade()
+        if not comunidade:
+            return
+        r = con.execute("SELECT valor FROM config WHERE chave = 'comunidade_aplicadas'").fetchone()
+        aplicadas = set(json.loads(r[0])) if r else set()
+        novas = [c for c in comunidade if c.get("padrao") and c["padrao"] not in aplicadas]
+        if not novas:
+            return
+        for c in novas:
+            tipo = c.get("tipo", "saida")
+            con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, ?)", (c["categoria"], tipo))
+            cid = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = ?",
+                              (c["categoria"], tipo)).fetchone()
+            if cid:
+                con.execute("INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 2)"
+                            " ON CONFLICT(padrao) DO NOTHING", (c["padrao"], cid[0]))
+            aplicadas.add(c["padrao"])
+        con.execute("INSERT INTO config (chave, valor) VALUES ('comunidade_aplicadas', ?)"
+                    " ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+                    (json.dumps(sorted(aplicadas), ensure_ascii=False),))
+
+    def regras_para_compartilhar(self):
+        """Regras que a pessoa ensinou e que podem ir para outros usuários: só loja -> categoria de gasto.
+        Ficam de fora: entradas (salário, nomes de quem pagou), PIX e transferências (nomes de pessoas),
+        nomes do titular, categorias internas e as regras que já vêm no app."""
+        from importador import classificar_forma, normalizar_texto
+        ja_no_app = {p for p, _ in REGRAS_PADRAO} | {c["padrao"] for c in regras_comunidade()}
+        excluir_cat = {"PIX", "Poupança", "Provável poupança", "Transferência entre contas", "Outras despesas"}
+        internos = [normalizar_texto(n) for n in self.nomes_internos()]
+        with self._conexao() as con:
+            linhas = con.execute(
+                "SELECT r.padrao, c.nome, c.tipo FROM regras r JOIN categorias c ON c.id = r.categoria_id"
+                " WHERE r.automatica IN (0, 1) AND c.tipo = 'saida' AND COALESCE(c.interna, 0) = 0"
+                " ORDER BY c.nome, r.padrao").fetchall()
+        saida = []
+        for padrao, cat, tipo in linhas:
+            forma, pessoa = classificar_forma(padrao)
+            if (padrao in ja_no_app or cat in excluir_cat or len(padrao.strip("* ")) < 3
+                    or forma in ("PIX", "Transferência") or pessoa
+                    or any(n and n in padrao for n in internos)):
+                continue
+            saida.append({"padrao": padrao, "categoria": cat, "tipo": tipo})
+        return saida
 
     def _sincronizar_regras_padrao(self, con):
         """Grava as regras fixas, descarta escolhas aprendidas que as contrariam e recategoriza."""
@@ -625,7 +686,7 @@ class Banco:
         with self._conexao() as con:
             return [dict(r) for r in con.execute(
                 "SELECT r.id, r.padrao, c.nome AS categoria, c.tipo FROM regras r"
-                " JOIN categorias c ON c.id = r.categoria_id WHERE r.automatica = ? ORDER BY r.padrao",
+                " JOIN categorias c ON c.id = r.categoria_id WHERE (r.automatica = 1) = ? ORDER BY r.padrao",
                 (1 if automaticas else 0,))]
 
     def criar_regra(self, padrao, categoria_id):
@@ -843,7 +904,7 @@ class Banco:
             (tipo,),
         ).fetchall()
         for padrao, cid, automatica in regras:
-            if (padrao in desc) if automatica else regra_casa(padrao, desc):
+            if (padrao in desc) if automatica == 1 else regra_casa(padrao, desc):
                 return cid
         padrao = "Outras receitas" if tipo == "entrada" else "Outras despesas"
         if classificar_forma(descricao)[0] == "PIX":

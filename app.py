@@ -308,6 +308,39 @@ def pagina_categorias():
                         st.error(str(e))
     secao_internos()
     secao_regras()
+    secao_compartilhar()
+
+
+def secao_compartilhar():
+    """Gera um arquivo só com loja -> categoria para mandar ao responsável pelo app, que junta nas
+    regras gerais da próxima versão."""
+    import json
+    b = banco()
+    st.subheader("📤 Compartilhar minhas regras")
+    st.caption("Ajude o app a acertar mais para todo mundo: as lojas que você ensinou (ex.: EMPRESA X → Saúde) "
+               "podem entrar nas próximas versões. O arquivo leva **só o nome da loja e a categoria**. "
+               "Valores, datas, saldos, entradas e nomes de pessoas (PIX e transferências) nunca vão.")
+    regras = b.regras_para_compartilhar()
+    if not regras:
+        st.info("Ainda não há regras para compartilhar. Elas surgem quando você corrige a categoria de um "
+                "lançamento ou responde o \"Ajude a categorizar\" na importação.")
+        return
+    tabela = pd.DataFrame({"Enviar": True, "Loja (como aparece no extrato)": [x["padrao"] for x in regras],
+                           "Categoria": [visual.rotulo(x["categoria"]) for x in regras]})
+    editado = st.data_editor(tabela, hide_index=True, width="stretch", key="compartilhar",
+                             disabled=["Loja (como aparece no extrato)", "Categoria"],
+                             column_config={"Enviar": st.column_config.CheckboxColumn(width="small")})
+    escolhidas = [x for x, enviar in zip(regras, editado["Enviar"]) if enviar]
+    conteudo = json.dumps({"app": "Minhas Finanças", "arquivo": "regras-compartilhadas",
+                           "versao": atualizar.versao_local(), "gerado_em": date.today().isoformat(),
+                           "regras": escolhidas}, ensure_ascii=False, indent=1)
+    st.download_button(f"📤 Baixar arquivo com {len(escolhidas)} regra(s)", conteudo.encode("utf-8"),
+                       file_name=f"regras-compartilhadas-{date.today():%Y-%m-%d}.json",
+                       mime="application/json", type="primary", disabled=not escolhidas)
+    st.caption("Desmarque o que não quiser mandar. Depois envie o arquivo para quem cuida do app "
+               "(por WhatsApp ou e-mail). Dá para abrir o arquivo no Bloco de Notas e conferir antes.")
+    with st.expander("Ver o conteúdo do arquivo"):
+        st.code(conteudo, language="json")
 
 
 def secao_internos():

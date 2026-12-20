@@ -14,6 +14,7 @@ import analise
 import atualizar
 import backup
 import cofre
+import dicas
 import faturas
 import importador
 import insights
@@ -1059,37 +1060,60 @@ def pagina_importar():
 INCERTAS = ("Outras despesas", "Outras receitas")
 
 
-def perguntar_duvidas(duvidas, cats, chave, limite=15):
-    """Pergunta a categoria dos lançamentos que o app não soube classificar.
-    duvidas: lista de (índice, descrição, valor, tipo). Responder é opcional.
-    Devolve {índice: nome da categoria} só dos que a pessoa respondeu."""
+def perguntar_duvidas(duvidas, cats, chave, historico=(), limite=15):
+    """Pergunta a categoria dos lançamentos que o app não soube classificar, com pistas e um palpite.
+    duvidas: lista de (índice, descrição, valor, tipo, data, extra) com extra = {"parcela", "forma"}.
+    Responder é opcional. Devolve {índice: nome da categoria} só dos que a pessoa respondeu."""
     if not duvidas:
         return {}
     grupos = {}
-    for idx, desc, valor, tipo in duvidas:
+    for idx, desc, valor, tipo, data, extra in duvidas:
         g = grupos.setdefault((importador.normalizar(desc) or desc, tipo),
-                              {"desc": desc, "tipo": tipo, "idx": [], "total": 0.0})
+                              {"desc": desc, "tipo": tipo, "idx": [], "total": 0.0, "valor": valor,
+                               "data": data, "extra": extra or {}})
         g["idx"].append(idx)
         g["total"] += abs(valor)
-    ordem = sorted(grupos.values(), key=lambda g: -g["total"])
+    ordem = sorted(grupos.values(), key=lambda g: -g["total"])[:limite]
+    nomes_tipo = {t: sorted(c["nome"] for c in cats if c["tipo"] == t and c["nome"] not in INCERTAS)
+                  for t in ("entrada", "saida")}
+    for n, g in enumerate(ordem):
+        g["palpite"], g["pistas"] = dicas.pistas(g["desc"], g["valor"], g["data"], set(nomes_tipo[g["tipo"]]),
+                                                 historico, g["extra"].get("parcela", ""), g["extra"].get("forma"))
+        g["chave"] = f"duv_{chave}_{n}"
+
+    def usar_palpites():
+        for g in ordem:
+            if g["palpite"] and not st.session_state.get(g["chave"]):
+                st.session_state[g["chave"]] = g["palpite"]
+
     respostas = {}
     with st.container(border=True):
-        st.subheader(f"🤔 Ajude a categorizar ({len(ordem)})")
+        st.subheader(f"🤔 Ajude a categorizar ({len(grupos)})")
         st.caption("Não tenho certeza da categoria destes. Responda os que souber: o app lembra da resposta "
                    "nas próximas importações. Os que ficarem sem resposta vão para Outras, e dá para mudar depois.")
-        for n, g in enumerate(ordem[:limite]):
-            opcoes = sorted(c["nome"] for c in cats if c["tipo"] == g["tipo"] and c["nome"] not in INCERTAS)
+        com_palpite = sum(1 for g in ordem if g["palpite"])
+        if com_palpite:
+            st.button(f"💡 Usar os {com_palpite} palpite(s)", on_click=usar_palpites, key=f"palp_{chave}",
+                      help="Preenche só os que ainda estão sem resposta. Dá para trocar depois.")
+        for g in ordem:
+            opcoes = nomes_tipo[g["tipo"]]
+            if g["palpite"]:
+                opcoes = [g["palpite"]] + [o for o in opcoes if o != g["palpite"]]
             c1, c2 = st.columns([3, 2], vertical_alignment="center")
             vezes = f"{len(g['idx'])}× · " if len(g["idx"]) > 1 else ""
+            pistas = " · ".join(g["pistas"])
+            palpite = f"  \n💡 Palpite: **{visual.rotulo(g['palpite'])}**" if g["palpite"] else ""
             c1.markdown(f"**{g['desc']}**  \n:gray[{vezes}{brl(g['total'])} · "
-                        f"{'entrada' if g['tipo'] == 'entrada' else 'saída'}]")
+                        f"{'entrada' if g['tipo'] == 'entrada' else 'saída'}"
+                        f"{' · ' + pistas if pistas else ''}]{palpite}")
             escolha = c2.selectbox("Categoria", opcoes, index=None, placeholder="Não sei (deixar em Outras)",
-                                   format_func=visual.rotulo, key=f"duv_{chave}_{n}", label_visibility="collapsed")
+                                   format_func=lambda o, p=g["palpite"]: visual.rotulo(o) + ("  (palpite)" if o == p else ""),
+                                   key=g["chave"], label_visibility="collapsed")
             if escolha:
                 for i in g["idx"]:
                     respostas[i] = escolha
-        if len(ordem) > limite:
-            st.caption(f"Mais {len(ordem) - limite} ficaram em Outras. Ajuste na tabela abaixo se quiser.")
+        if len(grupos) > limite:
+            st.caption(f"Mais {len(grupos) - limite} ficaram em Outras. Ajuste na tabela abaixo se quiser.")
         if respostas:
             st.success(f"{len(respostas)} lançamento(s) com categoria escolhida por você.", icon="✅")
     return respostas
@@ -1129,11 +1153,16 @@ def importar_faturas():
         cats = b.listar_categorias()
         nome_cat = {c["id"]: c["nome"] for c in cats}
         id_saida = {c["nome"]: c["id"] for c in cats if c["tipo"] == "saida"}
-        duvidas = [((k, n), it.descricao, it.valor, "saida") for k, (_, _, fat) in enumerate(lidas)
-                   for n, it in enumerate(fat.itens)
+        duvidas = [((k, n), it.descricao, it.valor, "saida", it.data, {"parcela": it.parcela})
+                   for k, (_, _, fat) in enumerate(lidas) for n, it in enumerate(fat.itens)
                    if it.valor > 0 and nome_cat.get(b.sugerir_categoria(it.descricao, "saida")) in INCERTAS]
+        historico = []
+        if duvidas:
+            fats_h = b.listar_faturas()
+            historico = dicas.agrupar_historico(b.listar_lancamentos(), b.itens_fatura([f["id"] for f in fats_h]))
+            historico += [(it.descricao, fat.vencimento, it.valor) for _, _, fat in lidas for it in fat.itens]
         respostas = perguntar_duvidas(duvidas, cats, "fat_" + hashlib.sha1(
-            "".join(nome for nome, _, _ in lidas).encode()).hexdigest()[:8])
+            "".join(nome for nome, _, _ in lidas).encode()).hexdigest()[:8], historico)
         if lidas and st.button(f"Importar {len(lidas)} fatura(s)", type="primary"):
             pasta = perfil_atual().extratos
             for (k, n), cat in respostas.items():
@@ -1230,9 +1259,15 @@ def importar_extrato():
     for t, ch in zip(extrato.transacoes, chaves):
         sug = nome_cat.get(b.sugerir_categoria(t.descricao, t.tipo))
         sugestoes.append(importador.POUPANCA if ch in poupanca else sug)
-    duvidas = [(i, t.descricao, t.valor, t.tipo) for i, (t, ch, sug) in
-               enumerate(zip(extrato.transacoes, chaves, sugestoes)) if sug in INCERTAS and ch not in ja]
-    respostas = perguntar_duvidas(duvidas, cats, hash_arq)
+    duvidas = [(i, t.descricao, t.valor, t.tipo, t.data, {"forma": importador.classificar_forma(t.descricao)[0]})
+               for i, (t, ch, sug) in enumerate(zip(extrato.transacoes, chaves, sugestoes))
+               if sug in INCERTAS and ch not in ja]
+    historico = []
+    if duvidas:
+        fats_h = b.listar_faturas()
+        historico = dicas.agrupar_historico(b.listar_lancamentos(), b.itens_fatura([f["id"] for f in fats_h]))
+        historico += [(t.descricao, t.data, t.valor) for t, ch in zip(extrato.transacoes, chaves) if ch not in ja]
+    respostas = perguntar_duvidas(duvidas, cats, hash_arq, historico)
     for i, (t, ch) in enumerate(zip(extrato.transacoes, chaves)):
         forma, pessoa = importador.classificar_forma(t.descricao)
         sugestao = respostas.get(i, sugestoes[i])

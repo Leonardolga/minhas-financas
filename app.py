@@ -116,17 +116,64 @@ def brl(valor):
     return f"-R$ {s}" if valor < 0 else f"R$ {s}"
 
 
-def seletor_periodo(chave):
-    """Começa no mês mais recente que tem lançamentos (ou no mês atual se não houver)."""
-    hoje = date.today()
-    ano_ini, mes_ini = banco().ultimo_mes_com_dados() or (hoje.year, hoje.month)
-    c1, c2 = st.columns(2)
-    anos = banco().anos_disponiveis()
-    chave = f"{chave}_{st.session_state.get('perfil', '')}"  # cada perfil guarda sua própria seleção
-    ano = c1.selectbox("Ano", anos, index=anos.index(ano_ini), key=f"{chave}_ano")
-    mes = c2.selectbox("Mês", range(1, 13), index=mes_ini - 1,
-                       format_func=lambda m: MESES[m - 1], key=f"{chave}_mes")
-    return ano, mes
+def _chave_periodo():
+    return f"periodo_{st.session_state.get('perfil', '')}"
+
+
+def periodo():
+    """(ano, mês) escolhido na barra lateral, o mesmo para todas as páginas.
+    Começa no mês mais recente que tem lançamentos (ou no mês atual se não houver)."""
+    k = _chave_periodo()
+    if k not in st.session_state:
+        hoje = date.today()
+        st.session_state[k] = banco().ultimo_mes_com_dados() or (hoje.year, hoje.month)
+    return st.session_state[k]
+
+
+def definir_periodo(ano, mes):
+    st.session_state[_chave_periodo()] = (int(ano), int(mes))
+
+
+def seletor_periodo(_chave=None):
+    """Compatibilidade: as páginas agora usam o mês escolhido na barra lateral."""
+    return periodo()
+
+
+def mudar_mes(passo):
+    ano, mes = periodo()
+    total = ano * 12 + (mes - 1) + passo
+    definir_periodo(total // 12, total % 12 + 1)
+
+
+def seletor_mes_lateral():
+    """◀ Dezembro 2026 ▶ na barra lateral; clicar no nome abre a escolha de mês e ano."""
+    ano, mes = periodo()
+    c1, c2, c3 = st.columns([1, 3, 1], vertical_alignment="center", gap="small")
+    c1.button("◀", key="mes_ant", on_click=mudar_mes, args=(-1,), help="Mês anterior", width="stretch")
+    c3.button("▶", key="mes_prox", on_click=mudar_mes, args=(1,), help="Próximo mês", width="stretch")
+    with c2.popover(f"{MESES[mes - 1]} {ano}", width="stretch", help="Escolher mês e ano"):
+        anos = sorted(set(banco().anos_disponiveis()) | {ano, date.today().year})
+        novo_ano = st.selectbox("Ano", anos, index=anos.index(ano), key=f"pop_ano_{ano}_{mes}")
+        novo_mes = st.selectbox("Mês", range(1, 13), index=mes - 1, format_func=lambda m: MESES[m - 1],
+                                key=f"pop_mes_{ano}_{mes}")
+        if (novo_ano, novo_mes) != (ano, mes):
+            definir_periodo(novo_ano, novo_mes)
+            st.rerun()
+        ultimo = banco().ultimo_mes_com_dados()
+        if ultimo and ultimo != (ano, mes) and st.button("Ir para o último mês com lançamentos", type="tertiary"):
+            definir_periodo(*ultimo)
+            st.rerun()
+
+
+def ver_lancamentos(categoria=None, ano=None, mes=None):
+    """Abre Lançamentos já filtrado pela categoria e pelo mês."""
+    if ano and mes:
+        definir_periodo(ano, mes)
+    chave = f"lista_{st.session_state.get('perfil', '')}"
+    st.session_state[f"{chave}_cats"] = [categoria] if categoria else []
+    st.session_state[f"{chave}_anotodo"] = False
+    st.session_state[f"busca_{st.session_state.get('perfil', '')}"] = ""
+    st.switch_page(PAGINAS["lancamentos"])
 
 
 def formulario_lancamento(prefixo, inicial=None):
@@ -168,7 +215,7 @@ def pagina_lancamentos():
     b = banco()
     st.title("Lançamentos")
 
-    with st.expander("➕ Novo lançamento", expanded=False):
+    with st.expander("➕ Novo lançamento", expanded=st.session_state.pop("abrir_novo", False)):
         dados = formulario_lancamento("novo")
         if dados:
             try:
@@ -177,19 +224,25 @@ def pagina_lancamentos():
             except ValueError as e:
                 st.error(str(e))
 
-    c_busca, c_ano, c_mes = st.columns([2, 1, 1], vertical_alignment="bottom")
+    ano, mes = periodo()
+    chave = f"lista_{st.session_state.get('perfil', '')}"
+    c_busca, c_ano_todo = st.columns([3, 1], vertical_alignment="bottom")
     busca = c_busca.text_input("🔎 Buscar", placeholder="descrição, pessoa ou categoria (ex.: ifood, Maria)",
                                key=f"busca_{st.session_state.get('perfil', '')}")
     todos_meses = False
-    with c_ano:
-        hoje = date.today()
-        ano_ini, mes_ini = b.ultimo_mes_com_dados() or (hoje.year, hoje.month)
-        anos = b.anos_disponiveis()
-        chave = f"lista_{st.session_state.get('perfil', '')}"
-        ano = st.selectbox("Ano", anos, index=anos.index(ano_ini) if ano_ini in anos else 0, key=f"{chave}_ano")
-    mes = c_mes.selectbox("Mês", [0] + list(range(1, 13)), index=mes_ini,
-                          format_func=lambda m: "Ano todo" if m == 0 else MESES[m - 1], key=f"{chave}_mes2")
+    if c_ano_todo.toggle(f"Ver {ano} inteiro", key=f"{chave}_anotodo",
+                         help="Desligado: só o mês escolhido na barra lateral."):
+        mes = 0
     lancs = b.listar_lancamentos(ano, mes) if mes else b.listar_lancamentos(ano)
+    em_outras = [l for l in lancs if l["categoria"] in INCERTAS]
+    cats_outras = sorted({l["categoria"] for l in em_outras})
+    if em_outras and sorted(st.session_state.get(f"{chave}_cats", [])) != cats_outras:
+        c_aviso, c_bt = st.columns([4, 1], vertical_alignment="center")
+        c_aviso.info(f"{len(em_outras)} lançamento(s) {'neste mês' if mes else f'em {ano}'} estão em Outras. "
+                     "Vale conferir a categoria.", icon="🔸")
+        if c_bt.button("Revisar", width="stretch"):
+            st.session_state[f"{chave}_cats"] = cats_outras
+            st.rerun()
     if busca.strip():
         todos_meses = st.toggle("Buscar em todos os meses", key=f"{chave}_todos")
         if todos_meses:
@@ -199,6 +252,9 @@ def pagina_lancamentos():
     tipo_f = c_tipo.segmented_control("Tipo", ["Todos", "Entradas", "Saídas"], default="Todos",
                                       key=f"{chave}_tipo") or "Todos"
     cats_lista = sorted({l["categoria"] for l in lancs})
+    for c in st.session_state.get(f"{chave}_cats", []):  # filtro vindo de outra página
+        if c not in cats_lista:
+            cats_lista.append(c)
     cats_f = c_cat.multiselect("Categorias", cats_lista, format_func=visual.rotulo, placeholder="Todas",
                                key=f"{chave}_cats")
     formas = sorted({l["forma"] for l in lancs if l["forma"]})
@@ -227,9 +283,9 @@ def pagina_lancamentos():
     c3.metric("Saldo", brl(ent - sai), border=True)
     c4.metric("Lançamentos", len(lancs), border=True)
 
-    periodo = "todos os meses" if todos_meses else (f"{MESES[mes - 1].lower()}/{ano}" if mes else str(ano))
+    txt_periodo = "todos os meses" if todos_meses else (f"{MESES[mes - 1].lower()}/{ano}" if mes else str(ano))
     if not lancs:
-        st.info(f"Nenhum lançamento encontrado em {periodo}.")
+        st.info(f"Nenhum lançamento encontrado em {txt_periodo}.")
         return
 
     tabela = pd.DataFrame({
@@ -578,10 +634,10 @@ def grafico_orcamento(cat, orc, b):
 def mapa_calor(df, ano, mes, meses=12):
     """Categorias de despesa (linhas) x meses (colunas), cor mais forte = gasto maior."""
     serie = analise.serie_mensal(df, ano, mes, meses)
-    periodo = list(zip(serie["ano"], serie["mes"], serie["rotulo"]))
+    meses_mapa = list(zip(serie["ano"], serie["mes"], serie["rotulo"]))
     sai = df[df["tipo"] == "saida"]
     linhas = []
-    for a, m, rot in periodo:
+    for a, m, rot in meses_mapa:
         g = sai[(sai["ano"] == a) & (sai["mes"] == m)].groupby("categoria")["valor"].sum()
         for c, v in g.items():
             linhas.append({"categoria": c, "mes": rot, "valor": float(v)})
@@ -597,7 +653,7 @@ def mapa_calor(df, ano, mes, meses=12):
         ordem_cat = list(tot.index[:9]) + ["Demais"]
     else:
         ordem_cat = list(tot.index)
-    ordem_mes = [p[2] for p in periodo]
+    ordem_mes = [p[2] for p in meses_mapa]
     d["categoria"] = d["categoria"].map(visual.rotulo)
     ordem_cat = [visual.rotulo(c) for c in ordem_cat]
     d["valor_txt"] = d["valor"].map(brl)
@@ -831,21 +887,13 @@ def pagina_resumo():
     lancs = b.listar_lancamentos()
     fats = b.listar_faturas()
     tem_dados = bool(lancs or fats)
-    c_tit, c_ano, c_mes = st.columns([3, 1, 1], vertical_alignment="bottom")
     if not tem_dados:
-        c_tit.title(f"Olá, {st.session_state['perfil']}!")
+        st.title(f"Olá, {st.session_state['perfil']}!")
         st.markdown("Este é o seu app de finanças. Os dados ficam só neste computador.")
         primeiros_passos(b, lancs, tem_dados)
         return
-    with c_ano:
-        hoje = date.today()
-        ano_ini, mes_ini = b.ultimo_mes_com_dados() or (hoje.year, hoje.month)
-        anos = b.anos_disponiveis()
-        chave = f"resumo_{st.session_state.get('perfil', '')}"
-        ano = st.selectbox("Ano", anos, index=anos.index(ano_ini) if ano_ini in anos else 0, key=f"{chave}_ano")
-    mes = c_mes.selectbox("Mês", range(1, 13), index=mes_ini - 1, format_func=lambda m: MESES[m - 1],
-                          key=f"{chave}_mes")
-    c_tit.title(f"Resumo de {MESES[mes - 1].lower()}")
+    ano, mes = periodo()
+    st.title(f"Resumo de {MESES[mes - 1].lower()} de {ano}")
     primeiros_passos(b, lancs, tem_dados)
 
     df = analise.para_dataframe(lancs)
@@ -865,8 +913,12 @@ def pagina_resumo():
             st.caption("Sem despesas neste mês.")
         total = atual["saidas"] or 1
         for _, c in cat.iterrows():
-            st.progress(min(c["atual"] / total, 1.0),
-                        text=f"{visual.rotulo(c['categoria'])} · **{brl(c['atual'])}** · {c['atual'] / total * 100:.0f}%")
+            c_bar, c_ver = st.columns([6, 1], vertical_alignment="bottom")
+            c_bar.progress(min(c["atual"] / total, 1.0),
+                           text=f"{visual.rotulo(c['categoria'])} · **{brl(c['atual'])}** · {c['atual'] / total * 100:.0f}%")
+            if c_ver.button("Ver", key=f"ver_{c['categoria']}", type="tertiary",
+                            help=f"Ver os lançamentos de {c['categoria']} neste mês"):
+                ver_lancamentos(c["categoria"], ano, mes)
         st.page_link(PAGINAS["painel"], label="Ver o painel completo", icon="📊")
 
     # ---- Orçamento ----
@@ -943,7 +995,8 @@ def pagina_painel():
         st.info("Ainda não há lançamentos. Importe um extrato ou cadastre um lançamento.")
         return
     df = analise.para_dataframe(lancs)
-    ano, mes = seletor_periodo("painel")
+    ano, mes = periodo()
+    st.caption(f"{MESES[mes - 1]} de {ano} · troque o mês na barra lateral")
     a_ant, m_ant = analise.mes_anterior(ano, mes)
     atual, ant = analise.totais(df, ano, mes), analise.totais(df, a_ant, m_ant)
     tem_ant = ant["tem_dados"]
@@ -996,7 +1049,12 @@ def pagina_painel():
             if analise.totais(df, ano - 1, mes)["tem_dados"]:
                 t[f"{MESES[mes - 1]}/{ano - 1}"] = tabela["ano_anterior"].map(brl)
                 t["Variação no ano"] = [variacao_txt(a, p) for a, p in zip(tabela["atual"], tabela["ano_anterior"])]
-            st.dataframe(t, hide_index=True, width="stretch")
+            sel = st.dataframe(t, hide_index=True, width="stretch", on_select="rerun",
+                               selection_mode="single-row", key=f"comp_{ano}_{mes}")
+            st.caption("Clique numa linha para ver os lançamentos dessa categoria.")
+            linhas_sel = sel.selection.rows if sel else []
+            if linhas_sel:
+                ver_lancamentos(tabela["categoria"].iloc[linhas_sel[0]], ano, mes)
 
     # ================= Evolução =================
     with aba_evol:
@@ -1360,7 +1418,8 @@ def pagina_insights():
     st.title("Insights")
     st.caption("Leituras automáticas dos seus dados. Nos meses com fatura importada, o pagamento do cartão "
                "é trocado pelas compras de dentro da fatura, para mostrar no que o dinheiro foi gasto.")
-    ano, mes = seletor_periodo("insights")
+    ano, mes = periodo()
+    st.caption(f"{MESES[mes - 1]} de {ano} · troque o mês na barra lateral")
     lancs = b.listar_lancamentos()
     fats = b.listar_faturas()
     itens = b.itens_fatura([f["id"] for f in fats])
@@ -1642,7 +1701,7 @@ def _backup_automatico():
 
 
 def pagina_backup():
-    st.title("Backup")
+    st.title("Backup e atualizações")
     cfg = backup.ler_config()
     auto = _backup_automatico()
     if not auto["ok"]:
@@ -1756,36 +1815,75 @@ if "perfil" not in st.session_state:
                   position="hidden").run()
     st.stop()
 
-with st.sidebar:
-    st.markdown(f"### 👤 {st.session_state['perfil']}")
-    if st.button("Trocar perfil", width="stretch"):
-        del st.session_state["perfil"]
-        st.session_state.pop("chave", None)
-        st.query_params.clear()
-        st.rerun()
-    secao_senha(st.session_state["perfil"])
-    st.caption(f"Versão {atualizar.versao_local()}")
-    if st.button("⏻ Fechar o app", width="stretch",
-                 help="O app roda escondido em segundo plano. Use este botão para desligá-lo de vez."):
-        import os
-        import threading
-        st.success("App fechado. Pode fechar esta aba do navegador.")
-        threading.Timer(1.0, lambda: os._exit(0)).start()
-        st.stop()
-
 # perfil com lançamentos e sem orçamento: abre direto no orçamento; perfil novo abre no Resumo (com o guia)
 _primeira_vez = not banco().orcamento_visto() and bool(banco().ultimo_mes_com_dados())
+
+
+def _avisos_menu():
+    """Textos curtos para o menu: orçamento estourado e lançamentos em Outras no mês escolhido."""
+    b = banco()
+    ano, mes = periodo()
+    lancs = b.listar_lancamentos(ano, mes)
+    n_outras = sum(1 for l in lancs if l["categoria"] in INCERTAS)
+    estouro = False
+    orc = b.obter_orcamento()
+    if orc and lancs:
+        nomes = {c["id"]: c["nome"] for c in b.listar_categorias("saida")}
+        gasto = {}
+        for l in lancs:
+            if l["tipo"] == "saida" and not l["interna"]:
+                gasto[l["categoria"]] = gasto.get(l["categoria"], 0) + l["valor"]
+        estouro = any(gasto.get(nomes.get(cid), 0) > v for cid, v in orc.items())
+    return n_outras, estouro
+
+
+_n_outras, _estouro = _avisos_menu()
 PAGINAS = {
     "resumo": st.Page(pagina_resumo, title="Resumo", icon="🏠", url_path="resumo", default=not _primeira_vez),
     "painel": st.Page(pagina_painel, title="Painel", icon="📊", url_path="painel"),
-    "orcamento": st.Page(pagina_orcamento, title="Orçamento", icon="🎯", url_path="orcamento",
-                         default=_primeira_vez),
     "insights": st.Page(pagina_insights, title="Insights", icon="💡", url_path="insights"),
-    "lancamentos": st.Page(pagina_lancamentos, title="Lançamentos", icon="📒", url_path="lancamentos"),
+    "lancamentos": st.Page(pagina_lancamentos, icon="📒", url_path="lancamentos",
+                           title=f"Lançamentos ({_n_outras} em Outras)" if _n_outras else "Lançamentos"),
     "importar": st.Page(pagina_importar, title="Importar", icon="📥", url_path="importar"),
-    "backup": st.Page(pagina_backup, title="Backup", icon="💾", url_path="backup"),
+    "orcamento": st.Page(pagina_orcamento, title="Orçamento ⚠️" if _estouro else "Orçamento", icon="🎯",
+                         url_path="orcamento", default=_primeira_vez),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
+    "backup": st.Page(pagina_backup, title="Backup e atualizações", icon="💾", url_path="backup"),
 }
-pg = st.navigation(list(PAGINAS.values()))
+pg = st.navigation({
+    "Visão geral": [PAGINAS["resumo"], PAGINAS["painel"], PAGINAS["insights"]],
+    "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"]],
+    "Ajustes": [PAGINAS["categorias"], PAGINAS["backup"]],
+})
+
+
+def _novo_lancamento():
+    st.session_state["abrir_novo"] = True
+
+
+with st.sidebar:
+    st.caption("Mês")
+    seletor_mes_lateral()
+    if st.button("➕ Novo lançamento", width="stretch", on_click=_novo_lancamento):
+        st.switch_page(PAGINAS["lancamentos"])
+    if st.button("📥 Importar extrato ou fatura", width="stretch"):
+        st.switch_page(PAGINAS["importar"])
+    st.divider()
+    with st.popover(f"👤 {st.session_state['perfil']}", width="stretch"):
+        if st.button("🔁 Trocar perfil", width="stretch"):
+            del st.session_state["perfil"]
+            st.session_state.pop("chave", None)
+            st.query_params.clear()
+            st.rerun()
+        secao_senha(st.session_state["perfil"])
+        st.page_link(PAGINAS["backup"], label="Backup e atualizações", icon="💾")
+        st.caption(f"Versão {atualizar.versao_local()}")
+        if st.button("⏻ Fechar o app", width="stretch",
+                     help="O app roda escondido em segundo plano. Use este botão para desligá-lo de vez."):
+            import os
+            import threading
+            st.success("App fechado. Pode fechar esta aba do navegador.")
+            threading.Timer(1.0, lambda: os._exit(0)).start()
+            st.stop()
 aviso_recuperacao()
 pg.run()

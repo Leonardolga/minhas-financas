@@ -800,6 +800,19 @@ class Banco:
             )
             return cur.rowcount
 
+    def aprender_regra(self, descricao, categoria_id):
+        """Guarda a resposta da pessoa: da próxima vez, descrições iguais já vêm nesta categoria."""
+        from importador import normalizar
+        padrao = normalizar(descricao)
+        if not padrao:
+            return
+        with self._conexao() as con:
+            con.execute(
+                "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 1)"
+                " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id"
+                " WHERE regras.automatica = 1",
+                (padrao, categoria_id))
+
     def sugerir_categoria(self, descricao, tipo):
         with self._conexao() as con:
             return self._sugerir(con, descricao, tipo)

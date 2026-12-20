@@ -1056,6 +1056,45 @@ def pagina_importar():
         importar_extrato()
 
 
+INCERTAS = ("Outras despesas", "Outras receitas")
+
+
+def perguntar_duvidas(duvidas, cats, chave, limite=15):
+    """Pergunta a categoria dos lançamentos que o app não soube classificar.
+    duvidas: lista de (índice, descrição, valor, tipo). Responder é opcional.
+    Devolve {índice: nome da categoria} só dos que a pessoa respondeu."""
+    if not duvidas:
+        return {}
+    grupos = {}
+    for idx, desc, valor, tipo in duvidas:
+        g = grupos.setdefault((importador.normalizar(desc) or desc, tipo),
+                              {"desc": desc, "tipo": tipo, "idx": [], "total": 0.0})
+        g["idx"].append(idx)
+        g["total"] += abs(valor)
+    ordem = sorted(grupos.values(), key=lambda g: -g["total"])
+    respostas = {}
+    with st.container(border=True):
+        st.subheader(f"🤔 Ajude a categorizar ({len(ordem)})")
+        st.caption("Não tenho certeza da categoria destes. Responda os que souber: o app lembra da resposta "
+                   "nas próximas importações. Os que ficarem sem resposta vão para Outras, e dá para mudar depois.")
+        for n, g in enumerate(ordem[:limite]):
+            opcoes = sorted(c["nome"] for c in cats if c["tipo"] == g["tipo"] and c["nome"] not in INCERTAS)
+            c1, c2 = st.columns([3, 2], vertical_alignment="center")
+            vezes = f"{len(g['idx'])}× · " if len(g["idx"]) > 1 else ""
+            c1.markdown(f"**{g['desc']}**  \n:gray[{vezes}{brl(g['total'])} · "
+                        f"{'entrada' if g['tipo'] == 'entrada' else 'saída'}]")
+            escolha = c2.selectbox("Categoria", opcoes, index=None, placeholder="Não sei (deixar em Outras)",
+                                   format_func=visual.rotulo, key=f"duv_{chave}_{n}", label_visibility="collapsed")
+            if escolha:
+                for i in g["idx"]:
+                    respostas[i] = escolha
+        if len(ordem) > limite:
+            st.caption(f"Mais {len(ordem) - limite} ficaram em Outras. Ajuste na tabela abaixo se quiser.")
+        if respostas:
+            st.success(f"{len(respostas)} lançamento(s) com categoria escolhida por você.", icon="✅")
+    return respostas
+
+
 def importar_faturas():
     b = banco()
     st.caption("Faturas do cartão Itaú em PDF, uma por mês. Pode escolher várias de uma vez. "
@@ -1087,12 +1126,23 @@ def importar_faturas():
                            "Gastos": brl(fat.total_lancamentos), "Situação": situacao})
         linhas.sort(key=lambda l: pd.to_datetime(l["Vencimento"], format="%d/%m/%Y", errors="coerce"))
         st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+        cats = b.listar_categorias()
+        nome_cat = {c["id"]: c["nome"] for c in cats}
+        id_saida = {c["nome"]: c["id"] for c in cats if c["tipo"] == "saida"}
+        duvidas = [((k, n), it.descricao, it.valor, "saida") for k, (_, _, fat) in enumerate(lidas)
+                   for n, it in enumerate(fat.itens)
+                   if it.valor > 0 and nome_cat.get(b.sugerir_categoria(it.descricao, "saida")) in INCERTAS]
+        respostas = perguntar_duvidas(duvidas, cats, "fat_" + hashlib.sha1(
+            "".join(nome for nome, _, _ in lidas).encode()).hexdigest()[:8])
         if lidas and st.button(f"Importar {len(lidas)} fatura(s)", type="primary"):
             pasta = perfil_atual().extratos
-            for nome, conteudo, fat in lidas:
+            for (k, n), cat in respostas.items():
+                b.aprender_regra(lidas[k][2].itens[n].descricao, id_saida[cat])
+            for k, (nome, conteudo, fat) in enumerate(lidas):
                 destino = importador.arquivar(nome, conteudo, f"{fat.banco} Cartão {fat.cartao}",
                                               fat.vencimento.year, fat.vencimento.month, pasta, chave_atual())
-                b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP))
+                b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP),
+                                categorias=[id_saida.get(respostas.get((k, n))) for n in range(len(fat.itens))])
             st.success(f"{len(lidas)} fatura(s) importada(s). Veja em **Painel › 💳 Cartão de crédito**, "
                        "escolhendo o mês do vencimento.")
 
@@ -1176,11 +1226,18 @@ def importar_extrato():
     poupanca = [ch for t, ch in zip(extrato.transacoes, chaves) if extrato.eh_poupanca(t)]
     if b.marcar_poupanca([ch for ch in poupanca if ch in ja]):
         st.toast("Transferências para a poupança (conta /500) confirmadas como Poupança.")
+    sugestoes = []
     for t, ch in zip(extrato.transacoes, chaves):
+        sug = nome_cat.get(b.sugerir_categoria(t.descricao, t.tipo))
+        sugestoes.append(importador.POUPANCA if ch in poupanca else sug)
+    duvidas = [(i, t.descricao, t.valor, t.tipo) for i, (t, ch, sug) in
+               enumerate(zip(extrato.transacoes, chaves, sugestoes)) if sug in INCERTAS and ch not in ja]
+    respostas = perguntar_duvidas(duvidas, cats, hash_arq)
+    for i, (t, ch) in enumerate(zip(extrato.transacoes, chaves)):
         forma, pessoa = importador.classificar_forma(t.descricao)
-        sugestao = nome_cat.get(b.sugerir_categoria(t.descricao, t.tipo))
+        sugestao = respostas.get(i, sugestoes[i])
         if ch in poupanca:
-            pessoa, sugestao = importador.POUPANCA, importador.POUPANCA
+            pessoa = importador.POUPANCA
         linhas.append({
             "Importar": ch not in ja,
             "Data": t.data,
@@ -1195,7 +1252,7 @@ def importar_extrato():
     st.caption("Revise as categorias e, nos PIX, o nome da pessoa. "
                "Na próxima importação o app lembra das suas escolhas.")
     editado = st.data_editor(
-        df, key=f"rev_{hash_arq}", hide_index=True, width="stretch",
+        df, key=f"rev_{hash_arq}_{hashlib.sha1(repr(sorted(respostas.items())).encode()).hexdigest()[:6]}", hide_index=True, width="stretch",
         disabled=["Data", "Valor", "Já importado", "Tipo de transação"],
         column_config={
             "Data": st.column_config.DateColumn(format="DD/MM/YYYY"),

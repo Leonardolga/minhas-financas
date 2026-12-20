@@ -92,3 +92,12 @@ def test_regras_faturas_2026(b):
     }
     for desc, esperado in casos.items():
         assert nomes[b.sugerir_categoria(desc, "saida")] == esperado, desc
+
+
+def test_aprender_regra_da_resposta(tmp_path):
+    b = Banco(tmp_path / "t.db")
+    nome = {c["id"]: c["nome"] for c in b.listar_categorias()}
+    compras = next(c["id"] for c in b.listar_categorias("saida") if c["nome"] == "Compras")
+    assert nome[b.sugerir_categoria("LOJA ZETA ARTIGOS", "saida")] == "Outras despesas"
+    b.aprender_regra("LOJA ZETA ARTIGOS", compras)
+    assert b.sugerir_categoria("LOJA ZETA ARTIGOS", "saida") == compras

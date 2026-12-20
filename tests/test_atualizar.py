@@ -29,9 +29,10 @@ def test_aplica_zip_sem_tocar_nos_dados(tmp_path):
     (app / "db.py").write_text("igual")
     z = _zip({"app.py": "novo", "db.py": "igual", "tests/test_x.py": "t",
               "perfis/Ana/dados/financas.db": "ATAQUE", "config.json": "x", "regras_pessoais.json": "x",
-              "../fora.txt": "x", ".gitignore": "x"})
+              "../fora.txt": "x", ".gitignore": "x", ".streamlit/config.toml": "tema"})
     n = A.aplicar_zip(z, app, app / ".versoes" / "1.0.0")
-    assert n == 2
+    assert n == 3
+    assert (app / ".streamlit" / "config.toml").read_text() == "tema"
     assert (app / "app.py").read_text() == "novo"
     assert (app / "tests" / "test_x.py").read_text() == "t"
     assert (app / "perfis" / "Ana" / "dados" / "financas.db").read_text() == "dados"

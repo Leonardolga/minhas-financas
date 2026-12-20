@@ -1,0 +1,34 @@
+# Tema do Minhas Finanças: azul das entradas como cor principal, cantos arredondados
+# e as mesmas cores das categorias nos gráficos. Funciona no tema claro e no escuro.
+[theme]
+primaryColor = "#257de0"
+baseRadius = "0.6rem"
+buttonRadius = "0.6rem"
+showWidgetBorder = true
+headingFontWeights = [700, 700, 600, 600, 600, 600]
+metricValueFontWeight = 650
+chartCategoricalColors = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
+showSidebarBorder = true
+
+[theme.light]
+backgroundColor = "#f6f8fb"
+secondaryBackgroundColor = "#eaf0f7"
+textColor = "#1d2633"
+borderColor = "#d5dde8"
+dataframeHeaderBackgroundColor = "#eaf0f7"
+
+[theme.dark]
+backgroundColor = "#0f141b"
+secondaryBackgroundColor = "#19212c"
+textColor = "#e8edf3"
+borderColor = "#2a3543"
+dataframeHeaderBackgroundColor = "#19212c"
+
+[theme.dark.sidebar]
+backgroundColor = "#141b24"
+
+[theme.light.sidebar]
+backgroundColor = "#ffffff"
+
+[client]
+toolbarMode = "minimal"

@@ -356,6 +356,16 @@ class Banco:
                 "INSERT INTO config (chave, valor) VALUES ('orcamento_visto', '1')"
                 " ON CONFLICT(chave) DO UPDATE SET valor = '1'")
 
+    def obter_config(self, chave, padrao=None):
+        with self._conexao() as con:
+            r = con.execute("SELECT valor FROM config WHERE chave = ?", (chave,)).fetchone()
+        return r[0] if r else padrao
+
+    def definir_config(self, chave, valor):
+        with self._conexao() as con:
+            con.execute("INSERT INTO config (chave, valor) VALUES (?, ?)"
+                        " ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor", (chave, str(valor)))
+
     def _migrar_v6(self, con):
         """Transferências entre contas do próprio titular (não contam nos totais) e PIX sem nome."""
         con.execute("CREATE TABLE IF NOT EXISTS config (chave TEXT PRIMARY KEY, valor TEXT NOT NULL)")

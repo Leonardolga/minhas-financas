@@ -35,7 +35,7 @@ PROTEGIDOS = {"perfis", "config.json", "regras_pessoais.json", ".venv", ".versoe
 
 def _protegido(rel: Path) -> bool:
     topo = rel.parts[0]
-    return topo in PROTEGIDOS or topo.startswith("perfis-") or topo.startswith(".")
+    return topo in PROTEGIDOS or topo.startswith("perfis-") or (topo.startswith(".") and topo != ".streamlit")
 
 
 def ler_config():

@@ -15,6 +15,7 @@ analises/
 Financas Backups/
 # arquivos locais do programa
 .venv/
+ferramentas/
 .versoes/
 __pycache__/
 .pytest_cache/

@@ -4,10 +4,11 @@ App local para controlar entradas e saídas por categoria. Os dados ficam só no
 
 ## Como abrir (Windows)
 
-1. Instale o Python 3.11 ou mais novo em https://www.python.org/downloads/ (marque **"Add python.exe to PATH"** na instalação).
-2. Dê dois cliques em `iniciar.bat` (só na primeira vez).
-   - Ele prepara o ambiente (leva 1 ou 2 minutos) e cria o atalho **Minhas Finanças** na área de trabalho.
-3. Depois, abra sempre pelo atalho. O app abre no navegador em http://localhost:8501 e roda escondido, sem janela preta.
+1. Não precisa instalar o Python. Dê dois cliques em `iniciar.bat` (só na primeira vez).
+   - Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações** e depois em **Executar assim mesmo**.
+   - Se o computador já tiver Python 3.11 ou mais novo, ele é usado. Se não tiver, o `iniciar.bat` baixa um Python portátil que fica só dentro da pasta `ferramentas` do app (não instala nada no Windows e não pede administrador). Precisa de internet nessa primeira vez.
+   - Ele prepara o ambiente (leva alguns minutos) e cria o atalho **Minhas Finanças** na área de trabalho.
+2. Depois, abra sempre pelo atalho. O app abre no navegador em http://localhost:8501 e roda escondido, sem janela preta.
    - Se o app já estiver aberto, o atalho só abre o navegador nele.
    - Para desligar de vez, use **⏻ Fechar o app** na barra lateral.
 
@@ -25,7 +26,7 @@ App local para controlar entradas e saídas por categoria. Os dados ficam só no
 
 O código fica no GitHub (sem nenhum dado pessoal). Toda vez que o app abre pelo atalho, ele compara o arquivo `VERSAO` com o do GitHub e, se houver versão nova, baixa e troca só os arquivos do programa. Nunca mexe em `perfis/`, `config.json`, `regras_pessoais.json` nem nos backups. Os arquivos antigos ficam em `.versoes/<versão>/`. Sem internet, o app abre normalmente na versão atual. O que aconteceu fica anotado em `atualizacao.log`.
 
-- **Em outro computador:** baixe o código do GitHub (Code > Download ZIP), descompacte em `Documentos\Financas` e dê dois cliques em `iniciar.bat`.
+- **Em outro computador:** baixe o código do GitHub (Code > Download ZIP), descompacte em Documentos e dê dois cliques em `iniciar.bat`. Não precisa instalar o Python.
 - **Repositório privado:** cada computador precisa de um token de leitura (Backup > Atualizações > Acesso ao repositório).
 - **Regras pessoais de categoria:** ficam em `regras_pessoais.json`, só no seu computador (lista de `["PALAVRA", "Categoria"]`).
 - **Para publicar uma versão nova:** aumente o número em `VERSAO` e envie para o ramo `main`.

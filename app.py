@@ -10,6 +10,7 @@ import pandas as pd
 
 import altair as alt
 
+import ajuda
 import analise
 import atualizar
 import backup
@@ -116,6 +117,85 @@ def brl(valor):
     return f"-R$ {s}" if valor < 0 else f"R$ {s}"
 
 
+def cabecalho(chave, titulo):
+    """Título da página + botão "❓ Como usar" + uma linha dizendo para que serve a página."""
+    sobre, dicas_pg = ajuda.PAGINAS[chave]
+    c1, c2 = st.columns([5, 1], vertical_alignment="center")
+    c1.title(titulo)
+    if dicas_pg:
+        with c2.popover("❓ Como usar", width="stretch"):
+            for d in dicas_pg:
+                st.markdown(f"- {d}")
+            st.page_link(PAGINAS["ajuda"], label="Mais perguntas na Ajuda", icon="❓")
+    st.caption(sobre)
+
+
+def vazio(titulo, texto="Para começar, traga seus lançamentos do banco ou anote um gasto à mão."):
+    """Página sem dados: explica o que fazer e leva direto ao próximo passo."""
+    with st.container(border=True):
+        st.markdown(f"#### 📭 {titulo}")
+        st.markdown(texto)
+        c1, c2, c3 = st.columns(3, vertical_alignment="center")
+        c1.page_link(PAGINAS["importar"], label="Importar extrato", icon="📥")
+        if c2.button("➕ Anotar um gasto à mão", type="tertiary", key=f"vazio_novo_{titulo}"):
+            st.session_state["abrir_novo"] = True
+            st.switch_page(PAGINAS["lancamentos"])
+        c3.page_link(PAGINAS["ajuda"], label="Como baixar o extrato?", icon="❓")
+
+
+def _tour_visto():
+    banco().definir_config("tour_visto", 1)
+    st.session_state.pop("tour_passo", None)
+
+
+@st.dialog("Conheça o app", width="large", on_dismiss=_tour_visto)
+def tour():
+    """Tour de boas-vindas em poucos passos. Aparece uma vez por perfil e pode ser revisto na Ajuda."""
+    passos = ajuda.TOUR
+    i = min(st.session_state.get("tour_passo", 0), len(passos) - 1)
+    icone, titulo, texto = passos[i]
+    st.subheader(f"{icone} {titulo}")
+    st.markdown(texto)
+    st.progress((i + 1) / len(passos), text=f"Passo {i + 1} de {len(passos)}")
+    c1, c2, c3 = st.columns(3)
+    ultimo = i == len(passos) - 1
+    if i > 0 and c1.button("◀ Voltar", width="stretch", key="tour_voltar"):
+        st.session_state["tour_passo"] = i - 1
+        st.rerun(scope="fragment")
+    if not ultimo and c2.button("Pular o tour", type="tertiary", width="stretch", key="tour_pular"):
+        _tour_visto()
+        st.rerun()
+    if c3.button("Começar a usar" if ultimo else "Próximo ▶", type="primary", width="stretch", key="tour_prox"):
+        if ultimo:
+            _tour_visto()
+            st.rerun()
+        st.session_state["tour_passo"] = i + 1
+        st.rerun(scope="fragment")
+
+
+def pagina_ajuda():
+    cabecalho("ajuda", "❓ Ajuda")
+    c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+    termo = c1.text_input("🔎 Procure sua dúvida", placeholder="ex.: senha, fatura, outras, backup, extrato")
+    if c2.button("▶️ Rever o tour de boas-vindas", width="stretch"):
+        st.session_state["ver_tour"] = True
+        st.session_state["tour_passo"] = 0
+        st.rerun()
+    achadas = ajuda.buscar(termo)
+    if not achadas:
+        st.info("Nada encontrado. Tente outra palavra, como **extrato**, **categoria**, **senha** ou **backup**.")
+    tema = None
+    for t, pergunta, resposta in achadas:
+        if t != tema:
+            st.subheader(t)
+            tema = t
+        with st.expander(pergunta, expanded=bool(termo.strip()) and len(achadas) <= 3):
+            st.markdown(resposta)
+    st.divider()
+    st.caption("Não achou? Anote a dúvida e pergunte a quem te passou o app. "
+               "Seus dados ficam só neste computador: nunca mande a pasta perfis por e-mail ou WhatsApp.")
+
+
 def _chave_periodo():
     return f"periodo_{st.session_state.get('perfil', '')}"
 
@@ -181,7 +261,7 @@ def formulario_lancamento(prefixo, inicial=None):
     b = banco()
     inicial = inicial or {}
     tipo = st.radio("Tipo", ["saida", "entrada"], horizontal=True,
-                    format_func=ROTULO_TIPO.get,
+                    format_func=ROTULO_TIPO.get, help="Saída é um gasto. Entrada é dinheiro que você recebeu.",
                     index=["saida", "entrada"].index(inicial.get("tipo", "saida")),
                     key=f"{prefixo}_tipo")
     cats = b.listar_categorias(tipo)
@@ -192,11 +272,14 @@ def formulario_lancamento(prefixo, inicial=None):
         data_ = c1.date_input("Data", value=inicial.get("data", date.today()),
                               format="DD/MM/YYYY")
         valor = c2.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f",
-                                value=float(inicial.get("valor", 0.0)))
-        descricao = st.text_input("Descrição", value=inicial.get("descricao", ""))
+                                value=float(inicial.get("valor", 0.0)),
+                                help="Sempre positivo. O tipo (saída ou entrada) já diz se é gasto ou ganho.")
+        descricao = st.text_input("Descrição", value=inicial.get("descricao", ""),
+                                  placeholder="ex.: feira, aluguel, presente da Maria")
         idx = ids.index(inicial["categoria_id"]) if inicial.get("categoria_id") in ids else 0
         categoria_id = st.selectbox("Categoria", ids, index=idx if ids else None,
-                                    format_func=nomes.get)
+                                    format_func=nomes.get,
+                                    help="Não achou a categoria certa? Crie uma nova na página Categorias.")
         pessoa = None
         if inicial:
             pessoa = st.text_input("Pessoa / empresa (PIX e transferências)",
@@ -213,14 +296,19 @@ def formulario_lancamento(prefixo, inicial=None):
 
 def pagina_lancamentos():
     b = banco()
-    st.title("Lançamentos")
+    cabecalho("lancamentos", "Lançamentos")
 
     with st.expander("➕ Novo lançamento", expanded=st.session_state.pop("abrir_novo", False)):
         dados = formulario_lancamento("novo")
         if dados:
             try:
                 b.criar_lancamento(**dados)
-                st.toast("Lançamento salvo.")
+                d = dados["data_"]
+                st.toast(f"Lançamento salvo em {MESES[d.month - 1].lower()}/{d.year}. Ele já aparece na lista.",
+                         icon="✅")
+                if (d.year, d.month) != periodo():
+                    definir_periodo(d.year, d.month)  # mostra o mês do lançamento que acabou de entrar
+                    st.rerun()
             except ValueError as e:
                 st.error(str(e))
 
@@ -285,7 +373,15 @@ def pagina_lancamentos():
 
     txt_periodo = "todos os meses" if todos_meses else (f"{MESES[mes - 1].lower()}/{ano}" if mes else str(ano))
     if not lancs:
-        st.info(f"Nenhum lançamento encontrado em {txt_periodo}.")
+        if not b.ultimo_mes_com_dados():
+            vazio("Você ainda não tem lançamentos", "Importe o extrato do banco (o jeito mais rápido) "
+                  "ou use **➕ Novo lançamento**, acima, para anotar um gasto à mão.")
+        elif busca.strip() or cats_f or tipo_f != "Todos" or forma_f != "Todas":
+            st.info(f"Nada encontrado em {txt_periodo} com esses filtros. Tente apagar a busca ou "
+                    "tirar algum filtro.", icon="🔎")
+        else:
+            st.info(f"Nenhum lançamento em {txt_periodo}. Troque o mês na barra da esquerda "
+                    "ou importe o extrato deste mês.", icon="📅")
         return
 
     tabela = pd.DataFrame({
@@ -300,14 +396,19 @@ def pagina_lancamentos():
     estilo = (tabela.style
               .format({"Valor": brl, "Data": lambda d: d.strftime("%d/%m/%Y")})
               .map(lambda v: f"color: {cor_ent if v > 0 else cor_sai}; font-weight: 600", subset=["Valor"]))
-    st.dataframe(estilo, hide_index=True, width="stretch",
-                 column_config={"Descrição": st.column_config.TextColumn(width="large")})
-    st.caption("Valores em azul são entradas e em laranja são saídas. Clique no título de uma coluna para ordenar.")
+    sel = st.dataframe(estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
+                       key=f"{chave}_tabela",
+                       column_config={"Descrição": st.column_config.TextColumn(width="large")})
+    st.caption("Azul = entrada, laranja = saída. **Clique numa linha para corrigir a categoria, editar ou excluir.** "
+               "Clique no título de uma coluna para ordenar.")
 
     st.subheader("Editar ou excluir")
     por_id = {l["id"]: l for l in lancs}
+    linhas = sel.selection.rows if sel else []
+    id_sel = lancs[linhas[0]]["id"] if linhas and linhas[0] < len(lancs) else None
     escolhido = st.selectbox(
-        "Lançamento", list(por_id), index=None, placeholder="Escolha um lançamento",
+        "Lançamento", list(por_id), index=list(por_id).index(id_sel) if id_sel else None,
+        placeholder="Clique numa linha da tabela ou escolha aqui",
         format_func=lambda i: f'{por_id[i]["data"]:%d/%m} · {por_id[i]["descricao"]} · {brl(por_id[i]["valor"])}',
     )
     if escolhido:
@@ -317,7 +418,7 @@ def pagina_lancamentos():
             try:
                 b.atualizar_lancamento(escolhido, **dados)
                 b.aplicar_transferencias_internas()
-                st.toast("Lançamento atualizado.")
+                st.toast("Lançamento atualizado. Os totais e gráficos já mudaram.", icon="✅")
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
@@ -329,7 +430,7 @@ def pagina_lancamentos():
 
 def pagina_categorias():
     b = banco()
-    st.title("Categorias")
+    cabecalho("categorias", "Categorias")
 
     with st.form("nova_cat", clear_on_submit=True):
         c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
@@ -511,7 +612,7 @@ def media_mensal_por_categoria(b, meses=3):
 
 def pagina_orcamento():
     b = banco()
-    st.title("Orçamento mensal")
+    cabecalho("orcamento", "Orçamento mensal")
     if not b.orcamento_visto():
         st.info(f"Olá, {st.session_state['perfil']}! Defina quanto pretende gastar por mês em cada "
                 "categoria. Deixe 0 nas que não quiser controlar. Dá para mudar depois aqui mesmo.")
@@ -520,6 +621,9 @@ def pagina_orcamento():
             st.switch_page(PAGINAS["resumo"])
     orc = b.obter_orcamento()
     media = media_mensal_por_categoria(b)
+    if not b.ultimo_mes_com_dados():
+        st.caption("💡 Ainda não há gastos importados, então a coluna **Média gasta/mês** está zerada. "
+                   "Depois de importar extratos, ela mostra quanto você costuma gastar em cada categoria.")
     cats = [c for c in b.listar_categorias("saida") if not c.get("interna")]
     cats = [c for c in cats if c["nome"] != "Transferência entre contas"]
     cats.sort(key=lambda c: -media.get(c["nome"], 0.0))  # as que mais pesam primeiro
@@ -888,12 +992,15 @@ def pagina_resumo():
     fats = b.listar_faturas()
     tem_dados = bool(lancs or fats)
     if not tem_dados:
-        st.title(f"Olá, {st.session_state['perfil']}!")
-        st.markdown("Este é o seu app de finanças. Os dados ficam só neste computador.")
+        cabecalho("resumo", f"Olá, {st.session_state['perfil']}!")
+        st.markdown("Este é o seu app de finanças. 🔒 Os dados ficam **só neste computador**.")
         primeiros_passos(b, lancs, tem_dados)
+        if b.obter_config("guia_dispensado"):
+            vazio("Ainda não há lançamentos", "Assim que você importar um extrato, este Resumo mostra quanto "
+                  "entrou, quanto saiu e para onde foi o dinheiro no mês.")
         return
     ano, mes = periodo()
-    st.title(f"Resumo de {MESES[mes - 1].lower()} de {ano}")
+    cabecalho("resumo", f"Resumo de {MESES[mes - 1].lower()} de {ano}")
     primeiros_passos(b, lancs, tem_dados)
 
     df = analise.para_dataframe(lancs)
@@ -989,10 +1096,11 @@ def pagina_resumo():
 
 def pagina_painel():
     b = banco()
-    st.title("Painel")
+    cabecalho("painel", "Painel")
     lancs = b.listar_lancamentos()
     if not lancs and not b.listar_faturas():
-        st.info("Ainda não há lançamentos. Importe um extrato ou cadastre um lançamento.")
+        vazio("Os gráficos aparecem aqui", "Importe pelo menos um extrato para ver os gastos por categoria. "
+              "Com dois meses ou mais, o painel também compara um mês com o outro.")
         return
     df = analise.para_dataframe(lancs)
     ano, mes = periodo()
@@ -1140,7 +1248,7 @@ def pagina_painel():
 
 
 def pagina_importar():
-    st.title("Importar")
+    cabecalho("importar", "Importar")
     aba_extrato, aba_fatura = st.tabs(["🏦 Extrato do banco", "💳 Fatura do cartão"])
     with aba_fatura:
         importar_faturas()
@@ -1263,8 +1371,11 @@ def importar_faturas():
                                               fat.vencimento.year, fat.vencimento.month, pasta, chave_atual())
                 b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP),
                                 categorias=[id_saida.get(respostas.get((k, n))) for n in range(len(fat.itens))])
-            st.success(f"{len(lidas)} fatura(s) importada(s). Veja em **Painel › 💳 Cartão de crédito**, "
-                       "escolhendo o mês do vencimento.")
+            ultima = max(fat.vencimento for _, _, fat in lidas)
+            definir_periodo(ultima.year, ultima.month)
+            st.success(f"**{len(lidas)} fatura(s) importada(s).** Cada fatura entra no mês do vencimento. "
+                       "As compras aparecem na aba **💳 Cartão de crédito** do Painel.", icon="✅")
+            st.page_link(PAGINAS["painel"], label="Ver a fatura no Painel", icon="💳")
 
     salvas = b.listar_faturas()
     if salvas:
@@ -1315,7 +1426,9 @@ def importar_extrato():
             return
         nome_arquivo, conteudo = cofre.nome_real(caminho).name, cofre.ler(caminho, chave_atual())
     else:
-        arquivo = st.file_uploader("Escolha o extrato", type=["pdf", "ofx", "csv"])
+        arquivo = st.file_uploader("Escolha o extrato", type=["pdf", "ofx", "csv"],
+                                   help="Baixe o extrato no site ou app do banco. Itaú: PDF. "
+                                        "Nubank: CSV ou OFX. Outros bancos: OFX.")
         if not arquivo:
             return
         nome_arquivo, conteudo = arquivo.name, arquivo.getvalue()
@@ -1408,20 +1521,29 @@ def importar_extrato():
         n = b.importar(itens, origem=extrato.banco)
         destino = importador.arquivar(nome_arquivo, conteudo, extrato.banco, ano, mes, pasta_extratos,
                                       chave_atual())
-        st.success(f"{n} lançamento(s) importado(s). Extrato guardado em "
-                   f"{destino.relative_to(perfis.PASTA_APP)}. "
-                   f"Veja em Lançamentos, mês de {importador.MESES[mes - 1]}/{ano}.")
+        definir_periodo(ano, mes)  # as outras páginas já abrem no mês importado
+        st.success(f"**{n} lançamento(s) importado(s)** de {importador.MESES[mes - 1].lower()}/{ano}. "
+                   f"O arquivo ficou guardado em {destino.relative_to(perfis.PASTA_APP)}."
+                   + ("" if n else " Nada novo: esses lançamentos já estavam no app."), icon="✅")
+        c1, c2, c3 = st.columns(3)
+        c1.page_link(PAGINAS["resumo"], label="Ver o resumo do mês", icon="🏠")
+        c2.page_link(PAGINAS["lancamentos"], label="Ver os lançamentos", icon="📒")
+        c3.page_link(PAGINAS["painel"], label="Ver os gráficos", icon="📊")
 
 
 def pagina_insights():
     b = banco()
-    st.title("Insights")
-    st.caption("Leituras automáticas dos seus dados. Nos meses com fatura importada, o pagamento do cartão "
-               "é trocado pelas compras de dentro da fatura, para mostrar no que o dinheiro foi gasto.")
-    ano, mes = periodo()
-    st.caption(f"{MESES[mes - 1]} de {ano} · troque o mês na barra lateral")
+    cabecalho("insights", "Insights")
     lancs = b.listar_lancamentos()
     fats = b.listar_faturas()
+    if not lancs and not fats:
+        vazio("Os avisos aparecem aqui", "Depois de importar alguns meses de extrato, o app mostra gastos "
+              "acima do normal, contas que se repetem e onde dá para economizar.")
+        return
+    st.caption("Nos meses com fatura importada, o pagamento do cartão é trocado pelas compras de dentro da "
+               "fatura, para mostrar no que o dinheiro foi gasto.")
+    ano, mes = periodo()
+    st.caption(f"{MESES[mes - 1]} de {ano} · troque o mês na barra lateral")
     itens = b.itens_fatura([f["id"] for f in fats])
     gastos = insights.gastos_detalhados(lancs, fats, itens)
     nome_mes = f"{MESES[mes - 1].lower()}/{ano}"
@@ -1701,7 +1823,7 @@ def _backup_automatico():
 
 
 def pagina_backup():
-    st.title("Backup e atualizações")
+    cabecalho("backup", "Backup e atualizações")
     cfg = backup.ler_config()
     auto = _backup_automatico()
     if not auto["ok"]:
@@ -1849,11 +1971,12 @@ PAGINAS = {
                          url_path="orcamento", default=_primeira_vez),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "backup": st.Page(pagina_backup, title="Backup e atualizações", icon="💾", url_path="backup"),
+    "ajuda": st.Page(pagina_ajuda, title="Ajuda", icon="❓", url_path="ajuda"),
 }
 pg = st.navigation({
     "Visão geral": [PAGINAS["resumo"], PAGINAS["painel"], PAGINAS["insights"]],
     "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"]],
-    "Ajustes": [PAGINAS["categorias"], PAGINAS["backup"]],
+    "Ajustes": [PAGINAS["categorias"], PAGINAS["backup"], PAGINAS["ajuda"]],
 })
 
 
@@ -1877,6 +2000,7 @@ with st.sidebar:
             st.rerun()
         secao_senha(st.session_state["perfil"])
         st.page_link(PAGINAS["backup"], label="Backup e atualizações", icon="💾")
+        st.page_link(PAGINAS["ajuda"], label="Ajuda", icon="❓")
         st.caption(f"Versão {atualizar.versao_local()}")
         if st.button("⏻ Fechar o app", width="stretch",
                      help="O app roda escondido em segundo plano. Use este botão para desligá-lo de vez."):
@@ -1886,4 +2010,10 @@ with st.sidebar:
             threading.Timer(1.0, lambda: os._exit(0)).start()
             st.stop()
 aviso_recuperacao()
+# tour de boas-vindas: uma vez por perfil (ou quando pedido na Ajuda); só uma vez por sessão
+if st.session_state.pop("ver_tour", False) or (
+        not banco().obter_config("tour_visto") and not st.session_state.get(f"tour_aberto_{st.session_state['perfil']}")
+        and "codigo_recuperacao" not in st.session_state):
+    st.session_state[f"tour_aberto_{st.session_state['perfil']}"] = True
+    tour()
 pg.run()

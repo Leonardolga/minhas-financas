@@ -1,0 +1,176 @@
+"""Textos de ajuda do app: tour de boas-vindas, "para que serve" de cada página e perguntas frequentes.
+
+Tudo em linguagem simples, para quem nunca usou o app e não tem ninguém para perguntar.
+"""
+import unicodedata
+
+# ---- Tour de boas-vindas (aparece uma vez por perfil; dá para rever na página Ajuda) ----
+TOUR = [
+    ("👋", "Bem-vindo ao Minhas Finanças",
+     "Aqui você vê **quanto entrou, quanto saiu e para onde foi o seu dinheiro**, mês a mês.\n\n"
+     "🔒 Seus dados ficam **só neste computador**. Nada vai para a internet.\n\n"
+     "Leva menos de um minuto. Se preferir, pule agora e reveja quando quiser em **❓ Ajuda**."),
+    ("📥", "1. Traga seus gastos",
+     "O jeito mais rápido é **importar o extrato do banco**: no menu, clique em **📥 Importar**.\n\n"
+     "- **Itaú**: baixe o extrato em PDF no site ou app do banco.\n"
+     "- **Nubank e outros bancos**: baixe em OFX ou CSV.\n"
+     "- **Fatura do cartão Itaú**: em PDF, na aba *Fatura do cartão*.\n\n"
+     "Não tem o arquivo? Dá para anotar à mão no botão **➕ Novo lançamento**, na barra da esquerda."),
+    ("🏷️", "2. O app separa por categoria",
+     "Cada gasto ganha uma categoria (Mercado, Saúde, Transporte...).\n\n"
+     "Quando o app **não tem certeza**, ele pergunta na hora de importar. Responder é opcional, "
+     "e cada resposta vira uma regra: da próxima vez ele já acerta sozinho.\n\n"
+     "Errou alguma? Em **📒 Lançamentos**, clique na linha e troque a categoria."),
+    ("📅", "3. Escolha o mês na barra da esquerda",
+     "Todas as páginas mostram o **mês escolhido na barra lateral**.\n\n"
+     "Use as setas **◀ ▶** para andar entre os meses, ou clique no nome do mês para escolher outro."),
+    ("📊", "4. Veja para onde foi o dinheiro",
+     "- **🏠 Resumo**: o mês numa olhada só.\n"
+     "- **📊 Painel**: gráficos e comparação com o mês e o ano anteriores. "
+     "Verde é melhora, vermelho é piora.\n"
+     "- **💡 Insights**: gastos fora do normal e onde dá para economizar.\n"
+     "- **🎯 Orçamento**: quanto você quer gastar em cada categoria. O app avisa quando passar."),
+    ("❓", "Pronto!",
+     "Comece importando um extrato. Se tiver dúvida, abra **❓ Ajuda** no menu: lá tem as perguntas "
+     "mais comuns, com busca.\n\n"
+     "Em cada página, o botão **❓** no canto de cima explica o que dá para fazer ali."),
+]
+
+# ---- "Para que serve" e "como usar" de cada página ----
+PAGINAS = {
+    "resumo": ("O mês numa olhada só: quanto entrou, quanto saiu, para onde foi e se está dentro do orçamento.", [
+        "Troque o mês nas setas ◀ ▶ da barra da esquerda.",
+        "Clique em **Ver**, ao lado de uma categoria, para ver os gastos dela.",
+        "A linha pequena dentro de cada número mostra os últimos 6 meses.",
+    ]),
+    "painel": ("Gráficos dos seus gastos e a comparação com o mês e o ano anteriores.", [
+        "**Verde** quer dizer que melhorou (gastou menos ou recebeu mais). **Vermelho**, que piorou.",
+        "Clique numa linha da tabela para ver os lançamentos daquela categoria.",
+        "A aba **💳 Cartão de crédito** mostra o que tem dentro da fatura (precisa importar a fatura).",
+    ]),
+    "insights": ("Avisos automáticos: gastos acima do normal, contas que se repetem e onde dá para economizar.", [
+        "Os avisos comparam o mês escolhido com a média dos 3 meses anteriores.",
+        "Quanto mais meses importados, melhores os avisos.",
+        "Nada aqui muda os seus dados: são só leituras.",
+    ]),
+    "lancamentos": ("Todos os seus gastos e recebimentos. Aqui você busca, corrige e cadastra à mão.", [
+        "**Clique numa linha** para trocar a categoria, editar ou excluir.",
+        "Use a **busca** para achar um gasto pelo nome, pessoa ou categoria.",
+        "Ligue **Ver (ano) inteiro**, ao lado da busca, para ver todos os meses do ano juntos.",
+        "Itens em **Outras** são os que o app não soube classificar: vale revisar.",
+    ]),
+    "importar": ("Traga os lançamentos do banco sem digitar nada: extrato (PDF, OFX ou CSV) ou fatura do cartão.", [
+        "Baixe o extrato no site ou app do banco e escolha o arquivo aqui.",
+        "Antes de gravar, o app mostra tudo numa tabela para você conferir.",
+        "Importar o mesmo extrato duas vezes não duplica nada.",
+        "O arquivo original fica guardado na pasta do seu perfil.",
+    ]),
+    "orcamento": ("Quanto você quer gastar por mês em cada categoria. O app avisa quando passar do limite.", [
+        "A coluna **Média gasta/mês** ajuda a escolher um valor realista.",
+        "Deixe **0** nas categorias que não quer controlar.",
+        "Toda mudança fica guardada no histórico.",
+    ]),
+    "categorias": ("Crie categorias e ensine o app a reconhecer seus gastos automaticamente.", [
+        "**Regra** = \"quando a descrição tiver tal palavra, use tal categoria\".",
+        "Ao criar uma regra, os lançamentos já importados também são corrigidos.",
+        "Transferências para você mesmo não contam como gasto: confira a lista de titulares.",
+    ]),
+    "backup": ("Cópias de segurança dos seus dados e atualização do app.", [
+        "O backup é feito sozinho, todo dia, ao abrir o app.",
+        "Para levar os dados para outro computador, copie o arquivo .zip do backup.",
+        "O app se atualiza sozinho quando sai uma versão nova.",
+    ]),
+    "ajuda": ("Perguntas frequentes sobre o app. Digite uma palavra na busca para achar a resposta.", []),
+}
+
+# ---- Perguntas frequentes (tema, pergunta, resposta) ----
+FAQ = [
+    ("Começando", "Por onde eu começo?",
+     "1. No menu, clique em **📥 Importar** e escolha o extrato do seu banco.\n"
+     "2. Confira as categorias na tabela e clique em **Importar**.\n"
+     "3. Vá em **🏠 Resumo** para ver o mês.\n"
+     "4. Se quiser, defina um **🎯 Orçamento**."),
+    ("Começando", "Meus dados vão para a internet?",
+     "Não. Tudo fica numa pasta do seu computador (Documentos\\Financas\\perfis). O app só usa a internet "
+     "para baixar atualizações do próprio programa, sem enviar nenhum dado seu."),
+    ("Começando", "O que é um perfil?",
+     "Cada pessoa da casa pode ter o seu perfil, com gastos, categorias e orçamento separados. "
+     "Para trocar, clique no seu nome no pé da barra da esquerda e depois em **Trocar perfil**."),
+    ("Importar", "Como baixo o extrato do Itaú?",
+     "No app ou site do Itaú, abra **Extrato**, escolha o período (de preferência o mês inteiro) e toque em "
+     "**Salvar em PDF** ou **Exportar PDF**. Depois, em **📥 Importar**, escolha esse arquivo."),
+    ("Importar", "Como baixo o extrato do Nubank ou de outro banco?",
+     "No app do banco, procure **Exportar extrato** e escolha o formato **OFX** (ou **CSV**, no Nubank). "
+     "Envie o arquivo para o computador e escolha em **📥 Importar**."),
+    ("Importar", "Como importo a fatura do cartão?",
+     "Baixe a fatura em PDF e, em **📥 Importar**, abra a aba **💳 Fatura do cartão**. Dá para escolher "
+     "várias faturas de uma vez. Hoje o app lê faturas do Itaú."),
+    ("Importar", "Se eu importar o mesmo extrato duas vezes, duplica?",
+     "Não. O app reconhece os lançamentos que já existem e só grava os novos."),
+    ("Importar", "A fatura do cartão conta em dobro com o pagamento do extrato?",
+     "Não. O pagamento da fatura no extrato aparece como **Cartão de crédito**. A fatura importada só "
+     "mostra **no que** esse dinheiro foi gasto, na aba **💳 Cartão de crédito** do Painel e nos Insights."),
+    ("Importar", "O app perguntou a categoria de alguns gastos. Preciso responder?",
+     "Não é obrigatório. Os que você pular ficam em **Outras** e dá para corrigir depois. Cada resposta vira "
+     "uma regra, e o app passa a acertar sozinho nas próximas importações. O botão **💡 Usar os palpites** "
+     "preenche as sugestões do app, mas confira antes de importar."),
+    ("Categorias", "Como corrijo a categoria de um gasto?",
+     "Em **📒 Lançamentos**, clique na linha do gasto. Embaixo da tabela aparece o formulário: troque a "
+     "categoria e clique em **Salvar**."),
+    ("Categorias", "O que é \"Outras despesas\"?",
+     "São os gastos que o app não soube classificar. O menu mostra quantos há no mês, e em **📒 Lançamentos** "
+     "o botão **Revisar** mostra só esses."),
+    ("Categorias", "Como faço o app acertar sozinho da próxima vez?",
+     "Em **🏷️ Categorias › Regras**, crie uma regra: por exemplo, descrição com \"DROGASIL\" vai para "
+     "Farmácia. Os gastos já importados com essa palavra também são corrigidos."),
+    ("Categorias", "Por que uma transferência não aparece nos totais?",
+     "Transferências para você mesmo (entre suas contas) não são gasto nem ganho, então ficam fora dos "
+     "totais como **Transferência entre contas**. A lista de nomes considerados \"você\" fica em "
+     "**🏷️ Categorias**."),
+    ("Categorias", "Como crio uma categoria nova?",
+     "Em **🏷️ Categorias**, digite o nome no topo, escolha se é Saída ou Entrada e clique em **Adicionar**."),
+    ("Gráficos", "O que querem dizer o verde e o vermelho?",
+     "**Verde** é melhora: gastou menos ou recebeu mais que no período comparado. **Vermelho** é piora. "
+     "A porcentagem diz quanto mudou."),
+    ("Gráficos", "Como vejo outro mês?",
+     "Na barra da esquerda, use as setas **◀ ▶** ou clique no nome do mês. Todas as páginas passam a "
+     "mostrar o mês escolhido."),
+    ("Gráficos", "Como funciona o orçamento?",
+     "Em **🎯 Orçamento**, digite quanto quer gastar por mês em cada categoria e clique em **Salvar**. "
+     "O Resumo e o Painel mostram quanto já foi usado, e o menu ganha um ⚠️ quando alguma passa do limite."),
+    ("Segurança", "Como coloco senha no meu perfil?",
+     "Clique no seu nome, no pé da barra da esquerda, e abra **Senha**. Com senha, os dados e os extratos "
+     "do perfil ficam criptografados. **Anote a chave de recuperação** que aparece: sem a senha e sem a "
+     "chave, ninguém consegue abrir os dados, nem você."),
+    ("Segurança", "Esqueci a senha. E agora?",
+     "Na tela de entrada do perfil, clique em **Esqueci a senha** e digite a chave de recuperação que foi "
+     "mostrada quando você criou a senha."),
+    ("Segurança", "Onde ficam os backups?",
+     "Em Documentos\\Financas Backups. O app faz um por dia, ao abrir, e guarda os 14 mais recentes. "
+     "Dá para mudar a pasta em **💾 Backup e atualizações**."),
+    ("Segurança", "Como levo meus dados para outro computador?",
+     "Instale o app no outro computador. Depois, em **💾 Backup e atualizações**, use **Restaurar** com o "
+     "arquivo .zip do backup (leve-o num pen drive, nunca por e-mail ou WhatsApp)."),
+    ("Uso", "Como fecho o app?",
+     "O app roda escondido. Para desligar de vez, clique no seu nome no pé da barra da esquerda e depois em "
+     "**⏻ Fechar o app**. Fechar só a aba do navegador deixa o app ligado, pronto para abrir de novo."),
+    ("Uso", "Como atualizo o app?",
+     "Não precisa fazer nada: ao abrir pelo atalho, o app procura e instala a versão nova sozinho. "
+     "Seus dados não são tocados."),
+    ("Uso", "O app não abre. O que faço?",
+     "Abra o atalho **Minhas Finanças** de novo e espere alguns segundos. Se não abrir, reinicie o computador. "
+     "Se continuar, rode o instalador outra vez: seus dados são mantidos."),
+]
+
+
+def _normalizar(texto):
+    sem_acento = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return sem_acento.lower()
+
+
+def buscar(termo, faq=FAQ):
+    """Perguntas que contêm todas as palavras do termo (sem diferenciar acento e maiúscula)."""
+    palavras = _normalizar(termo).split()
+    if not palavras:
+        return list(faq)
+    return [f for f in faq if all(p in _normalizar(f[1] + " " + f[2] + " " + f[0]) for p in palavras)]

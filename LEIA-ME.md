@@ -18,6 +18,7 @@ App local para controlar entradas e saídas por categoria. Os dados ficam só no
 
 ## O que já tem
 
+- **Ajuda dentro do app:** no primeiro acesso de cada perfil aparece um tour rápido de boas-vindas (dá para pular e rever em ❓ Ajuda). A página **❓ Ajuda** tem perguntas frequentes com busca, e cada página tem um botão **❓ Como usar** no canto de cima. Páginas sem dados explicam o que fazer e levam direto ao próximo passo.
 - **Perfis:** ao abrir, escolha de quem são as finanças (ex.: Ana, Vó) ou crie um perfil novo, que começa do zero. Para trocar, use "Trocar perfil" na barra lateral. Cada perfil pode ter senha (na barra lateral, "Proteger com senha"). Com senha, o banco de dados e os extratos/faturas do perfil ficam **criptografados** no disco (arquivos `.cripto`, AES-256): fora do app ninguém consegue ler. Ao criar a senha o app mostra uma **chave de recuperação** uma única vez; anote. Se esquecer a senha, use "Esqueci a senha" com essa chave. Sem a senha e sem a chave, os dados não podem ser recuperados.
 - **Painel:** resumo do mês com variação em relação ao mês anterior, despesas por categoria, gráfico mês a mês (entradas x saídas) e comparação ano a ano pela média mensal, sempre com % de melhora ou piora.
 - **Lançamentos:** cadastrar entradas e saídas com data, valor, descrição e categoria; ver o mês com totais de entradas, saídas e saldo; editar e excluir.

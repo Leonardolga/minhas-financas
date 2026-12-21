@@ -32,3 +32,11 @@ backgroundColor = "#ffffff"
 
 [client]
 toolbarMode = "minimal"
+
+[server]
+# sem a pergunta de e-mail no primeiro uso: com a janela escondida ela travava o app num PC novo
+showEmailPrompt = false
+
+[browser]
+# não manda estatísticas de uso para a Streamlit (privacidade: o app não fala com a internet)
+gatherUsageStats = false

@@ -37,7 +37,7 @@ pt.FinishedLabel=O [name] foi instalado. Use o atalho "Minhas Finanças" na áre
 Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"
 
 [Files]
-Source: "..\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "\.git\*,\.github\*,\instalador\*,\tests\*,\perfis\*,\.venv\*,\ferramentas\*,\.versoes\*,__pycache__,*.png,\config.json,\regras_pessoais.json,\analises\*,\capturas\*,.gitignore,atualizacao.log"
+Source: "..\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "\.git\*,\.github\*,\instalador\*,\tests\*,\perfis\*,\.venv\*,\ferramentas\*,\.versoes\*,__pycache__,*.png,\config.json,\regras_pessoais.json,\analises\*,\capturas\*,.gitignore,atualizacao.log,app.log"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\abrir.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Abrir o app de finanças"
@@ -57,6 +57,7 @@ Type: filesandordirs; Name: "{app}\ferramentas"
 Type: filesandordirs; Name: "{app}\.versoes"
 Type: filesandordirs; Name: "{app}\__pycache__"
 Type: files; Name: "{app}\atualizacao.log"
+Type: files; Name: "{app}\app.log"
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

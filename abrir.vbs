@@ -9,8 +9,9 @@ pasta = fso.GetParentFolderName(WScript.ScriptFullName)
 sh.CurrentDirectory = pasta
 url = "http://127.0.0.1:8501"
 
-If Not fso.FolderExists(pasta & "\.venv") Then
-    ' primeira vez: prepara o ambiente com a janela visivel (mostra o progresso)
+If Not fso.FileExists(pasta & "\.venv\Scripts\python.exe") Or _
+   Not fso.FolderExists(pasta & "\.venv\Lib\site-packages\streamlit") Then
+    ' primeira vez (ou preparacao que ficou pela metade): prepara com a janela visivel (mostra o progresso)
     sh.Run """" & pasta & "\iniciar.bat""", 1, False
     WScript.Quit
 End If
@@ -22,7 +23,25 @@ End If
 
 ' 0 = janela escondida. Antes de abrir: busca atualizacao no GitHub (nunca mexe em perfis/),
 ' instala o que faltar e abre o Streamlit, que abre o navegador sozinho
-sh.Run "cmd /c "".venv\Scripts\python atualizar.py & .venv\Scripts\python -m pip install -q -r requirements.txt & .venv\Scripts\python -m streamlit run app.py --server.port 8501 --server.address 127.0.0.1""", 0, False
+' A saida vai para app.log, para dar para ver o erro se o app nao abrir.
+sh.Run "cmd /c "".venv\Scripts\python atualizar.py & .venv\Scripts\python -m pip install -q -r requirements.txt & .venv\Scripts\python -m streamlit run app.py --server.port 8501 --server.address 127.0.0.1 --server.showEmailPrompt false --browser.gatherUsageStats false > app.log 2>&1""", 0, False
+
+' Espera o app responder (ate ~3 minutos, por causa da atualizacao e das bibliotecas).
+' Se nao abrir, avisa e oferece abrir a preparacao com a janela visivel.
+Dim i
+For i = 1 To 90
+    WScript.Sleep 2000
+    If Rodando() Then WScript.Quit
+Next
+' (acentos com ChrW: o Windows le o .vbs como ANSI)
+Dim nome
+nome = "Minhas Finan" & ChrW(231) & "as"
+If MsgBox("O " & nome & " n" & ChrW(227) & "o abriu." & vbCrLf & vbCrLf & _
+          "Quer rodar a prepara" & ChrW(231) & ChrW(227) & "o com a janela aberta para ver o que aconteceu?" & vbCrLf & _
+          "(O registro do erro fica no arquivo app.log, na pasta do app.)", vbYesNo + vbExclamation, _
+          nome) = vbYes Then
+    sh.Run """" & pasta & "\iniciar.bat""", 1, False
+End If
 
 Function Rodando()
     Dim http

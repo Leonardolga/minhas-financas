@@ -42,6 +42,7 @@ PAGINAS = {
         "Troque o mês nas setas ◀ ▶ da barra da esquerda.",
         "Clique em **Ver**, ao lado de uma categoria, para ver os gastos dela.",
         "A linha pequena dentro de cada número mostra os últimos 6 meses.",
+        "**📄 Relatório PDF**, no canto de cima, baixa o resumo do mês para guardar ou imprimir.",
     ]),
     "painel": ("Gráficos dos seus gastos e a comparação com o mês e o ano anteriores.", [
         "**Verde** quer dizer que melhorou (gastou menos ou recebeu mais). **Vermelho**, que piorou.",
@@ -67,14 +68,16 @@ PAGINAS = {
         "O arquivo original fica guardado na pasta do seu perfil.",
     ]),
     "orcamento": ("Quanto você quer gastar por mês em cada categoria. O app avisa quando passar do limite.", [
-        "A coluna **Média gasta/mês** ajuda a escolher um valor realista.",
+        "A coluna **Média gasta/mês** ajuda a escolher um valor realista; **Usado** mostra quanto já foi neste mês.",
+        "Categorias sem gasto ficam guardadas em **Categorias sem gastos**, embaixo da tabela.",
         "Deixe **0** nas categorias que não quer controlar.",
         "Toda mudança fica guardada no histórico.",
     ]),
     "categorias": ("Crie categorias e ensine o app a reconhecer seus gastos automaticamente.", [
         "**Regra** = \"quando a descrição tiver tal palavra, use tal categoria\".",
         "Ao criar uma regra, os lançamentos já importados também são corrigidos.",
-        "Transferências para você mesmo não contam como gasto: confira a lista de titulares.",
+        "Use as abas: categorias, regras (com busca), contas fixas, contas próprias e compartilhar.",
+        "Transferências para você mesmo não contam como gasto: confira a aba **Entre contas próprias**.",
     ]),
     "metas": ("Objetivos de dinheiro, como uma viagem ou uma reserva. O app mostra quanto já juntou e quanto "
               "guardar por mês.", [
@@ -175,26 +178,27 @@ FAQ = [
     ("Categorias", "Por que uma transferência não aparece nos totais?",
      "Transferências para você mesmo (entre suas contas) não são gasto nem ganho, então ficam fora dos "
      "totais como **Transferência entre contas**. A lista de nomes considerados \"você\" fica em "
-     "**🏷️ Categorias**."),
+     "**🏷️ Categorias › Entre contas próprias**."),
     ("Categorias", "Como crio uma categoria nova?",
-     "Em **🏷️ Categorias**, digite o nome no topo, escolha se é Saída ou Entrada e clique em **Adicionar**."),
+     "Em **🏷️ Categorias**, na primeira aba, digite o nome, escolha se é Saída ou Entrada e clique em **Adicionar**."),
     ("Planejar", "O que é \"contas fixas\" e \"dia a dia\"?",
      "**Contas fixas** são as que vêm todo mês: aluguel, luz, internet, assinaturas, parcelas e tudo que se "
      "repete com o mesmo valor. **Dia a dia** é o resto (mercado, lazer, delivery): é ali que dá para "
-     "economizar. O Resumo mostra quanto sobra das entradas depois das fixas. Para escolher quais categorias "
+     "economizar. No Resumo, a barra **Do que entrou, para onde foi** mostra quanto foi para cada lado e quanto sobrou. Para escolher quais categorias "
      "são fixas, vá em **🏷️ Categorias › Contas fixas**."),
     ("Planejar", "Como funciona a previsão do mês?",
-     "No mês atual, o Resumo mostra quanto o mês deve fechar: o que já foi gasto, mais as contas que costumam "
+     "No mês atual, o cartão **Previsão de gastos**, no topo do Resumo, mostra quanto o mês deve fechar: o que já foi gasto, mais as contas que costumam "
      "vir todo mês e ainda não apareceram, mais o gasto do dia a dia no ritmo atual. Se alguma categoria do "
      "orçamento deve passar do limite, aparece um aviso antes de acontecer."),
-    ("Planejar", "O que são as \"cobranças para conferir\"?",
-     "Em **💡 Insights**, o app avisa quando a mesma cobrança aparece duas vezes em poucos dias, quando uma "
-     "conta vem bem acima do normal (por exemplo, a luz 50% mais cara) ou quando surge uma assinatura nova."),
+    ("Planejar", "O que aparece em \"Para conferir\"?",
+     "Em **💡 Insights › Para conferir**, o app avisa quando a mesma cobrança aparece duas vezes em poucos dias, quando uma "
+     "conta vem bem acima do normal (por exemplo, a luz 50% mais cara) quando surge uma assinatura nova ou quando uma categoria passa bem da média. Os principais também aparecem "
+     "no quadro **Avisos** do Resumo."),
     ("Planejar", "Como crio uma meta de economia?",
      "Em **🏁 Metas**, clique em **Nova meta**, dê um nome, o valor e o prazo. O app mostra quanto já juntou "
      "e quanto guardar por mês para chegar lá."),
     ("Planejar", "Como baixo o relatório do mês em PDF?",
-     "No **🏠 Resumo**, clique em **📄 Baixar o relatório do mês (PDF)**. Ele traz os números do mês, as contas "
+     "No **🏠 Resumo**, clique em **📄 Relatório PDF**, no canto de cima. Ele traz os números do mês, as contas "
      "fixas, as categorias, o orçamento, os últimos meses, os avisos e as metas."),
     ("Gráficos", "O que querem dizer o verde e o vermelho?",
      "**Verde** é melhora: gastou menos ou recebeu mais que no período comparado. **Vermelho** é piora. "

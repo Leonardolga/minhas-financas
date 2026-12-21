@@ -120,3 +120,13 @@ def test_progresso_meta():
     assert p["juntado"] == 500 + 3 * 300  # março, abril e maio
     assert p["falta"] == 1600 and p["meses"] == 6 and round(p["por_mes"], 2) == 266.67
     assert not p["concluida"] and not p["atrasada"]
+
+
+def test_compras_soltas_nao_viram_acima_do_normal():
+    lancs = []
+    for m in range(1, 7):
+        lancs.append(_l(date(2026, m, 3), "PADARIA PAO", 30, "Outras despesas"))
+        if m == 6:  # várias idas no mês: não é "conta acima do normal"
+            lancs += [_l(date(2026, 6, d), "PADARIA PAO", 30, "Outras despesas") for d in (10, 17, 24)]
+    avisos = I.cobrancas_estranhas(I.gastos_detalhados(lancs, [], []), 2026, 6)
+    assert [a for a in avisos if a["tipo"] == "acima"] == []

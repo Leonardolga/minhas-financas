@@ -119,10 +119,16 @@ def brl(valor):
     return f"-R$ {s}" if valor < 0 else f"R$ {s}"
 
 
-def cabecalho(chave, titulo):
-    """Título da página + botão "❓ Como usar" + uma linha dizendo para que serve a página."""
+def cabecalho(chave, titulo, extra=None):
+    """Título da página + botão "❓ Como usar" + uma linha dizendo para que serve a página.
+    extra(coluna): desenha um botão a mais no canto de cima (ex.: baixar o PDF)."""
     sobre, dicas_pg = ajuda.PAGINAS[chave]
-    c1, c2 = st.columns([5, 1], vertical_alignment="center")
+    if extra:
+        c1, c3, c2 = st.columns([4, 1.3, 1], vertical_alignment="center")
+        with c3:
+            extra()
+    else:
+        c1, c2 = st.columns([5, 1], vertical_alignment="center")
     c1.title(titulo)
     if dicas_pg:
         with c2.popover("❓ Como usar", width="stretch"):
@@ -429,23 +435,30 @@ def pagina_lancamentos():
                     "ou importe o extrato deste mês.", icon="📅")
         return
 
+    # valor logo depois da descrição, para não ficar escondido na borda da tabela
     tabela = pd.DataFrame({
         "Data": [l["data"] for l in lancs],
         "Descrição": [l["descricao"] for l in lancs],
-        "Categoria": [visual.rotulo(l["categoria"]) for l in lancs],
-        "Tipo de transação": [l["forma"] or "" for l in lancs],
-        "Pessoa / empresa": [l["pessoa"] or "" for l in lancs],
         "Valor": [l["valor"] if l["tipo"] == "entrada" else -l["valor"] for l in lancs],
+        "Categoria": [visual.rotulo(l["categoria"]) for l in lancs],
+        "Pessoa / empresa": [l["pessoa"] or "" for l in lancs],
+        "Tipo": [l["forma"] or "" for l in lancs],
     })
-    if any(l["conta"] for l in lancs) and not conta_filtro():
-        tabela.insert(3, "Conta", [l["conta"] or "" for l in lancs])
+    if not any(tabela["Pessoa / empresa"]):
+        tabela = tabela.drop(columns="Pessoa / empresa")
+    if len({l["conta"] for l in lancs if l["conta"]}) >= 2 and not conta_filtro():
+        tabela["Conta"] = [l["conta"] or "" for l in lancs]
+    um_ano = len({l["data"].year for l in lancs}) == 1
     cor_ent, cor_sai = ("#6fb1ff", "#ff9a5c") if tema_escuro() else (COR_ENTRADA, "#c4511a")
     estilo = (tabela.style
-              .format({"Valor": brl, "Data": lambda d: d.strftime("%d/%m/%Y")})
+              .format({"Valor": brl, "Data": lambda d: d.strftime("%d/%m" if um_ano else "%d/%m/%Y")})
               .map(lambda v: f"color: {cor_ent if v > 0 else cor_sai}; font-weight: 600", subset=["Valor"]))
     sel = st.dataframe(estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
                        key=f"{chave}_tabela",
-                       column_config={"Descrição": st.column_config.TextColumn(width="large")})
+                       column_config={"Data": st.column_config.Column(width="small"),
+                                      "Descrição": st.column_config.TextColumn(width="medium"),
+                                      "Tipo": st.column_config.TextColumn(help="Tipo de transação: PIX, boleto, "
+                                                                               "débito, transferência...")})
     st.caption("Azul = entrada, laranja = saída. **Clique numa linha para corrigir a categoria, editar ou excluir.** "
                "Clique no título de uma coluna para ordenar.")
 
@@ -483,7 +496,23 @@ def pagina_lancamentos():
 def pagina_categorias():
     b = banco()
     cabecalho("categorias", "Categorias")
+    n_regras = len(b.listar_regras())
+    aba_cat, aba_regras, aba_fixas, aba_int, aba_comp = st.tabs(
+        ["🏷️ Categorias", f"⚙️ Regras automáticas ({n_regras})", "🧾 Contas fixas", "🔁 Entre contas próprias",
+         "📤 Compartilhar"])
+    with aba_regras:
+        secao_regras()
+    with aba_fixas:
+        secao_fixas()
+    with aba_int:
+        secao_internos()
+    with aba_comp:
+        secao_compartilhar()
+    with aba_cat:
+        lista_categorias(b)
 
+
+def lista_categorias(b):
     with st.form("nova_cat", clear_on_submit=True):
         c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
         nome = c1.text_input("Nova categoria")
@@ -494,37 +523,44 @@ def pagina_categorias():
                 st.toast(f"Categoria '{nome}' criada.")
             except ValueError as e:
                 st.error(str(e))
-
-    col_s, col_e = st.columns(2)
+    st.caption("Para renomear, clique duas vezes no nome. Para apagar, marque **Excluir**. Depois clique em "
+               "**Salvar mudanças**. Categorias com lançamentos não podem ser excluídas.")
+    col_s, col_e = st.columns(2, gap="large")
+    mudancas = []
     for col, tipo in ((col_s, "saida"), (col_e, "entrada")):
+        cats = b.listar_categorias(tipo)
         with col:
-            st.subheader("Saídas" if tipo == "saida" else "Entradas")
-            for c in b.listar_categorias(tipo):
-                a, bt1, bt2 = st.columns([4, 1, 1], vertical_alignment="center")
-                novo = a.text_input("Nome", c["nome"], key=f"cat_{c['id']}",
-                                    label_visibility="collapsed")
-                if bt1.button("💾", key=f"ren_{c['id']}", help="Salvar nome"):
-                    try:
-                        b.renomear_categoria(c["id"], novo)
-                        st.rerun()
-                    except ValueError as e:
-                        st.error(str(e))
-                if bt2.button("🗑️", key=f"exc_{c['id']}", help="Excluir"):
-                    try:
-                        b.excluir_categoria(c["id"])
-                        st.rerun()
-                    except ValueError as e:
-                        st.error(str(e))
-    secao_fixas()
-    secao_internos()
-    secao_regras()
-    secao_compartilhar()
+            st.markdown(f"##### {'Saídas' if tipo == 'saida' else 'Entradas'} ({len(cats)})")
+            tabela = pd.DataFrame({"": [visual.icone(c["nome"]) for c in cats], "Nome": [c["nome"] for c in cats],
+                                   "Excluir": False})
+            ed = st.data_editor(tabela, hide_index=True, width="stretch", key=f"cats_{tipo}_{st.session_state.get('cats_versao', 0)}",
+                                disabled=[""],
+                                height=35 * (len(cats) + 1) + 3,
+                                column_config={"": st.column_config.TextColumn(width="small"),
+                                               "Excluir": st.column_config.CheckboxColumn(width="small")})
+            for c, nome, exc in zip(cats, ed["Nome"], ed["Excluir"]):
+                if exc:
+                    mudancas.append(("excluir", c, None))
+                elif (nome or "").strip() and nome.strip() != c["nome"]:
+                    mudancas.append(("renomear", c, nome.strip()))
+    if mudancas and st.button(f"Salvar mudanças ({len(mudancas)})", type="primary"):
+        erros = []
+        for acao, c, nome in mudancas:
+            try:
+                b.excluir_categoria(c["id"]) if acao == "excluir" else b.renomear_categoria(c["id"], nome)
+            except ValueError as e:
+                erros.append(f"{c['nome']}: {e}")
+        st.session_state["cats_versao"] = st.session_state.get("cats_versao", 0) + 1
+        for e in erros:
+            st.error(e)
+        if not erros:
+            st.toast("Categorias salvas.", icon="✅")
+            st.rerun()
 
 
 def secao_fixas():
     """Quais categorias são contas fixas (o resto é gasto do dia a dia)."""
     b = banco()
-    st.subheader("🧾 Contas fixas")
     st.caption("Categorias de contas que vêm todo mês e são difíceis de cortar (aluguel, luz, internet, "
                "assinaturas...). Além delas, o app conta como fixo o que se repete todo mês com o mesmo valor "
                "e as parcelas. O resto é gasto do dia a dia.")
@@ -543,7 +579,6 @@ def secao_compartilhar():
     regras gerais da próxima versão."""
     import json
     b = banco()
-    st.subheader("📤 Compartilhar minhas regras")
     st.caption("Ajude o app a acertar mais para todo mundo: as lojas que você ensinou (ex.: EMPRESA X → Saúde) "
                "podem entrar nas próximas versões. O arquivo leva **só o nome da loja e a categoria**. "
                "Valores, datas, saldos, entradas e nomes de pessoas (PIX e transferências) nunca vão.")
@@ -572,8 +607,6 @@ def secao_compartilhar():
 
 def secao_internos():
     b = banco()
-    st.divider()
-    st.subheader("Transferências entre contas próprias")
     st.caption("PIX e transferências para estes nomes vão para \"Transferência entre contas\" e "
                "não contam como entrada nem saída (é o dinheiro mudando de conta). "
                "O nome do titular é preenchido sozinho a partir do extrato.")
@@ -599,8 +632,6 @@ def secao_internos():
 
 def secao_regras():
     b = banco()
-    st.divider()
-    st.subheader("Regras automáticas")
     st.caption("Quando a descrição do extrato tem a palavra, o lançamento já entra na categoria. "
                "Use * para pedaços de palavra: VETERINARI* pega VETERINARIA e VETERINARIOS; "
                "*PET pega BITAPET.")
@@ -618,12 +649,21 @@ def secao_regras():
             except ValueError as e:
                 st.error(str(e))
     regras = b.listar_regras()
-    for r in regras:
-        a, bcat, bt = st.columns([3, 3, 1], vertical_alignment="center")
-        a.markdown(f"`{r['padrao']}`")
-        bcat.write(r["categoria"])
-        if bt.button("🗑️", key=f"regra_{r['id']}", help="Excluir regra"):
-            b.excluir_regra(r["id"])
+    if regras:
+        busca = st.text_input("🔎 Procurar regra", placeholder="palavra ou categoria", key="busca_regras")
+        alvo = importador.normalizar(busca) if busca else ""
+        mostrar = [r for r in regras if not alvo or alvo in importador.normalizar(f"{r['padrao']} {r['categoria']}")]
+        tabela = pd.DataFrame({"Excluir": False, "Se a descrição tiver": [r["padrao"] for r in mostrar],
+                               "Vai para": [visual.rotulo(r["categoria"]) for r in mostrar]})
+        editado = st.data_editor(tabela, hide_index=True, width="stretch", key=f"regras_tab_{alvo}",
+                                 height=min(38 + 35 * len(mostrar), 420),
+                                 disabled=["Se a descrição tiver", "Vai para"],
+                                 column_config={"Excluir": st.column_config.CheckboxColumn(width="small")})
+        marcadas = [r for r, x in zip(mostrar, editado["Excluir"]) if x]
+        st.caption(f"{len(mostrar)} de {len(regras)} regras. Marque as que quiser apagar.")
+        if marcadas and st.button(f"🗑️ Excluir {len(marcadas)} regra(s)", type="primary"):
+            for r in marcadas:
+                b.excluir_regra(r["id"])
             st.rerun()
     aprendidas = b.listar_regras(automaticas=True)
     if aprendidas:
@@ -697,25 +737,49 @@ def pagina_orcamento():
     cats = [c for c in b.listar_categorias("saida") if not c.get("interna")]
     cats = [c for c in cats if c["nome"] != "Transferência entre contas"]
     cats.sort(key=lambda c: -media.get(c["nome"], 0.0))  # as que mais pesam primeiro
-    df = pd.DataFrame({
-        "Categoria": [visual.rotulo(c["nome"]) for c in cats],
-        "Média gasta/mês": [brl(media.get(c["nome"], 0.0)) for c in cats],
-        "Orçamento (R$)": pd.Series([orc.get(c["id"], 0.0) for c in cats], dtype="float"),
-    })
+    ano, mes = periodo()
+    lancs_mes = b.listar_lancamentos(ano, mes)
+    gasto_mes = {}
+    for l in lancs_mes:
+        if l["tipo"] == "saida" and not l["interna"]:
+            gasto_mes[l["categoria"]] = gasto_mes.get(l["categoria"], 0.0) + l["valor"]
+    usadas = [c for c in cats if media.get(c["nome"], 0.0) > 0 or orc.get(c["id"]) or gasto_mes.get(c["nome"])]
+    vazias = [c for c in cats if c not in usadas]
+
+    def tabela(lista, chave, altura=True):
+        df = pd.DataFrame({
+            "Categoria": [visual.rotulo(c["nome"]) for c in lista],
+            "Média gasta/mês": [brl(media.get(c["nome"], 0.0)) for c in lista],
+            f"Gasto em {MESES[mes - 1][:3].lower()}": [brl(gasto_mes.get(c["nome"], 0.0)) for c in lista],
+            "Usado": [round(gasto_mes.get(c["nome"], 0.0) / orc[c["id"]] * 100) if orc.get(c["id"]) else None
+                      for c in lista],
+            "Orçamento (R$)": pd.Series([orc.get(c["id"], 0.0) for c in lista], dtype="float"),
+        })
+        return st.data_editor(
+            df, hide_index=True, width="stretch", key=f"{chave}_{st.session_state['perfil']}",
+            height=35 * (len(df) + 1) + 3 if altura else "auto",
+            disabled=[c for c in df.columns if c != "Orçamento (R$)"],
+            column_config={
+                "Orçamento (R$)": st.column_config.NumberColumn(min_value=0, step=10, format="localized"),
+                "Usado": st.column_config.ProgressColumn(format="%d%%", min_value=0, max_value=100,
+                                                         help="Quanto do orçamento já foi gasto neste mês"),
+            })
+
     st.caption("A média considera os últimos 3 meses com lançamentos, só para servir de referência. "
-               "Clique duas vezes na coluna Orçamento para digitar.")
-    editado = st.data_editor(
-        df, hide_index=True, width="stretch", key=f"orc_{st.session_state['perfil']}",
-        height=36 * (len(df) + 1) + 4,
-        disabled=["Categoria", "Média gasta/mês"],
-        column_config={
-            "Orçamento (R$)": st.column_config.NumberColumn(min_value=0, step=10, format="localized"),
-        },
-    )
-    total = editado["Orçamento (R$)"].fillna(0).sum()
-    st.write(f"**Total do orçamento:** {brl(total)} por mês")
-    if st.button("Salvar orçamento", type="primary"):
-        valores = {c["id"]: (None if pd.isna(v) or v <= 0 else v) for c, v in zip(cats, editado["Orçamento (R$)"])}
+               "Clique duas vezes na coluna Orçamento para digitar. Deixe 0 nas que não quiser controlar.")
+    editado = tabela(usadas, "orc")
+    edit_vazias = None
+    if vazias:
+        with st.expander(f"Categorias sem gastos ({len(vazias)})"):
+            edit_vazias = tabela(vazias, "orc_vazias")
+    todas = usadas + vazias
+    valores_ed = list(editado["Orçamento (R$)"]) + (list(edit_vazias["Orçamento (R$)"]) if edit_vazias is not None
+                                                     else [0.0] * len(vazias))
+    total = sum(0 if pd.isna(v) else v for v in valores_ed)
+    c1, c2 = st.columns([3, 1], vertical_alignment="center")
+    c1.markdown(f"**Total do orçamento:** {brl(total)} por mês")
+    if c2.button("Salvar orçamento", type="primary", width="stretch"):
+        valores = {c["id"]: (None if pd.isna(v) or v <= 0 else v) for c, v in zip(todas, valores_ed)}
         n = b.salvar_orcamento(valores)
         st.success(f"Orçamento salvo ({n} categoria(s) alterada(s))." if n else "Nada mudou.")
 
@@ -1006,19 +1070,22 @@ def secao_cartao(b, ano, mes):
                "o dia da compra original).")
 
 
-def kpis_do_mes(df, ano, mes, atual, ant, colunas=None):
-    """Entradas, saídas e saldo em cartões, com a linha dos últimos 6 meses embaixo de cada número."""
+def kpis_do_mes(df, ano, mes, atual, ant, colunas=None, linhas=True):
+    """Entradas, saídas e saldo em cartões, com a linha dos últimos 6 meses embaixo de cada número
+    (linhas=False: só os números, numa faixa baixa)."""
     serie = analise.serie_mensal(df, ano, mes, 6)
     tem_ant = ant["tem_dados"]
     c1, c2, c3 = colunas or st.columns(3)
-    ajuda = "A linha mostra os últimos 6 meses."
+    ajuda = "A linha mostra os últimos 6 meses." if linhas else "Em relação ao mês anterior."
+    if not linhas:
+        serie = {k: [] for k in ("entradas", "saidas", "saldo")}
     c1.metric("Entradas", brl(atual["entradas"]), delta_kpi(atual["entradas"], ant["entradas"]) if tem_ant else None,
-              border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["entradas"]], chart_type="area")
+              border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["entradas"]] or None, chart_type="area")
     c2.metric("Saídas", brl(atual["saidas"]), delta_kpi(atual["saidas"], ant["saidas"]) if tem_ant else None,
               delta_color="inverse", border=True, help=ajuda,
-              chart_data=[round(v, 2) for v in serie["saidas"]], chart_type="area")
+              chart_data=[round(v, 2) for v in serie["saidas"]] or None, chart_type="area")
     c3.metric("Saldo do mês", brl(atual["saldo"]), delta_kpi(atual["saldo"], ant["saldo"]) if tem_ant else None,
-              border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["saldo"]], chart_type="area")
+              border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["saldo"]] or None, chart_type="area")
 
 
 def relatorio_pdf(b, ano, mes, lancs, fats, gastos):
@@ -1094,27 +1161,25 @@ def quadro_por_conta(b, ano, mes):
     if not contas:
         return
     lancs = [l for l in b.listar_lancamentos(ano, mes) if not l["interna"]]
-    with st.container(border=True):
-        st.subheader("🏦 Por conta")
-        linhas = []
-        for c in contas:
-            dela = [l for l in lancs if l["conta_id"] == c["id"]]
-            ent = sum(l["valor"] for l in dela if l["tipo"] == "entrada")
-            sai = sum(l["valor"] for l in dela if l["tipo"] == "saida")
-            saldo = (f"{brl(c['saldo'])} em {date.fromisoformat(c['saldo_data']):%d/%m}"
-                     if c["saldo"] is not None and c["saldo_data"] else "–")
-            linhas.append({"Conta": c["nome"], "Entradas": brl(ent), "Saídas": brl(sai),
-                           "Resultado do mês": brl(ent - sai), "Saldo no último extrato": saldo})
-        sem = [l for l in lancs if not l["conta_id"]]
-        if sem:
-            ent = sum(l["valor"] for l in sem if l["tipo"] == "entrada")
-            sai = sum(l["valor"] for l in sem if l["tipo"] == "saida")
-            linhas.append({"Conta": "Sem conta (à mão)", "Entradas": brl(ent), "Saídas": brl(sai),
-                           "Resultado do mês": brl(ent - sai), "Saldo no último extrato": "–"})
-        st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
-        st.caption("O saldo vem do próprio extrato (OFX). Transferências entre as suas contas não entram nas "
-                   "entradas e saídas.")
-        st.page_link(PAGINAS["contas"], label="Dar nome e organizar as contas", icon="🏦")
+    titulo_quadro("🏦", "Por conta")
+    linhas = []
+    for c in contas:
+        dela = [l for l in lancs if l["conta_id"] == c["id"]]
+        ent = sum(l["valor"] for l in dela if l["tipo"] == "entrada")
+        sai = sum(l["valor"] for l in dela if l["tipo"] == "saida")
+        saldo = (f"{brl(c['saldo'])} em {date.fromisoformat(c['saldo_data']):%d/%m}"
+                 if c["saldo"] is not None and c["saldo_data"] else "–")
+        linhas.append({"Conta": c["nome"], "Entradas": brl(ent), "Saídas": brl(sai), "Saldo no extrato": saldo})
+    sem = [l for l in lancs if not l["conta_id"]]
+    if sem:
+        ent = sum(l["valor"] for l in sem if l["tipo"] == "entrada")
+        sai = sum(l["valor"] for l in sem if l["tipo"] == "saida")
+        linhas.append({"Conta": "Sem conta (à mão)", "Entradas": brl(ent), "Saídas": brl(sai),
+                       "Saldo no extrato": "–"})
+    st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+    st.caption("O saldo vem do próprio extrato (OFX). Transferências entre as suas contas não entram nas "
+               "entradas e saídas.")
+    st.page_link(PAGINAS["contas"], label="Dar nome e organizar as contas", icon="🏦")
 
 
 def texto_meta(m, pr):
@@ -1127,7 +1192,7 @@ def texto_meta(m, pr):
         quando = f"{MESES[prazo.month - 1].lower()} de {prazo.year}"
         if pr["meses"] == 0:
             return f"Faltam {brl(pr['falta'])} até o fim de {quando}."
-        return f"Guarde **{brl(pr['por_mes'])} por mês** até {quando} ({pr['meses']} mês(es))."
+        return f"Guarde **{brl(pr['por_mes'])} por mês** até {quando} ({pr['meses']} {'mês' if pr['meses'] == 1 else 'meses'})."
     return f"Faltam {brl(pr['falta'])}."
 
 
@@ -1273,62 +1338,69 @@ def pagina_resumo():
                   "entrou, quanto saiu e para onde foi o dinheiro no mês.")
         return
     ano, mes = periodo()
-    cabecalho("resumo", f"Resumo de {MESES[mes - 1].lower()} de {ano}")
-    primeiros_passos(b, lancs, tem_dados)
-    aviso_transferencias(b)
-
     df = analise.para_dataframe(lancs)
     a_ant, m_ant = analise.mes_anterior(ano, mes)
     atual, ant = analise.totais(df, ano, mes), analise.totais(df, a_ant, m_ant)
-    kpis_do_mes(df, ano, mes, atual, ant)
-    if not atual["tem_dados"]:
-        st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano}.")
     itens_todos = b.itens_fatura([f["id"] for f in fats])
     gastos = insights.gastos_detalhados(lancs, [] if conta_filtro() else fats, itens_todos)
     fixas_cat = b.categorias_fixas()
     previsao = insights.previsao_mes(gastos, ano, mes, date.today(), fixas_cat)
-    if previsao:
-        faltam = previsao["fixas_faltando"]
-        st.info(f"**No ritmo atual, {MESES[mes - 1].lower()} deve fechar com {brl(previsao['previsto'])} em "
-                f"gastos.** Até hoje (dia {previsao['dia']} de {previsao['dias']}): {brl(previsao['ate_agora'])}."
-                + (f" Ainda faltam contas que costumam vir todo mês: "
-                   + ", ".join(f"{f['nome']} ({brl(f['valor_mes'])})" for f in faltam[:4])
-                   + (f" e mais {len(faltam) - 4}" if len(faltam) > 4 else "") + "." if faltam else ""),
-                icon="📈")
-    if atual["tem_dados"]:
-        fv = insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], fixas_cat)
-        with st.container(border=True):
-            st.markdown("**🧾 Contas fixas x dia a dia**")
-            c1, c2, c3, c4 = st.columns(4)
-            c1.metric("Contas fixas", brl(fv["fixas"]),
-                      help="Aluguel, contas, assinaturas, parcelas e o que se repete todo mês com o mesmo valor. "
-                           "Escolha quais categorias são fixas em Categorias.")
-            c2.metric("Dia a dia", brl(fv["variaveis"]), help="O que dá para controlar: mercado, lazer, delivery...")
-            c3.metric("Guardado", brl(fv["poupanca"]), help="Transferências para a poupança.")
-            c4.metric("Sobra depois das fixas", brl(fv["sobra_depois_fixas"]),
-                      help="Entradas do mês menos as contas fixas: o que fica para o dia a dia e para guardar.")
-            if fv["itens_fixos"]:
-                with st.expander(f"Ver as {len(fv['itens_fixos'])} contas fixas do mês"):
-                    st.dataframe(pd.DataFrame([{"Conta": i["nome"], "Categoria": visual.rotulo(i["categoria"]),
-                                                "Valor": brl(i["valor"])} for i in fv["itens_fixos"]]),
-                                 hide_index=True, width="stretch")
-    try:
-        pdf = relatorio_pdf(b, ano, mes, lancs, fats, gastos)
-    except ImportError:
-        pdf = None
-        st.caption("Para baixar o relatório em PDF, feche o app e abra de novo pelo atalho (ele instala o que falta).")
-    if pdf:
-        st.download_button("📄 Baixar o relatório do mês (PDF)", data=pdf,
+
+    def botao_pdf():
+        try:
+            pdf = relatorio_pdf(b, ano, mes, lancs, fats, gastos)
+        except ImportError:
+            st.caption("PDF: feche e abra o app pelo atalho")
+            return
+        st.download_button("📄 Relatório PDF", data=pdf, width="stretch",
                            file_name=f"Resumo {MESES[mes - 1]} {ano} - {st.session_state['perfil']}.pdf",
                            mime="application/pdf", help="Uma página com o resumo, os gráficos, o orçamento e as "
-                                                       "metas, para guardar ou imprimir.")
+                                                       "metas do mês, para guardar ou imprimir.")
+
+    cabecalho("resumo", f"{MESES[mes - 1]} de {ano}", extra=botao_pdf if atual["tem_dados"] else None)
+    primeiros_passos(b, lancs, tem_dados)
+    aviso_transferencias(b)
+
+    # ---- números do topo: entradas, saídas, saldo e a previsão do mês ----
+    c1, c2, c3, c4 = st.columns(4)
+    kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3))
+    if previsao:
+        faltam = previsao["fixas_faltando"]
+        ajuda_prev = (f"No ritmo de gastos até hoje (dia {previsao['dia']} de {previsao['dias']}), somando as contas "
+                      "que vêm todo mês e ainda não chegaram"
+                      + (": " + ", ".join(f"{f['nome']} ({brl(f['valor_mes'])})" for f in faltam[:5]) if faltam else "")
+                      + ". A poupança não entra na conta.")
+        c4.metric("Previsão de gastos", brl(previsao["previsto"]),
+                  f"faltam {brl(previsao['previsto'] - previsao['ate_agora'])}", delta_color="off",
+                  delta_arrow="off", border=True, help=ajuda_prev + " A linha mostra o gasto somado dia a dia.",
+                  chart_data=gasto_acumulado(gastos, ano, mes), chart_type="area")
+    elif atual["tem_dados"]:
+        fv0 = insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], fixas_cat)
+        c4.metric("Guardado no mês", brl(fv0["poupanca"]), border=True,
+                  help="Transferências para a poupança neste mês.")
+    if not atual["tem_dados"]:
+        st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano}.")
+        return
+
+    # ---- do que entrou, quanto foi para cada lado ----
+    fv = insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], fixas_cat)
+    with st.container(border=True):
+        titulo_quadro("🧾", "Do que entrou, para onde foi",
+                      "Contas fixas: aluguel, contas, assinaturas, parcelas e o que se repete todo mês. Dia a dia: o "
+                      "que dá para controlar. Escolha quais categorias são fixas em Categorias.")
+        barra_destino(fv, atual["entradas"])
+        if fv["itens_fixos"]:
+            with st.expander(f"Ver as {len(fv['itens_fixos'])} contas fixas do mês"):
+                st.dataframe(pd.DataFrame([{"Conta": i["nome"], "Categoria": visual.rotulo(i["categoria"]),
+                                            "Valor": brl(i["valor"])} for i in fv["itens_fixos"]]),
+                             hide_index=True, width="stretch")
 
     col1, col2 = st.columns(2, gap="medium")
     # ---- Para onde foi ----
     with col1.container(border=True, height="stretch"):
-        st.subheader("Para onde foi o dinheiro")
+        titulo_quadro("📊", "Maiores gastos")
         cat = analise.despesas_por_categoria(df, ano, mes)
-        cat = cat[cat["atual"] > 0].head(5)
+        cat = cat[(cat["atual"] > 0) & ~cat["categoria"].isin(insights.CATEGORIAS_POUPANCA)].head(5)
         if cat.empty:
             st.caption("Sem despesas neste mês.")
         total = atual["saidas"] or 1
@@ -1343,7 +1415,7 @@ def pagina_resumo():
 
     # ---- Orçamento ----
     with col2.container(border=True, height="stretch"):
-        st.subheader("🎯 Orçamento")
+        titulo_quadro("🎯", "Orçamento")
         orc = b.obter_orcamento()
         if not orc:
             st.caption("Você ainda não definiu um orçamento.")
@@ -1355,74 +1427,148 @@ def pagina_resumo():
             linhas = sorted(((nomes[cid], float(gasto.get(nomes[cid], 0)), v) for cid, v in orc.items() if cid in nomes),
                             key=lambda x: -x[1] / x[2])
             tot_g, tot_o = sum(g for _, g, _ in linhas), sum(v for _, _, v in linhas)
-            st.metric("Usado do orçamento", f"{tot_g / tot_o * 100:.0f}%" if tot_o else "–",
-                      f"{brl(tot_g)} de {brl(tot_o)}", delta_color="off", delta_arrow="off")
+            usado = tot_g / tot_o if tot_o else 0
+            cor = "red" if usado > 1 else "orange" if usado >= 0.8 else "green"
+            st.progress(min(usado, 1.0), text=f":{cor}[**{usado * 100:.0f}% usado**] · {brl(tot_g)} de {brl(tot_o)}")
             passou = [n for n, g, v in linhas if g > v]
             perto = [n for n, g, v in linhas if 0.8 * v <= g <= v]
+            risco = [r for r in insights.orcamento_em_risco(previsao, {n: v for n, _, v in linhas},
+                                                            {n: g for n, g, _ in linhas}) if r["categoria"] not in passou]
+            perto = [n for n in perto if n not in {r["categoria"] for r in risco}]
+            linhas_txt = []
             if passou:
-                st.error("Passou do limite: " + ", ".join(visual.rotulo(n) for n in passou), icon="🚨")
-            if perto:
-                st.warning("Perto do limite: " + ", ".join(visual.rotulo(n) for n in perto), icon="⚠️")
-            risco = insights.orcamento_em_risco(previsao, {n: v for n, _, v in linhas}, {n: g for n, g, _ in linhas})
+                linhas_txt.append("🚨 **Passou do limite:** " + ", ".join(visual.rotulo(n) for n in passou))
             if risco:
-                st.warning("No ritmo atual, deve passar do limite: " + ", ".join(
-                    f"{visual.rotulo(r['categoria'])} (previsto {brl(r['previsto'])} de {brl(r['limite'])})"
-                    for r in risco[:3]), icon="📈")
-            if not passou and not perto and not risco:
+                linhas_txt.append("📈 **Deve passar até o fim do mês:** " + ", ".join(
+                    visual.rotulo(r["categoria"]) for r in risco[:4]))
+            if perto:
+                linhas_txt.append("⚠️ **Perto do limite:** " + ", ".join(visual.rotulo(n) for n in perto))
+            if linhas_txt:
+                st.markdown("\n\n".join(linhas_txt))
+            else:
                 st.success("Todas as categorias dentro do orçamento.", icon="✅")
             st.page_link(PAGINAS["orcamento"], label="Ajustar orçamento", icon="🎯")
 
-    col3, col4 = st.columns(2, gap="medium")
-    # ---- Cartão ----
-    with col3.container(border=True, height="stretch"):
-        st.subheader("💳 Fatura do cartão")
-        do_mes = b.listar_faturas(ano, mes)
-        if not do_mes:
-            st.caption(f"Nenhuma fatura com vencimento em {MESES[mes - 1].lower()}.")
-            st.page_link(PAGINAS["importar"], label="Importar faturas", icon="📥")
-        else:
-            gasto_f = sum(f["total_lancamentos"] for f in do_mes)
-            ant_f = b.listar_faturas(a_ant, m_ant)
-            gasto_ant = sum(f["total_lancamentos"] for f in ant_f) if ant_f else None
-            venc = min(pd.Timestamp(f["vencimento"]) for f in do_mes)
-            st.metric(f"Vence em {venc:%d/%m}", brl(gasto_f), delta_kpi(gasto_f, gasto_ant) if gasto_ant else None,
-                      delta_color="inverse")
-            itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
-            if not itens.empty:
-                top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)
-                st.markdown("  \n".join(f"{visual.rotulo(c)} · {brl(v)}" for c, v in top.items()))
-            st.page_link(PAGINAS["painel"], label="Ver a fatura no painel", icon="💳")
-
-    # ---- Avisos ----
-    with col4.container(border=True, height="stretch"):
-        st.subheader("💡 Avisos")
-        avisos = []
-        icone_tipo = {"dobro": "👯", "acima": "⚡", "nova": "🆕"}
-        for a in insights.cobrancas_estranhas(gastos, ano, mes)[:2]:
-            avisos.append(f"{icone_tipo[a['tipo']]} **{a['nome']}** ({brl(a['valor'])}): {a['texto']}")
-        for a in insights.fora_do_normal(gastos, ano, mes)[:2]:
-            quanto = f"{a['pct']:+.0f}%" if a["pct"] is not None else "nova"
-            avisos.append(f"🚨 **{visual.rotulo(a['categoria'])}** acima do normal: {brl(a['atual'])} (:red[{quanto}])")
-        sugestoes, _ = insights.sugestoes_economia(gastos, ano, mes)
-        for sg in sugestoes[:max(3 - len(avisos), 0)]:
-            avisos.append(f"💰 **{sg['titulo']}**: até {brl(sg['economia_ano'])} por ano")
-        if avisos:
-            st.markdown("\n\n".join(avisos))
-        else:
-            st.success("Nada fora do normal neste mês.", icon="✅")
-        st.page_link(PAGINAS["insights"], label="Ver todos os insights", icon="💡")
-
-    quadro_por_conta(b, ano, mes)
+    # ---- quadros que só aparecem quando têm o que mostrar, dois por linha ----
+    quadros = [lambda: quadro_avisos(gastos, ano, mes)]
+    if fats:
+        quadros.append(lambda: quadro_fatura(b, ano, mes, a_ant, m_ant))
     metas = b.listar_metas()
-    if metas:
-        with st.container(border=True):
-            st.subheader("🎯 Metas")
-            todos = b.listar_lancamentos()
-            for m in metas[:4]:
-                pr = insights.progresso_meta(m, todos, date.today())
-                st.progress(pr["pct"], text=f"**{m['nome']}** · {brl(pr['juntado'])} de {brl(m['alvo'])} · "
-                                            + texto_meta(m, pr).replace("**", ""))
-            st.page_link(PAGINAS["metas"], label="Ver e editar as metas", icon="🎯")
+    quadros.append(lambda: quadro_metas(b, metas))
+    if len(b.listar_contas()) >= 2:
+        quadros.append(lambda: quadro_por_conta(b, ano, mes))
+    for i in range(0, len(quadros), 2):
+        cols = st.columns(2, gap="medium")
+        for col, desenhar in zip(cols, quadros[i:i + 2]):
+            with col.container(border=True, height="stretch"):
+                desenhar()
+
+
+def gasto_acumulado(gastos, ano, mes):
+    """Gasto do mês somado dia a dia (sem poupança), para a linha do cartão de previsão."""
+    doms = gastos[(gastos["ano"] == ano) & (gastos["mes"] == mes) & ~gastos["categoria"].isin(insights.CATEGORIAS_POUPANCA)]
+    por_dia = {}
+    for d, v in zip(doms["data"], doms["valor"]):
+        if d:
+            por_dia[d.day] = por_dia.get(d.day, 0.0) + float(v)
+    total, serie = 0.0, []
+    for dia in range(1, max(por_dia, default=1) + 1):
+        total += por_dia.get(dia, 0.0)
+        serie.append(round(total, 2))
+    return serie
+
+
+def titulo_quadro(icone, texto, ajuda_txt=None):
+    """Mesmo título em todos os quadros (tamanho, ícone e o ❓ opcional)."""
+    st.markdown(f"##### {icone} {texto}", help=ajuda_txt)
+
+
+CORES_DESTINO = {"Contas fixas": "#257de0", "Dia a dia": "#f47230", "Guardado": "#00b894", "Sobrou": "#9aa5b4"}
+
+
+def barra_destino(fv, entradas):
+    """Uma barra só, do tamanho das entradas, dividida em fixas, dia a dia, guardado e o que sobrou."""
+    partes = [("Contas fixas", fv["fixas"]), ("Dia a dia", fv["variaveis"]), ("Guardado", fv["poupanca"])]
+    sobra = entradas - sum(v for _, v in partes)
+    if sobra > 0:
+        partes.append(("Sobrou", sobra))
+    base = max(entradas, sum(v for _, v in partes)) or 1
+    dados = pd.DataFrame([{"parte": n, "valor": v, "pct": v / base, "ordem": i}
+                          for i, (n, v) in enumerate(partes) if v > 0])
+    if not dados.empty:
+        grafico = alt.Chart(dados).mark_bar(height=26, cornerRadius=4, stroke=cor_fundo(), strokeWidth=2).encode(
+            x=alt.X("sum(pct):Q", stack="zero", axis=None, scale=alt.Scale(domain=[0, 1])),
+            color=alt.Color("parte:N", legend=None, scale=alt.Scale(domain=list(CORES_DESTINO),
+                                                                     range=list(CORES_DESTINO.values()))),
+            order=alt.Order("ordem:Q"),
+            tooltip=[alt.Tooltip("parte:N", title=" "),
+                     alt.Tooltip("valor:Q", title="R$", format=",.2f"),
+                     alt.Tooltip("pct:Q", title="das entradas", format=".0%")],
+        ).properties(height=34)
+        st.altair_chart(grafico, width="stretch")
+    cols = st.columns(4)
+    rotulos = [("Contas fixas", fv["fixas"]), ("Dia a dia", fv["variaveis"]), ("Guardado", fv["poupanca"]),
+               ("Sobrou" if sobra >= 0 else "Faltou", abs(sobra))]
+    for col, (nome, valor) in zip(cols, rotulos):
+        cor = CORES_DESTINO.get(nome, "#ec4647")
+        pct = f" · {valor / entradas * 100:.0f}%" if entradas else ""
+        col.markdown(f"<span style='color:{cor}'>●</span> {nome}{pct}  \n**{brl(valor)}**",
+                     unsafe_allow_html=True)
+
+
+def quadro_avisos(gastos, ano, mes):
+    titulo_quadro("💡", "Avisos")
+    avisos, cats_ja = [], set()
+    icone_tipo = {"dobro": "👯", "acima": "⚡", "nova": "🆕"}
+    for a in insights.cobrancas_estranhas(gastos, ano, mes)[:2]:
+        cats_ja.add(a["categoria"])
+        avisos.append(f"{icone_tipo[a['tipo']]} **{a['nome']}** ({brl(a['valor'])}): {a['texto']}")
+    for a in [a for a in insights.fora_do_normal(gastos, ano, mes) if a["categoria"] not in cats_ja][:2]:
+        quanto = f"{a['pct']:+.0f}%" if a["pct"] is not None else "nova"
+        avisos.append(f"🚨 **{visual.rotulo(a['categoria'])}** acima do normal: {brl(a['atual'])} (:red[{quanto}])")
+    sugestoes, _ = insights.sugestoes_economia(gastos, ano, mes)
+    for sg in sugestoes[:max(3 - len(avisos), 0)]:
+        avisos.append(f"💰 **{sg['titulo']}**: até {brl(sg['economia_ano'])} por ano")
+    if avisos:
+        st.markdown("\n\n".join(avisos))
+    else:
+        st.success("Nada fora do normal neste mês.", icon="✅")
+    st.page_link(PAGINAS["insights"], label="Ver todos os insights", icon="💡")
+
+
+def quadro_fatura(b, ano, mes, a_ant, m_ant):
+    titulo_quadro("💳", "Fatura do cartão")
+    do_mes = b.listar_faturas(ano, mes)
+    if not do_mes:
+        st.caption(f"Nenhuma fatura com vencimento em {MESES[mes - 1].lower()}.")
+        st.page_link(PAGINAS["importar"], label="Importar faturas", icon="📥")
+        return
+    gasto_f = sum(f["total_lancamentos"] for f in do_mes)
+    ant_f = b.listar_faturas(a_ant, m_ant)
+    gasto_ant = sum(f["total_lancamentos"] for f in ant_f) if ant_f else None
+    venc = min(pd.Timestamp(f["vencimento"]) for f in do_mes)
+    st.metric(f"Vence em {venc:%d/%m}", brl(gasto_f), delta_kpi(gasto_f, gasto_ant) if gasto_ant else None,
+              delta_color="inverse")
+    itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
+    if not itens.empty:
+        top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)
+        st.markdown("  \n".join(f"{visual.rotulo(c)} · {brl(v)}" for c, v in top.items()))
+    st.page_link(PAGINAS["painel"], label="Ver a fatura no painel", icon="💳")
+
+
+def quadro_metas(b, metas):
+    titulo_quadro("🏁", "Metas")
+    if not metas:
+        st.caption("Junte dinheiro para uma viagem, uma reserva ou uma compra grande. O app mostra quanto guardar "
+                   "por mês.")
+        st.page_link(PAGINAS["metas"], label="Criar uma meta", icon="🏁")
+        return
+    todos = b.listar_lancamentos()
+    for m in metas[:3]:
+        pr = insights.progresso_meta(m, todos, date.today())
+        st.progress(pr["pct"], text=f"**{m['nome']}** · {brl(pr['juntado'])} de {brl(m['alvo'])}")
+        st.caption(texto_meta(m, pr).replace("**", ""))
+    st.page_link(PAGINAS["metas"], label="Ver e editar as metas", icon="🏁")
 
 
 def pagina_painel():
@@ -1440,8 +1586,8 @@ def pagina_painel():
     atual, ant = analise.totais(df, ano, mes), analise.totais(df, a_ant, m_ant)
     tem_ant = ant["tem_dados"]
 
-    # ---- Resumo do mês (sempre visível) ----
-    kpis_do_mes(df, ano, mes, atual, ant)
+    # ---- Resumo do mês (sempre visível, sem as linhas: a evolução tem aba própria) ----
+    kpis_do_mes(df, ano, mes, atual, ant, linhas=False)
     nota = (f"Comparado com {MESES[m_ant - 1].lower()}/{a_ant}." if tem_ant
             else "Sem dados do mês anterior para comparar.")
     internas = [l for l in b.listar_lancamentos(ano, mes, conta_filtro()) if l["interna"]]
@@ -1949,69 +2095,87 @@ def pagina_insights():
         vazio("Os avisos aparecem aqui", "Depois de importar alguns meses de extrato, o app mostra gastos "
               "acima do normal, contas que se repetem e onde dá para economizar.")
         return
-    st.caption("Nos meses com fatura importada, o pagamento do cartão é trocado pelas compras de dentro da "
-               "fatura, para mostrar no que o dinheiro foi gasto.")
     ano, mes = periodo()
-    st.caption(f"{MESES[mes - 1]} de {ano} · troque o mês na barra lateral")
+    st.caption(f"**{MESES[mes - 1]} de {ano}** · troque o mês na barra lateral"
+               + (". Nos meses com fatura importada, o pagamento do cartão é trocado pelas compras de dentro "
+                  "da fatura." if fats else ""))
     itens = b.itens_fatura([f["id"] for f in fats])
     gastos = insights.gastos_detalhados(lancs, [] if conta_filtro() else fats, itens)
     nome_mes = f"{MESES[mes - 1].lower()}/{ano}"
     hoje = date.today()
 
-    # ---- cobranças para conferir ----
+    # ---- para conferir: cobranças estranhas + categorias acima do normal, sem repetir ----
     estranhas = insights.cobrancas_estranhas(gastos, ano, mes)
+    cats_ja = {a["categoria"] for a in estranhas}
+    alertas = [a for a in insights.fora_do_normal(gastos, ano, mes) if a["categoria"] not in cats_ja]
     with st.container(border=True):
-        st.subheader("🕵️ Cobranças para conferir")
-        st.caption("Cobrança repetida em poucos dias, conta bem acima do normal e assinatura que não "
-                   "aparecia antes. Pode estar tudo certo, mas vale uma olhada.")
-        if not estranhas:
-            st.success(f"Nenhuma cobrança estranha em {nome_mes}.", icon="✅")
-        icone_tipo = {"dobro": "👯 Em dobro", "acima": "⚡ Acima do normal", "nova": "🆕 Assinatura nova"}
-        for a in estranhas[:8]:
-            c1, c2 = st.columns([6, 1], vertical_alignment="center")
-            c1.markdown(f"**{icone_tipo[a['tipo']]}** · **{a['nome']}** · {brl(a['valor'])} · :gray[{a['texto']}]")
-            if c2.button("Ver", key=f"estr_{a['tipo']}_{a['nome']}", type="tertiary"):
-                ver_lancamentos(a["categoria"], ano, mes)
-
-    col1, col2 = st.columns(2, gap="large")
-    # ---- 1. Gastos fora do normal ----
-    with col1.container(border=True):
-        st.subheader("🚨 Gastos fora do normal")
-        alertas = insights.fora_do_normal(gastos, ano, mes)
+        titulo_quadro("🕵️", "Para conferir",
+                      "Cobrança repetida em poucos dias, conta bem acima do normal, assinatura nova e categoria que "
+                      "passou a média dos 3 meses anteriores em pelo menos 30% e R$ 50.")
         if (ano, mes) == (hoje.year, hoje.month):
             st.caption("O mês ainda não acabou: os valores podem subir.")
-        if not alertas:
-            st.success(f"Nenhuma categoria ficou muito acima do normal em {nome_mes}.")
+        if not estranhas and not alertas:
+            st.success(f"Nada fora do normal em {nome_mes}.", icon="✅")
+        icone_tipo = {"dobro": "👯 Em dobro", "acima": "⚡ Acima do normal", "nova": "🆕 Assinatura nova"}
+        for a in estranhas[:8]:
+            c1, c2 = st.columns([8, 1], vertical_alignment="center")
+            c1.markdown(f"{icone_tipo[a['tipo']]} · **{a['nome']}** · {brl(a['valor'])} · :gray[{a['texto']}]")
+            if c2.button("Ver", key=f"estr_{a['tipo']}_{a['nome']}", type="tertiary"):
+                ver_lancamentos(a["categoria"], ano, mes)
         for a in alertas[:6]:
             quanto = f"{a['pct']:+.0f}%" if a["pct"] is not None else "categoria nova"
-            st.markdown(f"**{visual.rotulo(a['categoria'])}** · {brl(a['atual'])} em {MESES[mes - 1].lower()}, contra uma média "
-                        f"de {brl(a['media'])} nos {a['meses_base']} meses anteriores · :red[{quanto}]")
-        st.caption("Aparece quando a categoria passa a média em pelo menos 30% e R$ 50.")
+            c1, c2 = st.columns([8, 1], vertical_alignment="center")
+            c1.markdown(f"🚨 Categoria acima do normal · **{visual.rotulo(a['categoria'])}** · {brl(a['atual'])} · "
+                        f":gray[média de {brl(a['media'])} nos {a['meses_base']} meses anteriores] · :red[{quanto}]")
+            if c2.button("Ver", key=f"fora_{a['categoria']}", type="tertiary"):
+                ver_lancamentos(a["categoria"], ano, mes)
 
-    # ---- 2. Gastos que se repetem ----
-    with col2.container(border=True):
-        st.subheader("🔁 Gastos que se repetem")
+    col1, col2 = st.columns(2, gap="medium")
+    # ---- Gastos que se repetem ----
+    with col1.container(border=True, height="stretch"):
+        titulo_quadro("🔁", "Gastos que se repetem",
+                      "Mesmo nome e valor parecido em pelo menos 3 dos últimos 6 meses. Parcelas ficam de fora.")
         fixos = insights.gastos_fixos(gastos, ano, mes)
         if not fixos:
             st.info("Ainda não encontrei cobranças que se repetem todo mês.")
         else:
             total = sum(f["valor_mes"] for f in fixos)
-            c1, c2 = st.columns(2)
-            c1.metric("Por mês", brl(total))
-            c2.metric("Em um ano", brl(total * 12))
+            st.metric("Por mês", brl(total), f"{brl(total * 12)} em um ano", delta_color="off", delta_arrow="off")
             st.dataframe(pd.DataFrame({
                 "Gasto": [f["nome"] for f in fixos],
-                "Categoria": [visual.rotulo(f["categoria"]) for f in fixos],
                 "Por mês": [brl(f["valor_mes"]) for f in fixos],
-                "Meses": [f"{f['meses']} de 6" for f in fixos],
-            }), hide_index=True, width="stretch",
-                column_config={"Gasto": st.column_config.TextColumn(width="medium")})
-        st.caption("Mesmo nome e valor parecido em pelo menos 3 dos últimos 6 meses. Parcelas ficam de fora.")
+                "Categoria": [visual.rotulo(f["categoria"]) for f in fixos],
+            }), hide_index=True, width="stretch")
 
-    col3, col4 = st.columns(2, gap="large")
-    # ---- 3. Parcelas que ainda vêm ----
-    with col3.container(border=True):
-        st.subheader("💳 Parcelas que ainda vêm")
+    # ---- Poupança ----
+    with col2.container(border=True, height="stretch"):
+        titulo_quadro("🐷", f"Poupança em {ano}", "Inclui \"Poupança\" e \"Provável poupança\".")
+        p = insights.poupanca_do_ano(lancs, ano)
+        if not p["guardado"]:
+            st.info(f"Nenhuma transferência para a poupança encontrada em {ano}.")
+        else:
+            st.metric("Guardado no ano", brl(p["guardado"]),
+                      f"{p['pct']:.1f}% das entradas".replace(".", ",") if p["pct"] is not None else None,
+                      delta_color="off", delta_arrow="off")
+            serie = pd.DataFrame({"mes": range(1, 13)})
+            serie["rotulo"] = [MESES[m - 1][:3] for m in serie["mes"]]
+            serie["valor"] = serie["mes"].map(lambda m: p["por_mes"].get(m, 0.0))
+            serie["valor_txt"] = serie["valor"].map(lambda v: brl(v) if v else "nada guardado")
+            g = alt.Chart(serie).mark_bar(color=COR_ENTRADA, cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
+                x=alt.X("rotulo:N", sort=list(serie["rotulo"]), title=None, axis=alt.Axis(labelAngle=0)),
+                y=alt.Y("valor:Q", title=None, axis=EIXO_REAIS),
+                tooltip=[alt.Tooltip("rotulo:N", title="Mês"), alt.Tooltip("valor_txt:N", title="Guardado")])
+            st.altair_chart(g.properties(height=200), width="stretch")
+            st.caption(f"Média de {brl(p['guardado'] / p['meses'])} nos {p['meses']} meses em que guardou.")
+
+    if fats:
+        parcelas_futuras(fats, itens)
+    secao_economia(gastos, ano, mes)
+
+
+def parcelas_futuras(fats, itens):
+    with st.container(border=True):
+        titulo_quadro("💳", "Parcelas que ainda vêm", "Calculado a partir da fatura mais recente de cada cartão.")
         compras, por_mes = insights.parcelas_futuras(fats, itens)
         if not compras:
             st.info("Nenhuma parcela pendente nas faturas importadas.")
@@ -2035,36 +2199,11 @@ def pagina_insights():
                 "Última": [f"{MESES[c['ultima'][1] - 1][:3]}/{c['ultima'][0]}" for c in compras],
                 "Restante": [brl(c["restante"]) for c in compras],
             }), hide_index=True, width="stretch")
-        st.caption("Calculado a partir da fatura mais recente de cada cartão.")
-
-    # ---- 4. Poupança ----
-    with col4.container(border=True):
-        st.subheader(f"🐷 Poupança em {ano}")
-        p = insights.poupanca_do_ano(lancs, ano)
-        if not p["guardado"]:
-            st.info(f"Nenhuma transferência para a poupança encontrada em {ano}.")
-        else:
-            c1, c2 = st.columns(2)
-            c1.metric("Guardado no ano", brl(p["guardado"]))
-            c2.metric("Das suas entradas", f"{p['pct']:.1f}%".replace(".", ",") if p["pct"] is not None else "–")
-            serie = pd.DataFrame({"mes": range(1, 13)})
-            serie["rotulo"] = [MESES[m - 1][:3] for m in serie["mes"]]
-            serie["valor"] = serie["mes"].map(lambda m: p["por_mes"].get(m, 0.0))
-            serie["valor_txt"] = serie["valor"].map(lambda v: brl(v) if v else "nada guardado")
-            g = alt.Chart(serie).mark_bar(color=COR_ENTRADA, cornerRadiusTopLeft=4, cornerRadiusTopRight=4).encode(
-                x=alt.X("rotulo:N", sort=list(serie["rotulo"]), title=None, axis=alt.Axis(labelAngle=0)),
-                y=alt.Y("valor:Q", title=None, axis=EIXO_REAIS),
-                tooltip=[alt.Tooltip("rotulo:N", title="Mês"), alt.Tooltip("valor_txt:N", title="Guardado")])
-            st.altair_chart(g.properties(height=200), width="stretch")
-            st.caption(f"Média de {brl(p['guardado'] / p['meses'])} nos {p['meses']} meses em que guardou. "
-                       "Inclui \"Poupança\" e \"Provável poupança\".")
-
-    secao_economia(gastos, ano, mes)
 
 
 def secao_economia(gastos, ano, mes):
     with st.container(border=True):
-        st.subheader("💰 Onde dá para economizar")
+        titulo_quadro("💰", "Onde dá para economizar")
         sugestoes, meta = insights.sugestoes_economia(gastos, ano, mes)
         if not sugestoes and not meta:
             st.info("Ainda não há dados suficientes para sugerir economias.")
@@ -2074,9 +2213,9 @@ def secao_economia(gastos, ano, mes):
                        f"{brl(meta['variaveis_mes'])} por mês. Cortando 10% deles, você guarda "
                        f"**{brl(meta['economia_mes'])} por mês**, ou **{brl(meta['economia_ano'])} em um ano**.")
         for sug in sugestoes:
-            c_txt, c_val = st.columns([5, 1.3], vertical_alignment="center")
+            c_txt, c_val = st.columns([4, 1], vertical_alignment="center")
             c_txt.markdown(f"**{sug['titulo']}**  \n{sug['texto']}")
-            c_val.metric("Economia por ano", brl(sug["economia_ano"]))
+            c_val.markdown(f":green[**{brl(sug['economia_ano'])}**]  \n:gray[por ano]")
         st.caption("Calculado com os últimos 3 meses, comparados aos meses anteriores. Algumas sugestões se "
                    "sobrepõem (estacionamento também está em Transporte), então não some todas.")
 

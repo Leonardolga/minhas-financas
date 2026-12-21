@@ -447,6 +447,7 @@ def cobrancas_estranhas(gastos, ano, mes, janela=6):
     hist = hist.assign(chave=[_chave_recorrente(d, p) for d, p in zip(hist["descricao"], hist["pessoa"])])
     atual = atual.assign(chave=[_chave_recorrente(d, p) for d, p in zip(atual["descricao"], atual["pessoa"])])
     por_mes_hist = hist[hist["parcela"] == ""].groupby(["chave", "ano", "mes"])["valor"].sum()
+    vezes_hist = hist[hist["parcela"] == ""].groupby(["chave", "ano", "mes"]).size()
     for chave, grupo in atual[(atual["parcela"] == "") & ~atual["categoria"].isin(
             CATEGORIAS_POUPANCA + (CARTAO,))].groupby("chave"):
         if not chave:
@@ -457,7 +458,9 @@ def cobrancas_estranhas(gastos, ano, mes, janela=6):
             nome = f"PIX para {grupo['pessoa'].iloc[-1]}"
         if chave in por_mes_hist.index.get_level_values(0):
             serie = por_mes_hist.loc[chave]
-            if len(serie) >= 2:
+            # só contas de uma cobrança por mês (luz, plano...); compras soltas variam por natureza
+            uma_por_mes = len(grupo) == 1 and float(vezes_hist.loc[chave].median()) <= 1
+            if len(serie) >= 2 and uma_por_mes and grupo["categoria"].iloc[0] not in VARIAVEIS_SEMPRE:
                 mediana = float(serie.median())
                 if valor - mediana >= 20 and valor >= mediana * 1.3:
                     avisos.append({"tipo": "acima", "nome": nome, "valor": valor, "normal": mediana,

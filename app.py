@@ -165,7 +165,7 @@ def ajuda_extrato():
 
 
 def _tour_visto():
-    banco().definir_config("tour_visto", 1)
+    banco().definir_config("tour_visto", ajuda.TOUR_VERSAO)
     st.session_state.pop("tour_passo", None)
 
 
@@ -2787,13 +2787,26 @@ with st.sidebar:
             st.success("App fechado. Pode fechar esta aba do navegador.")
             threading.Timer(1.0, lambda: os._exit(0)).start()
             st.stop()
+@st.dialog("O que há de novo", width="large", on_dismiss=_tour_visto)
+def novidades():
+    st.markdown(ajuda.NOVIDADES)
+    if st.button("Entendi", type="primary", key="novidades_ok"):
+        _tour_visto()
+        st.rerun()
+
+
 if st.session_state.pop("ir_para_ajuda", False):
     st.switch_page(PAGINAS["ajuda"])
 aviso_recuperacao()
 # tour de boas-vindas: uma vez por perfil (ou quando pedido na Ajuda); só uma vez por sessão
+_visto = banco().obter_config("tour_visto")
+_ja_abriu = st.session_state.get(f"tour_aberto_{st.session_state['perfil']}")
 if st.session_state.pop("ver_tour", False) or (
-        not banco().obter_config("tour_visto") and not st.session_state.get(f"tour_aberto_{st.session_state['perfil']}")
-        and "codigo_recuperacao" not in st.session_state):
+        not _visto and not _ja_abriu and "codigo_recuperacao" not in st.session_state):
     st.session_state[f"tour_aberto_{st.session_state['perfil']}"] = True
     tour()
+elif _visto and int(_visto) < ajuda.TOUR_VERSAO and not _ja_abriu and "codigo_recuperacao" not in st.session_state:
+    # quem já viu o tour antigo recebe só as novidades, uma vez
+    st.session_state[f"tour_aberto_{st.session_state['perfil']}"] = True
+    novidades()
 pg.run()

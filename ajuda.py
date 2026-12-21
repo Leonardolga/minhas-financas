@@ -31,15 +31,30 @@ TOUR = [
      "contas fixas e para o dia a dia, e o botão **📄 Relatório PDF**.\n"
      "- **📊 Painel**: gráficos e comparação com o mês e o ano anteriores. "
      "Verde é melhora, vermelho é piora.\n"
-     "- **💡 Insights**: cobranças para conferir, gastos fora do normal e onde dá para economizar.\n"
+     "- **💡 Insights**: cobranças para conferir, gastos fora do normal e onde dá para economizar."),
+    ("🧮", "5. Planeje o mês",
      "- **🎯 Orçamento**: quanto você quer gastar em cada categoria. O app avisa antes de passar.\n"
      "- **🏁 Metas**: junte para uma viagem ou uma reserva; o app diz quanto guardar por mês.\n"
-     "- **🧮 Calculadora**: saldo menos as contas do mês, para saber se sobra ou falta."),
+     "- **🧮 Calculadora**: cadastre o saldo e as contas do mês e veja na hora se **sobra ou falta**, "
+     "com um gráfico de pizza. Na aba **🎯 Usar a sobra**, divida o que sobrou entre **reservas** e "
+     "**gastos extras**.\n\n"
+     "Tudo dá para **editar** (✏️) ou **excluir** (🗑️) depois."),
     ("❓", "Pronto!",
      "Comece importando um extrato. Se tiver dúvida, abra **❓ Ajuda** no menu: lá tem as perguntas "
      "mais comuns, com busca.\n\n"
      "Em cada página, o botão **❓** no canto de cima explica o que dá para fazer ali."),
 ]
+
+# Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
+TOUR_VERSAO = 2
+NOVIDADES = (
+    "- **🧮 Calculadora** (no menu, em Dia a dia): cadastre o saldo e as contas do mês e veja se sobra ou "
+    "falta, com gráfico de pizza.\n"
+    "- **🎯 Usar a sobra**: na Calculadora, divida o que sobrou entre reservas e gastos extras.\n"
+    "- **Previsão de gastos** mais certeira no Resumo, com a margem de erro (±).\n"
+    "- **Gráficos novos** no Painel: ritmo do mês, sobrou ou faltou, contas fixas x dia a dia e PIX por pessoa.\n\n"
+    "O tour completo continua em **❓ Ajuda › Rever o tour de boas-vindas**."
+)
 
 # ---- "Para que serve" e "como usar" de cada página ----
 PAGINAS = {

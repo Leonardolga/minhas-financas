@@ -410,7 +410,7 @@ def grafico_calculadora(d, cor_texto, cor_fundo):
     return pizza.properties(height=2 * 130 + 40 + 26 * len(grupos), padding={"top": 8, "bottom": 8})
 
 
-CORES_DESTINO = {"Reserva": VERDE, "Gasto extra": LARANJA, "Ainda livre": CINZA, "Passou da sobra": VERMELHO}
+CORES_SOBRA = {"Reserva": VERDE, "Gasto extra": LARANJA, "Ainda livre": CINZA, "Passou da sobra": VERMELHO}
 
 
 def dados_destinos(itens):
@@ -437,7 +437,7 @@ def dados_destinos(itens):
 def grafico_destinos(d, cor_texto, cor_fundo):
     """Pizza da sobra. 'Passou da sobra' não vira fatia: o app avisa em texto."""
     fatias = d[d["grupo"] != "Passou da sobra"]
-    grupos = [g for g in CORES_DESTINO if g in set(fatias["grupo"])]
+    grupos = [g for g in CORES_SOBRA if g in set(fatias["grupo"])]
     legenda = {g: f"{g} · {brl(d.loc[d['grupo'] == g, 'valor'].sum())}" for g in grupos}
     rotulos = [legenda[g] for g in grupos]
     fatias = fatias.assign(legenda=fatias["grupo"].map(legenda))
@@ -445,7 +445,7 @@ def grafico_destinos(d, cor_texto, cor_fundo):
         theta=alt.Theta("valor:Q", stack=True),
         order=alt.Order("ordem:Q"),
         color=alt.Color("legenda:N", sort=rotulos,
-                        scale=alt.Scale(domain=rotulos, range=[CORES_DESTINO[g] for g in grupos]),
+                        scale=alt.Scale(domain=rotulos, range=[CORES_SOBRA[g] for g in grupos]),
                         legend=alt.Legend(title=None, orient="bottom", direction="vertical", labelFontSize=13,
                                           symbolType="circle", symbolSize=160, labelLimit=0, labelColor=cor_texto)),
         tooltip=[alt.Tooltip("fatia:N", title="Destino"), alt.Tooltip("valor_txt:N", title="Valor"),

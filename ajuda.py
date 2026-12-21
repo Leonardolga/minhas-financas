@@ -67,7 +67,8 @@ PAGINAS = {
     "painel": ("Gráficos dos seus gastos e a comparação com o mês e o ano anteriores.", [
         "**Verde** quer dizer que melhorou (gastou menos ou recebeu mais). **Vermelho**, que piorou.",
         "Clique numa linha da tabela para ver os lançamentos daquela categoria.",
-        "A aba **💳 Cartão de crédito** mostra o que tem dentro da fatura (precisa importar a fatura).",
+        "A aba **💳 Cartão de crédito** mostra o que tem dentro da fatura (precisa importar a fatura). "
+        "Com mais de um cartão, escolha **Todos** ou um cartão só no filtro **Cartão**.",
         "**Ritmo do mês**: se a linha azul passa da cinza, você está gastando mais rápido que o normal.",
         "No mapa de calor, :orange[laranja] é mês acima da média daquela categoria e :blue[azul], abaixo.",
     ]),

@@ -87,3 +87,20 @@ def test_destinos_da_sobra():
     assert G.resumo_calculadora(itens)["livre"] == -300
     assert d["fatia"].iloc[-1] == "Passou da sobra" and d["valor"].iloc[-1] == 300
     G.grafico_destinos(d, "#fff", "#000").to_dict()
+
+
+def test_grafico_fixas_por_mes_monta():
+    # pegou um nome repetido de constante (CORES_DESTINO) que quebrou a aba Evolução na 1.16
+    d = pd.DataFrame([{"rotulo": "dez/26", "parte": p, "valor": v, "ordem": i}
+                      for i, (p, v) in enumerate(zip(G.ORDEM_DESTINO, (1000, 800, 200)))])
+    ent = pd.DataFrame([{"rotulo": "dez/26", "entradas": 2500}])
+    G.grafico_fixas_por_mes(d, ent, "#fff", "#000").to_dict()
+
+
+def test_todos_os_graficos_tem_nomes_de_constantes_unicos():
+    import ast
+    from pathlib import Path
+    arvore = ast.parse((Path(G.__file__)).read_text(encoding="utf-8"))
+    nomes = [t.id for n in arvore.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)]
+    repetidos = {n for n in nomes if nomes.count(n) > 1}
+    assert not repetidos, repetidos

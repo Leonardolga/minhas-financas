@@ -1003,15 +1003,27 @@ def grafico_rosca(cat_atual, centro, titulo_var=None):
 
 
 def secao_cartao(b, ano, mes):
-    """Aba do painel: a fatura do cartão que vence no mês escolhido."""
-    faturas = b.listar_faturas(ano, mes)
+    """Aba do painel: a fatura do cartão que vence no mês escolhido (de um cartão ou de todos)."""
+    cartoes = sorted({(f["banco"], f["cartao"]) for f in b.listar_faturas()})
+    nome_cartao = {c: f"{c[0]} · final {c[1]}" for c in cartoes}
+    filtro = None
+    if len(cartoes) >= 2:
+        opcoes = ["Todos"] + [nome_cartao[c] for c in cartoes]
+        escolha = st.segmented_control("Cartão", opcoes, default="Todos", key=f"filtro_cartao_{st.session_state.get('perfil', '')}")
+        filtro = next((c for c in cartoes if nome_cartao[c] == escolha), None)
+
+    def do_cartao(lista):
+        return [f for f in lista if filtro is None or (f["banco"], f["cartao"]) == filtro]
+
+    faturas = do_cartao(b.listar_faturas(ano, mes))
     if not faturas:
-        st.info(f"Nenhuma fatura de cartão com vencimento em {MESES[mes - 1].lower()}/{ano}. "
+        qual = f"do cartão {nome_cartao[filtro]}" if filtro else "de cartão"
+        st.info(f"Nenhuma fatura {qual} com vencimento em {MESES[mes - 1].lower()}/{ano}. "
                 "Importe as faturas em **Importar › 💳 Fatura do cartão**.")
         return
     itens = pd.DataFrame(b.itens_fatura([f["id"] for f in faturas]))
     a_ant, m_ant = analise.mes_anterior(ano, mes)
-    anteriores = b.listar_faturas(a_ant, m_ant)
+    anteriores = do_cartao(b.listar_faturas(a_ant, m_ant))
     gasto = sum(f["total_lancamentos"] for f in faturas)
     gasto_ant = sum(f["total_lancamentos"] for f in anteriores) if anteriores else None
     boleto = sum(f["total_fatura"] for f in faturas)
@@ -1042,7 +1054,7 @@ def secao_cartao(b, ano, mes):
         grafico_rosca(cat, brl(gasto))
     with col_evol:
         st.subheader(f"Fatura mês a mês · {ano}")
-        do_ano = pd.DataFrame(b.listar_faturas(ano))
+        do_ano = pd.DataFrame(do_cartao(b.listar_faturas(ano)))
         meses_df = pd.DataFrame({"mes": range(1, 13)})
         meses_df["rotulo"] = [MESES[m - 1][:3] for m in meses_df["mes"]]
         if not do_ano.empty:
@@ -1081,7 +1093,7 @@ def secao_cartao(b, ano, mes):
         "Exterior": itens["internacional"].astype(bool),
     })
     editado = st.data_editor(
-        tabela, key=f"fatura_{ano}_{mes}_{st.session_state.get('perfil', '')}", hide_index=True,
+        tabela, key=f"fatura_{ano}_{mes}_{filtro}_{st.session_state.get('perfil', '')}", hide_index=True,
         width="stretch", disabled=["Data", "Descrição", "Parcela", "Valor", "Exterior"],
         column_order=["Data", "Descrição", "Parcela", "Valor", "Categoria", "Exterior"],
         column_config={

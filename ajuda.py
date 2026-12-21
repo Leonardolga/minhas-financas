@@ -273,6 +273,9 @@ FAQ = [
      "A calculadora não muda seus lançamentos: é só para planejar.\n\n"
      "Sobrou dinheiro? Na aba **🎯 Usar a sobra**, cadastre reservas (o que vai guardar) e gastos extras. "
      "O app mostra quanto ainda está livre e avisa se os planos passarem da sobra."),
+    ("Uso", "Como troco para o tema escuro (ou claro)?",
+     "Clique nos **três pontinhos ⋮** no canto de cima, à direita, e escolha **Dark** (escuro), **Light** (claro) "
+     "ou **System** (segue o Windows). O app lembra a escolha neste navegador."),
 ]
 
 

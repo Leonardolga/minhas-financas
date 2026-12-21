@@ -43,7 +43,9 @@ MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
          "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
 ROTULO_TIPO = {"entrada": "Entrada", "saida": "Saída"}
 
-st.set_page_config(page_title="Minhas Finanças", page_icon="💰", layout="wide")
+# menu_items faz o menu ⋮ (canto de cima, à direita) aparecer com "Settings", onde se troca o tema claro/escuro
+st.set_page_config(page_title="Minhas Finanças", page_icon="💰", layout="wide",
+                   menu_items={"About": "**Minhas Finanças** · seus dados ficam só neste computador."})
 
 
 @st.cache_resource

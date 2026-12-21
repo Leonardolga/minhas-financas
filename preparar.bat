@@ -67,7 +67,7 @@ exit /b
 :criar_com_uv
 echo Baixando um Python portatil so para o app...
 if not exist ferramentas\uv.exe (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; New-Item -ItemType Directory -Force ferramentas | Out-Null; Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile 'ferramentas\uv.zip'; Expand-Archive -Force 'ferramentas\uv.zip' 'ferramentas'; Remove-Item 'ferramentas\uv.zip'" >> "%LOG%" 2>&1
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; New-Item -ItemType Directory -Force ferramentas | Out-Null; Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile 'ferramentas\uv.zip'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path 'ferramentas\uv.zip').Path, (Resolve-Path 'ferramentas').Path); Remove-Item 'ferramentas\uv.zip'" >> "%LOG%" 2>&1
 )
 if not exist ferramentas\uv.exe (
     echo Nao foi possivel baixar o uv. >> "%LOG%"

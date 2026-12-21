@@ -6,6 +6,9 @@
 #define MyAppName "Minhas Finanças"
 
 [Setup]
+; 64 bits: a preparação roda num cmd de 64 bits (num de 32 bits o Python portátil vinha errado e falhava)
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 AppId={{6F2B8C1E-3D4A-4B5C-9E7F-1A2B3C4D5E6F}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
@@ -71,9 +74,10 @@ begin
     WizardForm.ProgressGauge.Style := npbstMarquee;
     if not Exec(ExpandConstant('{cmd}'), '/c "' + ExpandConstant('{app}\preparar.bat') + '"',
                 ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Codigo) or (Codigo <> 0) then
-      MsgBox('Não foi possível terminar a preparação agora (confira a internet).' + #13#10 +
-             'Não tem problema: ela será concluída na primeira vez que você abrir o app pelo atalho.',
-             mbInformation, MB_OK);
+      SuppressibleMsgBox('Não foi possível terminar a preparação agora (confira a internet).' + #13#10 +
+             'Não tem problema: ela será concluída na primeira vez que você abrir o app pelo atalho.' + #13#10 +
+             'Se continuar, os detalhes ficam no arquivo preparar.log, na pasta do app.',
+             mbInformation, MB_OK, IDOK);
     WizardForm.ProgressGauge.Style := npbstNormal;
   end;
 end;

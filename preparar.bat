@@ -1,10 +1,19 @@
 @echo off
+rem Instalador ou programa de 32 bits? Roda de novo num cmd de 64 bits, senao o Python portatil vem errado.
+if defined PREPARAR_64 goto ja_64
+if not defined PROCESSOR_ARCHITEW6432 goto ja_64
+if not exist "%WINDIR%\Sysnative\cmd.exe" goto ja_64
+set PREPARAR_64=1
+"%WINDIR%\Sysnative\cmd.exe" /c ""%~f0""
+exit /b
+:ja_64
 rem Prepara o ambiente do app (Python + bibliotecas). Usado pelo iniciar.bat e pelo instalador.
 rem Sai com codigo 0 se deu certo e 1 se nao conseguiu. Os detalhes ficam em preparar.log.
 setlocal
 cd /d "%~dp0"
 set "LOG=%~dp0preparar.log"
 echo ==== %date% %time% ==== >> "%LOG%"
+echo Windows %PROCESSOR_ARCHITECTURE% %PROCESSOR_ARCHITEW6432% >> "%LOG%"
 
 rem Ambiente que ficou pela metade (ex.: sem pyvenv.cfg) e apagado e criado de novo.
 call :valido
@@ -66,5 +75,5 @@ if not exist ferramentas\uv.exe (
 )
 set "UV_PYTHON_INSTALL_DIR=%~dp0ferramentas\python"
 set "UV_CACHE_DIR=%~dp0ferramentas\cache"
-ferramentas\uv.exe venv .venv --seed --python 3.13 --managed-python >> "%LOG%" 2>&1
+ferramentas\uv.exe venv .venv --seed --python cpython-3.13-windows-x86_64-none --managed-python >> "%LOG%" 2>&1
 exit /b

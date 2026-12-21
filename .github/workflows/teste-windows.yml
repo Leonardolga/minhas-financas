@@ -12,19 +12,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        modo: [python-do-pc, portatil]
+        modo: [python-do-pc, portatil, portatil-32bits]
     steps:
       - uses: actions/checkout@v4
       - name: Preparar do zero
         shell: cmd
         run: |
-          if "${{ matrix.modo }}"=="portatil" set FORCAR_PORTATIL=1
-          call preparar.bat || (type preparar.log & exit /b 1)
-          .venv\Scripts\python -c "import streamlit, pandas, altair; print('ok', streamlit.__version__)"
+          if not "${{ matrix.modo }}"=="python-do-pc" set FORCAR_PORTATIL=1
+          if "${{ matrix.modo }}"=="portatil-32bits" (C:\Windows\SysWOW64\cmd.exe /c preparar.bat) else (call preparar.bat)
+          if errorlevel 1 (type preparar.log & exit /b 1)
+          .venv\Scripts\python -c "import streamlit, pandas, altair, struct; print('ok', streamlit.__version__, struct.calcsize('P') * 8, 'bits')"
       - name: Ambiente pela metade (sem pyvenv.cfg) se conserta
         shell: cmd
         run: |
-          if "${{ matrix.modo }}"=="portatil" set FORCAR_PORTATIL=1
+          if not "${{ matrix.modo }}"=="python-do-pc" set FORCAR_PORTATIL=1
           del .venv\pyvenv.cfg
           call preparar.bat || (type preparar.log & exit /b 1)
           .venv\Scripts\python -c "import streamlit; print('ok')"

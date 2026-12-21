@@ -33,7 +33,8 @@ TOUR = [
      "Verde é melhora, vermelho é piora.\n"
      "- **💡 Insights**: cobranças para conferir, gastos fora do normal e onde dá para economizar.\n"
      "- **🎯 Orçamento**: quanto você quer gastar em cada categoria. O app avisa antes de passar.\n"
-     "- **🏁 Metas**: junte para uma viagem ou uma reserva; o app diz quanto guardar por mês."),
+     "- **🏁 Metas**: junte para uma viagem ou uma reserva; o app diz quanto guardar por mês.\n"
+     "- **🧮 Calculadora**: saldo menos as contas do mês, para saber se sobra ou falta."),
     ("❓", "Pronto!",
      "Comece importando um extrato. Se tiver dúvida, abra **❓ Ajuda** no menu: lá tem as perguntas "
      "mais comuns, com busca.\n\n"
@@ -90,6 +91,14 @@ PAGINAS = {
         "Dê um nome, o valor e, se quiser, o prazo.",
         "Marque **Somar as transferências para a poupança** para o progresso andar sozinho.",
         "O progresso também aparece no Resumo e no relatório em PDF.",
+    ]),
+    "calculadora": ("Planeje o mês: cadastre o dinheiro que tem e as contas que precisa pagar, e veja na hora "
+                    "quanto sobra ou falta.", [
+        "Em **Saldo e entradas**, coloque o saldo da conta, o salário ou outro dinheiro que vai usar.",
+        "Em **Contas do mês**, coloque aluguel, luz, internet, cartão… O dia do vencimento é opcional.",
+        "Para mudar um valor, clique em **Editar**; para tirar da lista, clique na 🗑️.",
+        "Já importou extratos? Abra **Contas que se repetem nos seus extratos** e traga as contas fixas.",
+        "A calculadora é só para planejar: ela não mexe nos seus lançamentos.",
     ]),
     "contas": ("Cada banco ou conta que você usa. Dê nomes fáceis e veja o que entrou e saiu em cada uma.", [
         "As contas aparecem sozinhas ao importar o extrato de um banco.",
@@ -240,6 +249,11 @@ FAQ = [
     ("Uso", "O app não abre. O que faço?",
      "Abra o atalho **Minhas Finanças** de novo e espere alguns segundos. Se não abrir, reinicie o computador. "
      "Se continuar, rode o instalador outra vez: seus dados são mantidos."),
+    ("Planejar", "Como sei se o dinheiro vai dar para as contas do mês?",
+     "Abra **🧮 Calculadora**. Em **Saldo e entradas**, coloque quanto tem (ou vai receber). Em **Contas do mês**, "
+     "coloque cada conta a pagar. O app mostra quanto sobra ou falta e um gráfico de pizza.\n\n"
+     "Para corrigir um valor, clique em **Editar** ao lado dele; para tirar, clique na 🗑️. "
+     "A calculadora não muda seus lançamentos: é só para planejar."),
 ]
 
 

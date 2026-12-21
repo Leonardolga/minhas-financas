@@ -56,3 +56,18 @@ def test_meta_no_tempo():
     d = G.dados_meta(meta, lancs, date(2026, 2, 20))
     assert list(d[d["serie"] == "Juntado"]["valor"]) == [150, 200]
     assert list(d[d["serie"] == "Caminho até a meta"]["valor"]) == [100, 1000]
+
+
+def test_calculadora_sobra_e_falta():
+    itens = [{"tipo": "saldo", "nome": "Salário", "valor": 3000},
+             {"tipo": "conta", "nome": "Aluguel", "valor": 1200}, {"tipo": "conta", "nome": "Luz", "valor": 300}]
+    r = G.resumo_calculadora(itens)
+    assert r["sobra"] == 1500
+    d = G.dados_calculadora(itens)
+    assert list(d["fatia"]) == ["Aluguel", "Luz", "Sobra"] and d["valor"].sum() == 3000
+    assert list(d["pct_txt"]) == ["40%", "10%", "50%"]
+    G.grafico_calculadora(d, "#fff", "#000").to_dict()
+    itens.append({"tipo": "conta", "nome": "Cartão", "valor": 2000})
+    d = G.dados_calculadora(itens)
+    assert list(d["fatia"]) == ["Saldo cobre", "Falta"] and list(d["valor"]) == [3000, 500]
+    assert G.dados_calculadora([]).empty

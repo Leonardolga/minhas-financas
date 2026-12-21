@@ -5,6 +5,7 @@ from pathlib import Path
 import streamlit as st
 
 import hashlib
+import html
 import json
 
 import pandas as pd
@@ -1225,6 +1226,116 @@ def formulario_meta(b, m=None):
     if m and st.button("🗑️ Excluir meta", key=f"meta_exc_{k}"):
         b.excluir_meta(m["id"])
         st.rerun()
+
+
+def pagina_calculadora():
+    b = banco()
+    cabecalho("calculadora", "Calculadora")
+    itens = b.listar_calculadora()
+    r = graficos.resumo_calculadora(itens)
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Saldo e entradas", brl(r["saldo"]), border=True)
+    c2.metric("Contas do mês", brl(r["contas"]), border=True)
+    if r["sobra"] >= 0:
+        c3.metric("Sobra", brl(r["sobra"]), border=True,
+                  delta=f"{(1 - r['pct_contas']) * 100:.0f}% do saldo" if r["saldo"] else None, delta_arrow="off")
+    else:
+        c3.metric("Falta", brl(-r["sobra"]), border=True, delta="as contas passam do saldo",
+                  delta_color="inverse", delta_arrow="off")
+
+    col_e, col_d = st.columns([3, 2], gap="large")
+    with col_e:
+        with st.container(border=True):
+            titulo_quadro("💰", "Saldo e entradas", "O dinheiro que você tem ou vai receber para pagar as contas: "
+                          "saldo da conta, salário, dinheiro guardado que vai usar…")
+            lista_calculadora(b, [i for i in itens if i["tipo"] == "saldo"], "saldo")
+        with st.container(border=True):
+            titulo_quadro("🧾", "Contas do mês", "Tudo o que precisa pagar no mês: aluguel, luz, internet, "
+                          "cartão, escola… O dia do vencimento é opcional e ordena a lista.")
+            contas = [i for i in itens if i["tipo"] == "conta"]
+            lista_calculadora(b, contas, "conta")
+            sugestoes_calculadora(b, contas)
+    with col_d:
+        with st.container(border=True):
+            titulo_quadro("🍕", "Sobrou ou faltou")
+            d = graficos.dados_calculadora(itens)
+            if d.empty:
+                st.caption("Cadastre o saldo e as contas para ver o gráfico.")
+            else:
+                st.altair_chart(graficos.grafico_calculadora(d, cor_texto(), cor_fundo()), width="stretch")
+                if r["sobra"] >= 0:
+                    st.caption("Cada fatia laranja é uma conta (passe o mouse para ver qual). "
+                               "A fatia verde é o que sobra do saldo.")
+                else:
+                    st.caption("A parte azul é o que o saldo consegue pagar; a vermelha é quanto falta.")
+
+
+def lista_calculadora(b, itens, tipo):
+    if not itens:
+        st.caption("Nada cadastrado ainda." if tipo == "saldo" else "Nenhuma conta cadastrada ainda.")
+    for i in itens:
+        c1, c3, c4 = st.columns([5.8, 1.9, 0.9], vertical_alignment="center")
+        venc = f" · <span style='opacity:.7'>vence dia {i['dia']}</span>" if i.get("dia") else ""
+        c1.html(f"<div style='display:flex;justify-content:space-between;gap:12px'>"
+                f"<span><b>{html.escape(i['nome'])}</b>{venc}</span>"
+                f"<span style='white-space:nowrap'>{brl(i['valor'])}</span></div>")
+        with c3.popover("✏️ Editar", width="stretch"):
+            formulario_calculadora(b, tipo, i)
+        if c4.button("🗑️", key=f"calc_exc_{i['id']}", help="Excluir", width="stretch"):
+            b.excluir_item_calculadora(i["id"])
+            st.toast(f"{i['nome']} excluído.", icon="🗑️")
+            st.rerun()
+    with st.expander("➕ Adicionar " + ("saldo ou entrada" if tipo == "saldo" else "conta"), expanded=not itens):
+        formulario_calculadora(b, tipo)
+
+
+def formulario_calculadora(b, tipo, item=None):
+    item = item or {}
+    k = f"{tipo}_{item.get('id', 'novo')}"
+    exemplo = "Ex.: Salário, Saldo da conta" if tipo == "saldo" else "Ex.: Aluguel, Luz, Internet"
+    with st.form(f"calc_{k}", clear_on_submit=not item, border=False):
+        nome = st.text_input("Nome", value=item.get("nome", ""), placeholder=exemplo, key=f"calc_nome_{k}")
+        if tipo == "conta":
+            c1, c2 = st.columns([2, 1])
+        else:
+            c1, c2 = st.container(), None
+        valor = c1.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f",
+                                value=float(item.get("valor", 0.0)), key=f"calc_valor_{k}")
+        dia = None
+        if c2 is not None:
+            dia = c2.number_input("Vence dia", min_value=1, max_value=31, step=1, value=item.get("dia"),
+                                  placeholder="opcional", key=f"calc_dia_{k}")
+        ok = st.form_submit_button("Salvar" if item else "Adicionar", type="primary")
+    if ok:
+        try:
+            b.salvar_item_calculadora(tipo, nome, valor, dia, item_id=item.get("id"))
+            st.toast("Salvo.", icon="✅")
+            st.rerun()
+        except ValueError as e:
+            st.error(str(e))
+
+
+def sugestoes_calculadora(b, contas):
+    """Oferece as cobranças que se repetem nos extratos e ainda não estão na lista."""
+    lancs = b.listar_lancamentos()
+    if not lancs:
+        return
+    hoje = date.today()
+    gastos = insights.gastos_detalhados(lancs, b.listar_faturas(), b.itens_fatura([f["id"] for f in b.listar_faturas()]))
+    ja = {importador.normalizar(c["nome"]) for c in contas}
+    fixos = [f for f in insights.gastos_fixos(gastos, hoje.year, hoje.month)
+             if importador.normalizar(f["nome"]) not in ja]
+    if not fixos:
+        return
+    with st.expander(f"💡 Contas que se repetem nos seus extratos ({len(fixos)})"):
+        st.caption("Marque as que quer trazer para a lista. O valor é o de um mês típico; dá para editar depois.")
+        marcadas = [f for f in fixos if st.checkbox(f"{f['nome']} · {brl(f['valor_mes'])}", key=f"calc_sug_{f['chave']}")]
+        if st.button("Trazer marcadas", disabled=not marcadas):
+            for f in marcadas:
+                b.salvar_item_calculadora("conta", f["nome"], f["valor_mes"])
+            st.toast(f"{len(marcadas)} conta(s) adicionada(s).", icon="✅")
+            st.rerun()
 
 
 def pagina_contas():
@@ -2576,6 +2687,7 @@ PAGINAS = {
     "orcamento": st.Page(pagina_orcamento, title="Orçamento ⚠️" if _estouro else "Orçamento", icon="🎯",
                          url_path="orcamento", default=_primeira_vez),
     "metas": st.Page(pagina_metas, title="Metas", icon="🏁", url_path="metas"),
+    "calculadora": st.Page(pagina_calculadora, title="Calculadora", icon="🧮", url_path="calculadora"),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),
     "backup": st.Page(pagina_backup, title="Backup e atualizações", icon="💾", url_path="backup"),
@@ -2583,7 +2695,8 @@ PAGINAS = {
 }
 pg = st.navigation({
     "Visão geral": [PAGINAS["resumo"], PAGINAS["painel"], PAGINAS["insights"]],
-    "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"], PAGINAS["metas"]],
+    "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"], PAGINAS["metas"],
+                  PAGINAS["calculadora"]],
     "Ajustes": [PAGINAS["categorias"], PAGINAS["contas"], PAGINAS["backup"], PAGINAS["ajuda"]],
 })
 

@@ -292,6 +292,10 @@ class Banco:
                             " alvo REAL NOT NULL, prazo TEXT, inicial REAL NOT NULL DEFAULT 0,"
                             " usar_poupanca INTEGER NOT NULL DEFAULT 1, criada TEXT NOT NULL)")
                 con.execute("PRAGMA user_version = 14")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 15:
+                con.execute("CREATE TABLE IF NOT EXISTS calculadora (id INTEGER PRIMARY KEY, tipo TEXT NOT NULL,"
+                            " nome TEXT NOT NULL, valor REAL NOT NULL, dia INTEGER, criado TEXT NOT NULL)")
+                con.execute("PRAGMA user_version = 15")
             self._sincronizar_comunidade(con)
 
     def _migrar_v13(self, con):
@@ -332,6 +336,36 @@ class Banco:
     def excluir_meta(self, meta_id):
         with self._conexao() as con:
             con.execute("DELETE FROM metas WHERE id = ?", (meta_id,))
+
+    # ---------- Calculadora (saldo x contas do mês) ----------
+    TIPOS_CALC = ("saldo", "conta")
+
+    def listar_calculadora(self):
+        with self._conexao() as con:
+            return [dict(r) for r in con.execute(
+                "SELECT * FROM calculadora ORDER BY tipo, dia IS NULL, dia, id")]
+
+    def salvar_item_calculadora(self, tipo, nome, valor, dia=None, item_id=None):
+        if tipo not in self.TIPOS_CALC:
+            raise ValueError("Tipo inválido.")
+        nome = (nome or "").strip()
+        if not nome:
+            raise ValueError("Dê um nome, por exemplo " + ("Salário." if tipo == "saldo" else "Aluguel."))
+        if valor is None or valor <= 0:
+            raise ValueError("O valor precisa ser maior que zero.")
+        if dia is not None and not 1 <= int(dia) <= 31:
+            raise ValueError("O dia do vencimento vai de 1 a 31.")
+        valores = (tipo, nome, round(float(valor), 2), int(dia) if dia else None)
+        with self._conexao() as con:
+            if item_id:
+                con.execute("UPDATE calculadora SET tipo=?, nome=?, valor=?, dia=? WHERE id=?", valores + (item_id,))
+                return item_id
+            return con.execute("INSERT INTO calculadora (tipo, nome, valor, dia, criado) VALUES (?, ?, ?, ?, ?)",
+                               valores + (date.today().isoformat(),)).lastrowid
+
+    def excluir_item_calculadora(self, item_id):
+        with self._conexao() as con:
+            con.execute("DELETE FROM calculadora WHERE id = ?", (item_id,))
 
     # ---------- Contas fixas ----------
     def categorias_fixas(self):

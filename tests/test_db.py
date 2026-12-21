@@ -232,3 +232,19 @@ def test_metas_e_categorias_fixas(b):
     assert "Moradia" in b.categorias_fixas()
     b.definir_categorias_fixas(["Moradia", "Lazer"])
     assert b.categorias_fixas() == ("Lazer", "Moradia")
+
+
+def test_calculadora_cadastra_edita_e_exclui(b):
+    s = b.salvar_item_calculadora("saldo", "Salário", 3000)
+    c = b.salvar_item_calculadora("conta", "Aluguel", 1200, dia=10)
+    b.salvar_item_calculadora("conta", "Luz", 150.5)
+    with pytest.raises(ValueError):
+        b.salvar_item_calculadora("conta", "", 10)
+    with pytest.raises(ValueError):
+        b.salvar_item_calculadora("conta", "Água", 0)
+    b.salvar_item_calculadora("conta", "Aluguel novo", 1300, dia=5, item_id=c)
+    itens = b.listar_calculadora()
+    assert [(i["nome"], i["valor"], i["dia"]) for i in itens if i["tipo"] == "conta"] == \
+        [("Aluguel novo", 1300, 5), ("Luz", 150.5, None)]
+    b.excluir_item_calculadora(s)
+    assert [i["tipo"] for i in b.listar_calculadora()] == ["conta", "conta"]

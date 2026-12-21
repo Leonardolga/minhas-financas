@@ -351,3 +351,57 @@ def grafico_meta(d, alvo, cor_texto, cor_fundo):
     return alt.layer(linha, pontos, meta.mark_rule(color=cor_texto, strokeDash=[2, 3], strokeWidth=1),
                      meta.mark_text(align="left", x=4, dy=-6, color=cor_texto, fontSize=11).encode(text="t:N")
                      ).properties(height=200)
+
+
+# ---------- Calculadora: saldo x contas do mês ----------
+def resumo_calculadora(itens):
+    """Soma o saldo e as contas cadastrados. Sobra > 0 = sobrou; < 0 = faltou."""
+    saldo = round(sum(i["valor"] for i in itens if i["tipo"] == "saldo"), 2)
+    contas = round(sum(i["valor"] for i in itens if i["tipo"] == "conta"), 2)
+    return {"saldo": saldo, "contas": contas, "sobra": round(saldo - contas, 2),
+            "pct_contas": contas / saldo if saldo else None}
+
+
+def dados_calculadora(itens):
+    """Fatias da pizza. Se sobrou: uma fatia por conta (laranja) + a sobra (verde).
+    Se faltou: a parte que o saldo cobre (azul) + o que falta (vermelho)."""
+    r = resumo_calculadora(itens)
+    if r["saldo"] <= 0 and r["contas"] <= 0:
+        return pd.DataFrame(columns=["fatia", "grupo", "valor", "valor_txt", "pct_txt", "ordem"])
+    linhas = []
+    if r["sobra"] >= 0:
+        base = r["saldo"]
+        for i in sorted((i for i in itens if i["tipo"] == "conta"), key=lambda i: -i["valor"]):
+            linhas.append((i["nome"], "Contas do mês", i["valor"]))
+        if r["sobra"] > 0:
+            linhas.append(("Sobra", "Sobra", r["sobra"]))
+    else:
+        base = r["contas"]
+        if r["saldo"] > 0:
+            linhas.append(("Saldo cobre", "Saldo cobre", r["saldo"]))
+        linhas.append(("Falta", "Falta", -r["sobra"]))
+    d = pd.DataFrame(linhas, columns=["fatia", "grupo", "valor"])
+    d["valor_txt"] = d["valor"].map(brl)
+    d["pct_txt"] = (d["valor"] / base * 100).map(lambda v: "<1%" if v < 1 else f"{v:.0f}%")
+    d["ordem"] = range(len(d))
+    return d
+
+
+CORES_CALC = {"Contas do mês": LARANJA, "Sobra": VERDE, "Saldo cobre": AZUL, "Falta": VERMELHO}
+
+
+def grafico_calculadora(d, cor_texto, cor_fundo):
+    grupos = [g for g in CORES_CALC if g in set(d["grupo"])]
+    legenda = {g: f"{g} · {brl(d.loc[d['grupo'] == g, 'valor'].sum())}" for g in grupos}
+    d = d.assign(legenda=d["grupo"].map(legenda))
+    rotulos = [legenda[g] for g in grupos]
+    pizza = alt.Chart(d).mark_arc(outerRadius=130, stroke=cor_fundo, strokeWidth=2).encode(
+        theta=alt.Theta("valor:Q", stack=True),
+        order=alt.Order("ordem:Q"),
+        color=alt.Color("legenda:N", sort=rotulos, scale=alt.Scale(domain=rotulos, range=[CORES_CALC[g] for g in grupos]),
+                        legend=alt.Legend(title=None, orient="bottom", direction="vertical", labelFontSize=13,
+                                          symbolType="circle", symbolSize=160, labelLimit=0, labelColor=cor_texto)),
+        tooltip=[alt.Tooltip("fatia:N", title="Item"), alt.Tooltip("valor_txt:N", title="Valor"),
+                 alt.Tooltip("pct_txt:N", title="Do total")],
+    )
+    return pizza.properties(height=2 * 130 + 40 + 26 * len(grupos), padding={"top": 8, "bottom": 8})

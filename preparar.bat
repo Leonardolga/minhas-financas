@@ -1,31 +1,70 @@
 @echo off
 rem Prepara o ambiente do app (Python + bibliotecas). Usado pelo iniciar.bat e pelo instalador.
-rem Sai com codigo 0 se deu certo e 1 se nao conseguiu.
+rem Sai com codigo 0 se deu certo e 1 se nao conseguiu. Os detalhes ficam em preparar.log.
+setlocal
 cd /d "%~dp0"
-if not exist .venv\Scripts\python.exe (
-    if exist .venv rmdir /s /q .venv
-    call :criar_ambiente
+set "LOG=%~dp0preparar.log"
+echo ==== %date% %time% ==== >> "%LOG%"
+
+rem Ambiente que ficou pela metade (ex.: sem pyvenv.cfg) e apagado e criado de novo.
+call :valido
+if not errorlevel 1 goto bibliotecas
+echo Ambiente ausente ou incompleto, criando... >> "%LOG%"
+call :apagar
+
+rem 1) Se o PC ja tem Python 3.11 ou mais novo, usa ele
+call :criar_com_python_do_pc
+if defined FORCAR_PORTATIL exit /b 1
+call :valido
+if not errorlevel 1 goto bibliotecas
+echo Python do PC nao serviu, usando Python portatil. >> "%LOG%"
+call :apagar
+
+rem 2) Python portatil que fica so dentro da pasta "ferramentas" do app
+call :criar_com_uv
+call :valido
+if not errorlevel 1 goto bibliotecas
+echo Nao foi possivel criar o ambiente. >> "%LOG%"
+exit /b 1
+
+:bibliotecas
+echo Instalando bibliotecas... >> "%LOG%"
+.venv\Scripts\python.exe -m pip install -q --disable-pip-version-check -r requirements.txt >> "%LOG%" 2>&1
+if errorlevel 1 (
+    echo Falhou a instalacao das bibliotecas. >> "%LOG%"
+    exit /b 1
 )
-if not exist .venv\Scripts\python.exe exit /b 1
-.venv\Scripts\python -m pip install -q --disable-pip-version-check -r requirements.txt
-if errorlevel 1 exit /b 1
+echo OK >> "%LOG%"
 exit /b 0
 
-:criar_ambiente
-rem 1) Se o PC ja tem Python 3.11 ou mais novo, usa ele
+:valido
+if not exist .venv\pyvenv.cfg exit /b 1
+if not exist .venv\Scripts\python.exe exit /b 1
+.venv\Scripts\python.exe -c "import sys, pip" >> "%LOG%" 2>&1
+exit /b %errorlevel%
+
+:apagar
+if exist .venv rmdir /s /q .venv >> "%LOG%" 2>&1
+exit /b 0
+
+:criar_com_python_do_pc
 py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
-if not errorlevel 1 (
-    py -3 -m venv .venv
-    exit /b
-)
-rem 2) Sem Python: baixa o uv e um Python portatil que fica so dentro da pasta "ferramentas" do app.
-rem    Nada e instalado no Windows e nao precisa de administrador.
+if errorlevel 1 exit /b 1
+echo Criando com o Python do PC: >> "%LOG%"
+py -3 -c "import sys; print(sys.executable, sys.version)" >> "%LOG%" 2>&1
+py -3 -m venv .venv >> "%LOG%" 2>&1
+exit /b
+
+:criar_com_uv
 echo Baixando um Python portatil so para o app...
 if not exist ferramentas\uv.exe (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; New-Item -ItemType Directory -Force ferramentas | Out-Null; Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile 'ferramentas\uv.zip'; Expand-Archive -Force 'ferramentas\uv.zip' 'ferramentas'; Remove-Item 'ferramentas\uv.zip'"
+    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; New-Item -ItemType Directory -Force ferramentas | Out-Null; Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile 'ferramentas\uv.zip'; Expand-Archive -Force 'ferramentas\uv.zip' 'ferramentas'; Remove-Item 'ferramentas\uv.zip'" >> "%LOG%" 2>&1
 )
-if not exist ferramentas\uv.exe exit /b
+if not exist ferramentas\uv.exe (
+    echo Nao foi possivel baixar o uv. >> "%LOG%"
+    exit /b 1
+)
 set "UV_PYTHON_INSTALL_DIR=%~dp0ferramentas\python"
 set "UV_CACHE_DIR=%~dp0ferramentas\cache"
-ferramentas\uv.exe venv .venv --seed --python 3.13 --managed-python
+ferramentas\uv.exe venv .venv --seed --python 3.13 --managed-python >> "%LOG%" 2>&1
 exit /b

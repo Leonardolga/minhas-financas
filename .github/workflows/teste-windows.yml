@@ -1,0 +1,43 @@
+name: Teste no Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [preparar.bat, iniciar.bat, abrir.vbs, requirements.txt, .github/workflows/teste-windows.yml]
+
+jobs:
+  preparar:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        modo: [python-do-pc, portatil]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar do zero
+        shell: cmd
+        run: |
+          if "${{ matrix.modo }}"=="portatil" set FORCAR_PORTATIL=1
+          call preparar.bat || (type preparar.log & exit /b 1)
+          .venv\Scripts\python -c "import streamlit, pandas, altair; print('ok', streamlit.__version__)"
+      - name: Ambiente pela metade (sem pyvenv.cfg) se conserta
+        shell: cmd
+        run: |
+          if "${{ matrix.modo }}"=="portatil" set FORCAR_PORTATIL=1
+          del .venv\pyvenv.cfg
+          call preparar.bat || (type preparar.log & exit /b 1)
+          .venv\Scripts\python -c "import streamlit; print('ok')"
+      - name: App responde
+        shell: pwsh
+        run: |
+          $p = Start-Process .venv\Scripts\python.exe -ArgumentList "-m streamlit run app.py --server.port 8501 --server.address 127.0.0.1" -PassThru -RedirectStandardOutput app.log -RedirectStandardError app.err
+          $ok = $false
+          for ($i = 0; $i -lt 45; $i++) { Start-Sleep 2; try { if ((Invoke-WebRequest http://127.0.0.1:8501/_stcore/health -UseBasicParsing).Content -eq 'ok') { $ok = $true; break } } catch {} }
+          Get-Content app.log, app.err
+          Stop-Process $p -Force
+          if (-not $ok) { exit 1 }
+      - name: Mostrar registro
+        if: always()
+        shell: cmd
+        run: type preparar.log

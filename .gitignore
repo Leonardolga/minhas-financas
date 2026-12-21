@@ -21,4 +21,5 @@ __pycache__/
 .pytest_cache/
 atualizacao.log
 app.log
+preparar.log
 instalador/saida/

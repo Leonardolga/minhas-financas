@@ -10,6 +10,7 @@ sh.CurrentDirectory = pasta
 url = "http://127.0.0.1:8501"
 
 If Not fso.FileExists(pasta & "\.venv\Scripts\python.exe") Or _
+   Not fso.FileExists(pasta & "\.venv\pyvenv.cfg") Or _
    Not fso.FolderExists(pasta & "\.venv\Lib\site-packages\streamlit") Then
     ' primeira vez (ou preparacao que ficou pela metade): prepara com a janela visivel (mostra o progresso)
     sh.Run """" & pasta & "\iniciar.bat""", 1, False

@@ -5,6 +5,7 @@ call "%~dp0preparar.bat"
 if errorlevel 1 (
     echo.
     echo Nao foi possivel preparar o ambiente. Confira a internet e tente de novo.
+    echo Os detalhes ficaram no arquivo preparar.log, nesta pasta: %~dp0
     pause
     exit /b 1
 )

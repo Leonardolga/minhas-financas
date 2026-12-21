@@ -23,13 +23,17 @@ TOUR = [
      "Errou alguma? Em **📒 Lançamentos**, clique na linha e troque a categoria."),
     ("📅", "3. Escolha o mês na barra da esquerda",
      "Todas as páginas mostram o **mês escolhido na barra lateral**.\n\n"
-     "Use as setas **◀ ▶** para andar entre os meses, ou clique no nome do mês para escolher outro."),
+     "Use as setas **◀ ▶** para andar entre os meses, ou clique no nome do mês para escolher outro.\n\n"
+     "Tem conta em **mais de um banco**? Importe o extrato de cada um: o filtro **Conta**, logo abaixo do "
+     "mês, mostra um banco só ou todos juntos."),
     ("📊", "4. Veja para onde foi o dinheiro",
-     "- **🏠 Resumo**: o mês numa olhada só.\n"
+     "- **🏠 Resumo**: o mês numa olhada só, com a **previsão** de como o mês deve fechar, quanto foi para "
+     "contas fixas e para o dia a dia, e o botão **📄 Relatório PDF**.\n"
      "- **📊 Painel**: gráficos e comparação com o mês e o ano anteriores. "
      "Verde é melhora, vermelho é piora.\n"
-     "- **💡 Insights**: gastos fora do normal e onde dá para economizar.\n"
-     "- **🎯 Orçamento**: quanto você quer gastar em cada categoria. O app avisa quando passar."),
+     "- **💡 Insights**: cobranças para conferir, gastos fora do normal e onde dá para economizar.\n"
+     "- **🎯 Orçamento**: quanto você quer gastar em cada categoria. O app avisa antes de passar.\n"
+     "- **🏁 Metas**: junte para uma viagem ou uma reserva; o app diz quanto guardar por mês."),
     ("❓", "Pronto!",
      "Comece importando um extrato. Se tiver dúvida, abra **❓ Ajuda** no menu: lá tem as perguntas "
      "mais comuns, com busca.\n\n"

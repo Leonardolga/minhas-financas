@@ -14,7 +14,6 @@ call :apagar
 
 rem 1) Se o PC ja tem Python 3.11 ou mais novo, usa ele
 call :criar_com_python_do_pc
-if defined FORCAR_PORTATIL exit /b 1
 call :valido
 if not errorlevel 1 goto bibliotecas
 echo Python do PC nao serviu, usando Python portatil. >> "%LOG%"
@@ -48,6 +47,7 @@ if exist .venv rmdir /s /q .venv >> "%LOG%" 2>&1
 exit /b 0
 
 :criar_com_python_do_pc
+if defined FORCAR_PORTATIL exit /b 1
 py -3 -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" >nul 2>&1
 if errorlevel 1 exit /b 1
 echo Criando com o Python do PC: >> "%LOG%"

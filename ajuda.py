@@ -14,7 +14,7 @@ TOUR = [
      "O jeito mais rápido é **importar o extrato do banco**: no menu, clique em **📥 Importar**.\n\n"
      "- **Qualquer banco** (Santander, Bradesco, BB, Caixa, Nubank...): baixe em **OFX**, CSV ou Excel.\n"
      "- **Itaú**: também aceita o PDF.\n"
-     "- **Fatura do cartão Itaú**: em PDF, na aba *Fatura do cartão*.\n\n"
+     "- **Fatura do cartão** (qualquer banco): em PDF, na aba *Fatura do cartão*.\n\n"
      "Não tem o arquivo? Dá para anotar à mão no botão **➕ Novo lançamento**, na barra da esquerda."),
     ("🏷️", "2. O app separa por categoria",
      "Cada gasto ganha uma categoria (Mercado, Saúde, Transporte...).\n\n"
@@ -88,6 +88,7 @@ PAGINAS = {
         "Baixe o extrato no site ou app do banco (de preferência em OFX) e escolha o arquivo aqui.",
         "Planilha de formato novo? Na primeira vez, o app pergunta quais colunas são data, descrição e valor.",
         "Antes de gravar, o app mostra tudo numa tabela para você conferir.",
+        "Fatura de banco que não é o Itaú: o app tenta ler sozinho e pede para você conferir os itens antes.",
         "Importar o mesmo extrato duas vezes não duplica nada.",
         "O arquivo original fica guardado na pasta do seu perfil.",
     ]),
@@ -190,7 +191,10 @@ FAQ = [
      "\"Itaú salário\"."),
     ("Importar", "Como importo a fatura do cartão?",
      "Baixe a fatura em PDF e, em **📥 Importar**, abra a aba **💳 Fatura do cartão**. Dá para escolher "
-     "várias faturas de uma vez. Hoje o app lê faturas do Itaú."),
+     "várias faturas de uma vez. A do **Itaú** é lida com precisão. A de **outros bancos** passa por um "
+     "leitor genérico, que procura data, descrição e valor em cada linha: ele mostra o que achou, você "
+     "corrige banco, final do cartão, vencimento e itens (dá para editar, apagar ou adicionar linhas), "
+     "marca **Conferi** e importa. O app avisa quando a soma dos itens não bate com o total da fatura."),
     ("Importar", "Se eu importar o mesmo extrato duas vezes, duplica?",
      "Não. O app reconhece os lançamentos que já existem e só grava os novos."),
     ("Importar", "A fatura do cartão conta em dobro com o pagamento do extrato?",

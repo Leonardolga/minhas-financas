@@ -1,8 +1,13 @@
-"""Leitura de faturas de cartão de crédito (PDF do Itaú, uma por mês)."""
+"""Leitura de faturas de cartão de crédito em PDF.
+
+O Itaú tem leitor próprio (conferido com faturas reais). Para os outros bancos há um
+leitor genérico, que procura linhas com data + descrição + valor; como não foi conferido
+com faturas reais desses bancos, a tela de importação pede para a pessoa revisar.
+"""
 import io
 import re
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from importador import valor_br
 
@@ -33,6 +38,9 @@ class Fatura:
     total_fatura: float  # valor do boleto
     total_lancamentos: float  # soma do que foi gasto no período
     itens: list = field(default_factory=list)
+    generica: bool = False  # lida pelo leitor genérico: precisa de revisão
+    avisos: list = field(default_factory=list)  # recados para a pessoa (soma não bate, total não achado)
+    estranhas: list = field(default_factory=list)  # linhas com data e valor que não deu para ler
 
     @property
     def soma_itens(self):
@@ -134,3 +142,219 @@ def ler_fatura_itau(conteudo: bytes):
         v = valor_br(valor) * (-1 if negativo else 1)
         fatura.itens.append(ItemFatura(_data_compra(ddmm, emissao), desc, v, parcela, secao == "internacional"))
     return fatura
+
+
+# ----------------------------------------------------------------- leitor genérico
+
+MESES_ABREV = {"jan": 1, "fev": 2, "mar": 3, "abr": 4, "mai": 5, "jun": 6,
+               "jul": 7, "ago": 8, "set": 9, "out": 10, "nov": 11, "dez": 12}
+_MES = r"(?:jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?"
+
+# Ordem importa: nomes mais específicos antes ("banco do brasil" antes de "brasil").
+BANCOS_FATURA = [
+    (r"nubank|nu pagamentos", "Nubank"),
+    (r"ita[uú]", "Itaú"),
+    (r"santander", "Santander"),
+    (r"bradesco|bradescard", "Bradesco"),
+    (r"banco do brasil|ourocard", "Banco do Brasil"),
+    (r"caixa econ[oô]mica|cart[aã]o caixa|\bcaixa\b", "Caixa"),
+    (r"banco inter\b|\binter\b", "Inter"),
+    (r"\bc6\b|c6 bank", "C6 Bank"),
+    (r"\bbtg\b", "BTG"),
+    (r"\bxp\b", "XP"),
+    (r"sicoob", "Sicoob"),
+    (r"sicredi", "Sicredi"),
+    (r"mercado pago", "Mercado Pago"),
+    (r"picpay", "PicPay"),
+    (r"porto seguro|porto bank", "Porto"),
+    (r"\bneon\b", "Neon"),
+    (r"\bpan\b|banco pan", "Pan"),
+    (r"will bank", "Will Bank"),
+]
+
+# Data no começo da linha: 05/11, 05/11/2026, 05/11/26, 05 NOV, 05 de nov
+_RE_DATA = re.compile(r"^(\d{1,2})[/.](\d{1,2})(?:[/.](\d{2,4}))?\s+|^(\d{1,2})\s*(?:de\s+)?(" + _MES + r")(?:\s*(\d{4}))?\s+", re.I)
+# Valor no fim da linha: 1.234,56 | R$ 1.234,56 | -1.234,56 | 1.234,56- | − R$ 23,50 | 23,50 C (crédito) | US$ ... R$
+# Valor: 1.234,56 | R$ 1.234,56 | -1.234,56 | 1.234,56- | − R$ 23,50 | 23,50 C (crédito). Pode haver texto
+# depois (outra coluna da página); só o primeiro valor depois da descrição conta.
+_RE_VALOR_G = re.compile(r"\s+([-−–+]?)\s*(?:R\$\s*)?([-−–]?)\s*(\d{1,3}(?:\.\d{3})+,\d{2}|\d+,\d{2})"
+                         r"(?:\s*([-−–]|CR|C|D)(?=\s|$))?(?=\s|$)", re.I)
+_RE_MOEDA_FORA = re.compile(r"(US\$|USD|U\$|EUR|€|GBP)\s*$", re.I)
+_RE_PARCELA_G = re.compile(r"\s*(?:-\s*)?(?:parcela\s*)?(?<!\d)(\d{1,2})\s*(?:/|de)\s*(\d{1,2})\b\s*$", re.I)
+
+# Linhas que têm data e valor mas não são compras
+_IGNORAR = re.compile(
+    r"pagamento|pgto|saldo anterior|saldo em aberto|\btotal\b|subtotal|\blimite|vencimento|"
+    r"valor m[ií]nimo|pagto|fatura anterior|cr[eé]dito rotativo|juros do rotativo previsto|"
+    r"melhor dia|fechamento|per[ií]odo|cet\b|custo efetivo", re.I)
+
+
+def detectar_banco(texto):
+    baixo = texto.lower()
+    for padrao, nome in BANCOS_FATURA:
+        if re.search(padrao, baixo):
+            return nome
+    return "Cartão"
+
+
+def _final_cartao(texto):
+    for padrao in (r"(?:final|terminado em|t[eé]rmino)\s*:?\s*(\d{4})\b",
+                   r"(?:\d{4}|[X*•.]{4})[\s.]*[X*•]{4}[\s.]*[X*•]{4}[\s.]*(\d{4})\b",
+                   r"[X*•]{2,}\s*(\d{4})\b"):
+        m = re.search(padrao, texto, re.I)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def _data_texto(txt):
+    """'05/11/2026', '05/11/26' ou '05 NOV 2026' → date (ou None)."""
+    txt = txt.strip()
+    m = re.match(r"(\d{1,2})[/.](\d{1,2})[/.](\d{2,4})", txt)
+    try:
+        if m:
+            ano = int(m.group(3))
+            return date(ano + 2000 if ano < 100 else ano, int(m.group(2)), int(m.group(1)))
+        m = re.match(r"(\d{1,2})\s*(?:de\s+)?(" + _MES + r")\s*(?:de\s+)?(\d{4})", txt, re.I)
+        if m:
+            return date(int(m.group(3)), MESES_ABREV[m.group(2)[:3].lower()], int(m.group(1)))
+    except ValueError:
+        return None
+    return None
+
+
+_DATA_COMPLETA = r"(\d{1,2}[/.]\d{1,2}[/.]\d{2,4}|\d{1,2}\s*(?:de\s+)?" + _MES + r"\s*(?:de\s+)?\d{4})"
+
+
+def _data_rotulo(rotulos, texto):
+    for rotulo in rotulos:
+        m = re.search(rotulo + r"[^\n\d]{0,40}?" + _DATA_COMPLETA, texto, re.I)
+        if m:
+            d = _data_texto(m.group(1))
+            if d:
+                return d
+    return None
+
+
+def _total_rotulo(texto):
+    # Alguns PDFs saem sem espaços ("Totaldestafatura"), por isso \s*.
+    for rotulo in (r"total\s*desta\s*fatura", r"valor\s*total\s*desta\s*fatura", r"total\s*da\s*fatura(?!\s*anterior)",
+                   r"valor\s*total\s*da\s*fatura(?!\s*anterior)", r"total\s*da\s*sua\s*fatura",
+                   r"valor\s*da\s*fatura(?!\s*anterior)", r"total\s*a\s*pagar", r"valor\s*(?:total\s*)?a\s*pagar"):
+        for m in re.finditer(rotulo + r"[^\n\d]{0,30}?(\d{1,3}(?:\.\d{3})*,\d{2})", texto, re.I):
+            if valor_br(m.group(1)):
+                return valor_br(m.group(1))
+    return None
+
+
+def _ler_linha(linha, emissao):
+    """Tenta ler uma linha como lançamento. Devolve ItemFatura, 'ignorar' ou None."""
+    m = _RE_DATA.match(linha)
+    if not m:
+        return None
+    valores = list(_RE_VALOR_G.finditer(linha, m.end() - 1))
+    if not valores:
+        return None
+    mv = valores[0]
+    desc = linha[m.end():mv.start()].strip()
+    internacional = False
+    if _RE_MOEDA_FORA.search(desc) and len(valores) > 1:
+        # "STEAM US$ 10,00 R$ 52,30": o valor em reais é o seguinte
+        internacional = True
+        desc = _RE_MOEDA_FORA.sub("", desc).strip()
+        mv = valores[1]
+    if not desc or not re.search(r"[A-Za-zÀ-ú]", desc):
+        return None
+    if _IGNORAR.search(desc):
+        return "ignorar"
+    sinal_antes, sinal_meio, numero, sufixo = mv.groups()
+    negativo = bool((sinal_antes and sinal_antes != "+") or sinal_meio
+                    or (sufixo and sufixo.upper() in ("-", "−", "–", "C", "CR")))
+    if re.search(r"estorno|cr[eé]dito|reembolso|devolu", desc, re.I):
+        negativo = True
+    if m.group(1):
+        dia, mes, ano = int(m.group(1)), int(m.group(2)), m.group(3)
+    else:
+        dia, mes, ano = int(m.group(4)), MESES_ABREV[m.group(5)[:3].lower()], m.group(6)
+    if not (1 <= mes <= 12 and 1 <= dia <= 31):
+        return None
+    if ano:
+        a = int(ano)
+        try:
+            quando = date(a + 2000 if a < 100 else a, mes, dia)
+        except ValueError:
+            return None
+    else:
+        quando = _data_compra(f"{dia:02d}/{mes:02d}", emissao)
+    parcela = ""
+    mp = _RE_PARCELA_G.search(desc)
+    if mp and 1 <= int(mp.group(1)) <= int(mp.group(2)) and int(mp.group(2)) > 1:
+        parcela = f"{int(mp.group(1)):02d}/{int(mp.group(2)):02d}"
+        desc = desc[:mp.start()]
+    desc = re.sub(r"\s+", " ", desc).strip(" -–·•")
+    if not desc:
+        return None
+    internacional = internacional or bool(re.search(r"US\$|USD|EUR|€|internacional", desc, re.I))
+    valor = valor_br(numero) * (-1 if negativo else 1)
+    return ItemFatura(quando, desc, valor, parcela, internacional)
+
+
+def _reais(v):
+    return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def ler_fatura_generica(conteudo: bytes):
+    import pdfplumber
+
+    with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
+        texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
+    if not texto.strip():
+        raise ValueError("Não encontrei texto neste PDF (pode ser uma imagem escaneada).")
+    return ler_fatura_texto(texto)
+
+
+def ler_fatura_texto(texto):
+    """Lê o texto de uma fatura de qualquer banco. Separado do PDF para facilitar testes."""
+    vencimento = _data_rotulo([r"vencimento", r"vence\s*em", r"pagar\s*at[eé]"], texto)
+    emissao = _data_rotulo([r"emiss[aã]o", r"fechamento", r"data\s*de\s*corte", r"fechou\s*em"], texto)
+    if not vencimento and emissao:
+        vencimento = emissao + timedelta(days=7)
+    if not vencimento:
+        vencimento = date.today()  # a pessoa corrige na revisão
+    if not emissao or emissao > vencimento:
+        emissao = vencimento - timedelta(days=7)
+
+    fatura = Fatura(detectar_banco(texto), _final_cartao(texto), vencimento, emissao, 0.0, 0.0, generica=True)
+    for bruta in texto.splitlines():
+        linha = bruta.strip()
+        if not linha:
+            continue
+        item = _ler_linha(linha, emissao)
+        if isinstance(item, ItemFatura):
+            fatura.itens.append(item)
+        elif item is None and _RE_DATA.match(linha) and re.search(r"\d,\d{2}", linha):
+            fatura.estranhas.append(linha)  # tinha data e valor, mas não deu para ler
+
+    if not fatura.itens:
+        raise ValueError("Não encontrei lançamentos (data, descrição e valor) neste PDF.")
+    total = _total_rotulo(texto)
+    fatura.total_fatura = total if total is not None else fatura.soma_itens
+    fatura.total_lancamentos = fatura.soma_itens
+    if total is None:
+        fatura.avisos.insert(0, "Não achei o total da fatura no PDF para conferir a soma. Confira os itens com a fatura.")
+    elif abs(total - fatura.soma_itens) >= 0.01:
+        fatura.avisos.insert(0, f"A soma dos itens ({_reais(fatura.soma_itens)}) é diferente do total da fatura "
+                                f"({_reais(total)}). Pode ter faltado ou sobrado alguma linha, ou a diferença é "
+                                "saldo anterior, juros ou pagamento.")
+    return fatura
+
+
+def ler_fatura(conteudo: bytes):
+    """Usa o leitor do Itaú quando é fatura do Itaú; senão, o genérico."""
+    import pdfplumber
+
+    with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
+        texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
+    if e_fatura(texto):
+        return ler_fatura_itau(conteudo)
+    return ler_fatura_generica(conteudo)

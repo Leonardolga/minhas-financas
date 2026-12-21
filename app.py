@@ -1,5 +1,5 @@
 """App de finanças pessoais. Rode com: streamlit run app.py"""
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import streamlit as st
@@ -2078,20 +2078,37 @@ def perguntar_duvidas(duvidas, cats, chave, historico=(), limite=15):
 
 def importar_faturas():
     b = banco()
-    st.caption("Faturas do cartão Itaú em PDF, uma por mês. Pode escolher várias de uma vez. "
-               "Cada fatura é guardada em extratos/ano/mês do vencimento.")
+    st.caption("Faturas do cartão em PDF, uma por mês, de **qualquer banco**. Pode escolher várias de uma vez. "
+               "A do Itaú é lida com precisão; as dos outros bancos passam por um leitor genérico e você "
+               "confere os itens antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento.")
     arquivos = st.file_uploader("Escolha as faturas (PDF)", type=["pdf"], accept_multiple_files=True,
                                 key=f"up_faturas_{st.session_state.get('perfil', '')}")
     if arquivos:
         lidas, vistas, linhas = [], {}, []
         existentes = {(f["banco"], f["cartao"], f["vencimento"]) for f in b.listar_faturas()}
+        lidos, pendentes = [], []
         for arq in arquivos:
             conteudo = arq.getvalue()
             try:
-                fat = faturas.ler_fatura_itau(conteudo)
+                lidos.append((arq, conteudo, faturas.ler_fatura(conteudo)))
             except Exception as e:
                 linhas.append({"Arquivo": arq.name, "Vencimento": "–", "Cartão": "–", "Itens": 0,
                                "Gastos": "–", "Situação": f"❌ {e}"})
+        genericas = [x for x in lidos if x[2].generica]
+        if genericas:
+            st.info(f"**{len(genericas)} fatura(s) de outro banco.** O leitor genérico procura data, descrição e "
+                    "valor em cada linha e acerta a maioria, mas pode pular ou trazer linha a mais. Abra cada uma "
+                    "abaixo, corrija o que precisar e marque **Conferi**.", icon="🔎")
+        for i, (arq, conteudo, fat) in enumerate(lidos):
+            if fat.generica:
+                fat, ok = revisar_fatura_generica(arq.name, conteudo, fat)
+                lidos[i] = (arq, conteudo, fat)
+                if not ok:
+                    pendentes.append(arq.name)
+        for arq, conteudo, fat in lidos:
+            if not fat.itens:
+                linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}", "Cartão": "–",
+                               "Itens": 0, "Gastos": "–", "Situação": "❌ sem itens depois da revisão"})
                 continue
             chave = (fat.banco, fat.cartao, fat.vencimento.isoformat())
             if chave in vistas:
@@ -2100,10 +2117,14 @@ def importar_faturas():
                 vistas[chave] = arq.name
                 lidas.append((arq.name, conteudo, fat))
                 situacao = "🔄 já importada, será atualizada" if chave in existentes else "🆕 nova"
-                if not fat.confere:
+                if fat.generica:
+                    situacao += " · 🔎 conferida" if arq.name not in pendentes else " · 🔎 falta conferir"
+                    if abs(fat.total_fatura - fat.soma_itens) >= 0.01:
+                        situacao += f" · ⚠️ soma diferente do total da fatura ({brl(fat.total_fatura)})"
+                elif not fat.confere:
                     situacao += f" · ⚠️ soma dos itens ({brl(fat.soma_itens)}) diferente do total"
             linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}",
-                           "Cartão": f"final {fat.cartao}", "Itens": len(fat.itens),
+                           "Cartão": f"{fat.banco} final {fat.cartao or '?'}", "Itens": len(fat.itens),
                            "Gastos": brl(fat.total_lancamentos), "Situação": situacao})
         linhas.sort(key=lambda l: pd.to_datetime(l["Vencimento"], format="%d/%m/%Y", errors="coerce"))
         st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
@@ -2120,7 +2141,10 @@ def importar_faturas():
             historico += [(it.descricao, fat.vencimento, it.valor) for _, _, fat in lidas for it in fat.itens]
         respostas = perguntar_duvidas(duvidas, cats, "fat_" + hashlib.sha1(
             "".join(nome for nome, _, _ in lidas).encode()).hexdigest()[:8], historico)
-        if lidas and st.button(f"Importar {len(lidas)} fatura(s)", type="primary"):
+        if pendentes:
+            st.warning("Falta conferir: " + ", ".join(pendentes) + ". Marque **Conferi** em cada uma para importar.",
+                       icon="🔎")
+        if lidas and st.button(f"Importar {len(lidas)} fatura(s)", type="primary", disabled=bool(pendentes)):
             pasta = perfil_atual().extratos
             for (k, n), cat in respostas.items():
                 b.aprender_regra(lidas[k][2].itens[n].descricao, id_saida[cat])
@@ -2149,6 +2173,58 @@ def importar_faturas():
             if escolha and st.button("Remover fatura"):
                 b.excluir_fatura(escolha["id"])
                 st.rerun()
+
+
+def revisar_fatura_generica(nome, conteudo, fat):
+    """Mostra a fatura lida pelo leitor genérico para a pessoa corrigir. Devolve (fatura editada, conferida)."""
+    k = "rev_" + hashlib.sha1(conteudo).hexdigest()[:10]
+    conferida = st.session_state.get(k + "_ok", False)
+    with st.expander(f"{'✅' if conferida else '🔎'} Conferir {nome} · {fat.banco} · {len(fat.itens)} itens",
+                     expanded=not conferida):
+        c1, c2, c3 = st.columns(3)
+        nomes = sorted({n for _, n in faturas.BANCOS_FATURA} | {"Cartão", fat.banco})
+        banco_nome = c1.selectbox("Banco", nomes, index=nomes.index(fat.banco), key=k + "_banco",
+                                  accept_new_options=True)
+        cartao = c2.text_input("Final do cartão", fat.cartao, max_chars=4, key=k + "_cartao",
+                               placeholder="4 últimos números", help="Serve para separar um cartão do outro.")
+        venc = c3.date_input("Vencimento", fat.vencimento, format="DD/MM/YYYY", key=k + "_venc",
+                             help="A fatura entra no mês do vencimento.")
+        for aviso in fat.avisos:
+            st.warning(aviso, icon="⚠️")
+        estranhas = fat.estranhas
+        if estranhas:
+            with st.popover(f"{len(estranhas)} linha(s) que pareciam lançamento e ficaram de fora"):
+                st.caption("Se alguma for compra, adicione na tabela (última linha, em branco).")
+                st.code("\n".join(estranhas), language=None)
+        df = pd.DataFrame([{"Data": it.data, "Descrição": it.descricao, "Parcela": it.parcela,
+                            "Valor": it.valor} for it in fat.itens])
+        editado = st.data_editor(
+            df, key=k + "_itens", num_rows="dynamic", hide_index=True, width="stretch",
+            column_config={
+                "Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY", required=True),
+                "Descrição": st.column_config.TextColumn("Descrição", required=True),
+                "Parcela": st.column_config.TextColumn("Parcela", help="Ex.: 03/10. Deixe vazio se não é parcelado."),
+                "Valor": st.column_config.NumberColumn("Valor (R$)", format="%.2f", required=True,
+                                                       help="Compra positiva; estorno ou crédito negativo."),
+            })
+        itens = []
+        for _, r in editado.iterrows():
+            if pd.isna(r["Valor"]) or pd.isna(r["Data"]) or not str(r["Descrição"] or "").strip():
+                continue
+            antigo = next((it for it in fat.itens if it.descricao == r["Descrição"]), None)
+            itens.append(faturas.ItemFatura(pd.Timestamp(r["Data"]).date(), str(r["Descrição"]).strip(),
+                                            round(float(r["Valor"]), 2), str(r["Parcela"] or "").strip(),
+                                            antigo.internacional if antigo else False))
+        soma = round(sum(i.valor for i in itens), 2)
+        bate = abs(soma - fat.total_fatura) < 0.01
+        st.caption(f"Soma dos itens: **{brl(soma)}** · total da fatura no PDF: **{brl(fat.total_fatura)}** "
+                   + ("✅ bate" if bate else "⚠️ não bate (pode ser saldo anterior, juros ou linha faltando)"))
+        conferida = st.checkbox("Conferi os itens desta fatura", key=k + "_ok")
+    novo = faturas.Fatura(banco_nome or "Cartão", (cartao or "").strip(), venc,
+                          venc - timedelta(days=(fat.vencimento - fat.emissao).days),
+                          fat.total_fatura, soma, itens, generica=True, avisos=fat.avisos,
+                          estranhas=fat.estranhas)
+    return novo, conferida
 
 
 def ensinar_colunas(b, e, formatos):

@@ -29,6 +29,17 @@ jobs:
           del .venv\pyvenv.cfg
           call preparar.bat || (type preparar.log & exit /b 1)
           .venv\Scripts\python -c "import streamlit; print('ok')"
+      - name: Atalho (abrir.vbs) sobe o app
+        if: matrix.modo == 'python-do-pc'
+        shell: pwsh
+        run: |
+          $p = Start-Process cscript.exe -ArgumentList '//nologo','abrir.vbs' -PassThru
+          $ok = $p.WaitForExit(240000)
+          "abrir.vbs terminou: $ok codigo: $($p.ExitCode)"
+          if (Test-Path app.log) { Get-Content app.log }
+          $r = Invoke-WebRequest http://127.0.0.1:8501/_stcore/health -UseBasicParsing
+          if (-not $ok -or $r.Content -ne 'ok') { exit 1 }
+          Get-Process python -ErrorAction SilentlyContinue | Stop-Process -Force
       - name: App responde
         shell: pwsh
         run: |

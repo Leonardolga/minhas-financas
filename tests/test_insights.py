@@ -89,9 +89,12 @@ def test_previsao_mes_e_orcamento_em_risco():
     assert p["ate_agora"] == 1800
     faltam = {f["nome"] for f in p["fixas_faltando"]}
     assert "Enel Energia" in faltam and "Academia Smart" in faltam and "Aluguel Apto" not in faltam
-    # mercado: 300 em 10 dias → 900 no mês de 30 dias
-    assert round(p["por_categoria"]["Mercado"]) == 900
-    assert round(p["previsto"]) == round(1500 + 900 + 150 + 99.9)  # poupança não entra na previsão
+    # mercado: 300 em 10 dias; nos 20 que faltam, ritmo que mistura o do mês (30/dia) e a média (400/30 por dia),
+    # pesando mais a média no começo do mês
+    peso = (10 / 30) ** 3
+    mercado = 300 + 20 * (peso * 30 + (1 - peso) * 400 / 30)
+    assert round(p["por_categoria"]["Mercado"]) == round(mercado)
+    assert round(p["previsto"]) == round(1500 + mercado + 150 + 99.9)  # poupança não entra na previsão
     risco = I.orcamento_em_risco(p, {"Mercado": 500, "Moradia": 2000}, {"Mercado": 300, "Moradia": 1500})
     assert [r["categoria"] for r in risco] == ["Mercado"]
     assert I.previsao_mes(g, 2026, 5, date(2026, 6, 10)) is None  # só o mês corrente
@@ -130,3 +133,26 @@ def test_compras_soltas_nao_viram_acima_do_normal():
             lancs += [_l(date(2026, 6, d), "PADARIA PAO", 30, "Outras despesas") for d in (10, 17, 24)]
     avisos = I.cobrancas_estranhas(I.gastos_detalhados(lancs, [], []), 2026, 6)
     assert [a for a in avisos if a["tipo"] == "acima"] == []
+
+
+def test_previsao_compra_grande_nao_puxa_o_ritmo():
+    lancs = _historico() + [_l(date(2026, 6, 5), "ALUGUEL APTO", 1500, "Moradia"),
+                            _l(date(2026, 6, 3), "LOJA DE MOVEIS", 3000, "Compras")]
+    g = I.gastos_detalhados(lancs, [], [])
+    p = I.previsao_mes(g, 2026, 6, date(2026, 6, 6))
+    # a compra de 3.000 conta uma vez; o resto do mês segue a média (mercado 400)
+    assert p["compras_grandes"] == 3000
+    assert p["previsto"] < 1500 + 3000 + 400 + 150 + 99.9 + 50
+
+
+def test_erro_da_previsao_usa_meses_passados():
+    lancs = []
+    for m in range(1, 8):
+        lancs += [_l(date(2026, m, 5), "ALUGUEL APTO", 1500, "Moradia"),
+                  _l(date(2026, m, 8), "ENEL ENERGIA", 150, "Contas e serviços"),
+                  _l(date(2026, m, 12), "MERCADO DIA", 200, "Mercado"),
+                  _l(date(2026, m, 25), "MERCADO DIA", 200, "Mercado")]
+    g = I.gastos_detalhados(lancs, [], [])
+    erro = I.erro_da_previsao(g, 2026, 7, 15)
+    assert erro is not None and erro < 5  # meses iguais: a previsão quase não erra
+    assert I.erro_da_previsao(g, 2026, 3, 15) is None  # pouco histórico

@@ -1366,12 +1366,22 @@ def pagina_resumo():
     kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3))
     if previsao:
         faltam = previsao["fixas_faltando"]
-        ajuda_prev = (f"No ritmo de gastos até hoje (dia {previsao['dia']} de {previsao['dias']}), somando as contas "
-                      "que vêm todo mês e ainda não chegaram"
-                      + (": " + ", ".join(f"{f['nome']} ({brl(f['valor_mes'])})" for f in faltam[:5]) if faltam else "")
-                      + ". A poupança não entra na conta.")
+        margem = margem_previsao(gastos, ano, mes, previsao["dia"], tuple(fixas_cat))
+        ajuda_prev = (f"Já gasto até hoje (dia {previsao['dia']} de {previsao['dias']}): {brl(previsao['ate_agora'])}. "
+                      "Soma as contas que vêm todo mês e ainda não chegaram"
+                      + (" (" + ", ".join(f"{f['nome']} {brl(f['valor_mes'])}" for f in faltam[:5])
+                         + (f" e mais {len(faltam) - 5}" if len(faltam) > 5 else "") + ")" if faltam else "")
+                      + (f", mais {brl(previsao['outras_fixas'])} de parcelas e outras fixas pela média dos meses "
+                         "anteriores" if previsao["outras_fixas"] > 1 else "")
+                      + ", e o dia a dia dos dias que faltam, num ritmo que mistura o deste mês com a média dos "
+                      "anteriores." + (f" Compras isoladas bem acima do normal ({brl(previsao['compras_grandes'])}) "
+                                       "contam uma vez só." if previsao["compras_grandes"] else "")
+                      + " A poupança não entra."
+                      + (f" Nos seus meses anteriores, a previsão feita neste mesmo dia errou em média "
+                         f"{margem:.0f}%." if margem is not None else ""))
         c4.metric("Previsão de gastos", brl(previsao["previsto"]),
-                  f"faltam {brl(previsao['previsto'] - previsao['ate_agora'])}", delta_color="off",
+                  (f"± {margem:.0f}% · " if margem is not None else "")
+                  + f"faltam {brl(max(previsao['previsto'] - previsao['ate_agora'], 0))}", delta_color="off",
                   delta_arrow="off", border=True, help=ajuda_prev + " A linha mostra o gasto somado dia a dia.",
                   chart_data=gasto_acumulado(gastos, ano, mes), chart_type="area")
     elif atual["tem_dados"]:
@@ -1462,6 +1472,12 @@ def pagina_resumo():
         for col, desenhar in zip(cols, quadros[i:i + 2]):
             with col.container(border=True, height="stretch"):
                 desenhar()
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def margem_previsao(gastos, ano, mes, dia, fixas):
+    """Erro médio (%) da previsão nos meses anteriores, no mesmo dia do mês (guardado por 1 hora)."""
+    return insights.erro_da_previsao(gastos, ano, mes, dia, list(fixas))
 
 
 def gasto_acumulado(gastos, ano, mes):

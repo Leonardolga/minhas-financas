@@ -364,35 +364,59 @@ def fixas_variaveis(gastos, ano, mes, entradas, categorias_fixas=FIXAS_PADRAO):
 
 
 # ---------------- Previsão do mês ----------------
-def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO):
-    """Quanto o mês deve fechar, no ritmo atual. Só vale para o mês corrente (None nos outros).
+def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, janela=6):
+    """Quanto o mês deve fechar em gastos (sem poupança). Só vale para o mês corrente (None nos outros).
 
-    Fixas: o que já foi pago + as contas que se repetem e ainda não apareceram neste mês.
-    Variáveis: o gasto até hoje projetado para o mês inteiro (ou a média dos meses anteriores,
-    nos primeiros dias, quando ainda não dá para ter um ritmo)."""
+    - Fixas: o que já foi pago + o que costuma vir todo mês e ainda não veio. Usa o maior entre a soma das
+      contas que se repetem e ainda não apareceram e a média das fixas dos meses anteriores menos o já pago
+      (assim entram também parcelas e contas que mudam de nome).
+    - Dia a dia: o já gasto + os dias que faltam num ritmo que mistura o deste mês e a média dos meses
+      anteriores. No começo do mês pesa mais a média; perto do fim, o ritmo do mês. Compras isoladas bem
+      maiores que o normal contam uma vez só e não puxam o ritmo para cima.
+    Calibrado com os meses passados (ver erro_da_previsao)."""
     import calendar
     if (ano, mes) != (hoje.year, hoje.month) or gastos.empty:
         return None
     dias = calendar.monthrange(ano, mes)[1]
-    dia = hoje.day
+    dia = min(hoje.day, dias)
     marcados = marcar_fixas(gastos, ano, mes, categorias_fixas)
     atual = _mes(marcados, ano, mes)
+    atual = atual[atual["grupo"] != "poupanca"]
     ate_agora = float(atual["valor"].sum())
     vistos = {_chave_recorrente(d, p) for d, p in zip(atual["descricao"], atual["pessoa"])}
     faltando = [f for f in gastos_fixos(gastos, *_meses_antes(ano, mes, 1)[0])
                 if f["chave"] not in vistos and f["categoria"] != CARTAO
                 and f["categoria"] not in VARIAVEIS_SEMPRE]  # variáveis já entram pelo ritmo
+    com_dados = set(zip(gastos["ano"], gastos["mes"]))
+    anteriores = [m for m in _meses_antes(ano, mes, janela) if m in com_dados]
+
+    def total(a, m, grupo):
+        return float(marcados[(marcados["ano"] == a) & (marcados["mes"] == m) & (marcados["grupo"] == grupo)]["valor"].sum())
+
+    # ---- dia a dia ----
     var = atual[atual["grupo"] == "variavel"]
-    anteriores = [m for m in _meses_antes(ano, mes, 3) if m in set(zip(gastos["ano"], gastos["mes"]))]
-    media_var = (sum(float(marcados[(marcados["ano"] == a) & (marcados["mes"] == m)
-                                    & (marcados["grupo"] == "variavel")]["valor"].sum())
-                     for a, m in anteriores) / len(anteriores)) if anteriores else None
-    ritmo = float(var["valor"].sum()) / dia * dias
-    if dia < 7 and media_var is not None:  # começo do mês: ritmo ainda não diz muito
-        proj_var = max(float(var["valor"].sum()), media_var)
+    var_hist = [total(a, m, "variavel") for a, m in anteriores]
+    media_var = sum(var_hist) / len(var_hist) if var_hist else None
+    hist_itens = marcados[[(a, m) in anteriores for a, m in zip(marcados["ano"], marcados["mes"])]]
+    hist_itens = hist_itens[hist_itens["grupo"] == "variavel"]["valor"]
+    corte = max(300.0, 4 * float(hist_itens.median())) if len(hist_itens) else float("inf")
+    grandes = float(var[var["valor"] > corte]["valor"].sum())
+    normais = float(var["valor"].sum()) - grandes
+    if media_var is not None:
+        peso = (dia / dias) ** 3  # confiança no ritmo do mês cresce com os dias
+        ritmo = peso * normais / dia + (1 - peso) * media_var / dias
     else:
-        proj_var = ritmo
-    falta_fixas = sum(f["valor_mes"] for f in faltando)
+        ritmo = normais / dia
+    proj_var = normais + grandes + ritmo * (dias - dia)
+
+    # ---- fixas ----
+    fixa_agora = float(atual[atual["grupo"] == "fixa"]["valor"].sum())
+    fixa_hist = [total(a, m, "fixa") for a, m in anteriores]
+    media_fixa = sum(fixa_hist) / len(fixa_hist) if fixa_hist else 0.0
+    soma_faltando = sum(f["valor_mes"] for f in faltando)
+    falta_fixas = max(soma_faltando, media_fixa - fixa_agora, 0.0)
+    outras_fixas = falta_fixas - soma_faltando  # parcelas e contas sem nome fixo, pela média
+
     previsto = ate_agora - float(var["valor"].sum()) + proj_var + falta_fixas
     # por categoria (para o orçamento): fixas pagas + fixas que faltam + variáveis no ritmo
     por_cat = {}
@@ -402,7 +426,29 @@ def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO):
     for f in faltando:
         por_cat[f["categoria"]] = por_cat.get(f["categoria"], 0.0) + f["valor_mes"]
     return {"ate_agora": ate_agora, "previsto": previsto, "dia": dia, "dias": dias,
-            "fixas_faltando": faltando, "por_categoria": por_cat, "media_variaveis": media_var}
+            "fixas_faltando": faltando, "outras_fixas": outras_fixas, "compras_grandes": grandes,
+            "por_categoria": por_cat, "media_variaveis": media_var}
+
+
+def erro_da_previsao(gastos, ano, mes, dia, categorias_fixas=FIXAS_PADRAO, meses=6):
+    """Quanto a previsão teria errado (média, em %) nos meses anteriores, se feita no mesmo dia do mês.
+    None se não há pelo menos 3 meses para testar."""
+    import calendar
+    com_dados = set(zip(gastos["ano"], gastos["mes"]))
+    erros = []
+    for a, m in _meses_antes(ano, mes, meses):
+        if (a, m) not in com_dados or len([x for x in _meses_antes(a, m, 6) if x in com_dados]) < 3:
+            continue
+        ate_mes = gastos[[(x, y) <= (a, m) for x, y in zip(gastos["ano"], gastos["mes"])]]
+        fim = calendar.monthrange(a, m)[1]
+        real = previsao_mes(ate_mes, a, m, date(a, m, fim), categorias_fixas)
+        d = min(dia, fim)
+        parcial = ate_mes[[(x, y) < (a, m) or (dt is not None and dt.day <= d)
+                           for x, y, dt in zip(ate_mes["ano"], ate_mes["mes"], ate_mes["data"])]]
+        p = previsao_mes(parcial, a, m, date(a, m, d), categorias_fixas)
+        if real and p and real["ate_agora"] > 0:
+            erros.append(abs(p["previsto"] - real["ate_agora"]) / real["ate_agora"])
+    return sum(erros) / len(erros) * 100 if len(erros) >= 3 else None
 
 
 def orcamento_em_risco(previsao, orcamento_por_nome, gasto_por_nome):

@@ -192,8 +192,11 @@ FAQ = [
      "são fixas, vá em **🏷️ Categorias › Contas fixas**."),
     ("Planejar", "Como funciona a previsão do mês?",
      "No mês atual, o cartão **Previsão de gastos**, no topo do Resumo, mostra quanto o mês deve fechar: o que já foi gasto, mais as contas que costumam "
-     "vir todo mês e ainda não apareceram, mais o gasto do dia a dia no ritmo atual. Se alguma categoria do "
-     "orçamento deve passar do limite, aparece um aviso antes de acontecer."),
+     "vir todo mês e ainda não apareceram (inclusive parcelas, pela média), mais o dia a dia dos dias que "
+     "faltam. No começo do mês o app confia mais na média dos meses anteriores; perto do fim, no ritmo do mês. "
+     "Uma compra grande e isolada conta uma vez só, sem inflar o resto do mês. O **± %** ao lado mostra quanto "
+     "a previsão errou, em média, nos seus meses anteriores no mesmo dia. Se alguma categoria do orçamento "
+     "deve passar do limite, aparece um aviso antes de acontecer."),
     ("Planejar", "O que aparece em \"Para conferir\"?",
      "Em **💡 Insights › Para conferir**, o app avisa quando a mesma cobrança aparece duas vezes em poucos dias, quando uma "
      "conta vem bem acima do normal (por exemplo, a luz 50% mais cara) quando surge uma assinatura nova ou quando uma categoria passa bem da média. Os principais também aparecem "

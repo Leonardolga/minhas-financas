@@ -7,6 +7,7 @@ import streamlit as st
 import hashlib
 import html
 import json
+import logging
 
 import pandas as pd
 
@@ -25,6 +26,10 @@ import insights
 import perfis
 import visual
 from db import Banco
+
+# Avisos do leitor de PDF sobre fontes dos extratos do banco (ex.: "Could not get FontBBox"): inofensivos,
+# a leitura continua normal. Só poluíam o app.log.
+logging.getLogger("pdfminer").setLevel(logging.ERROR)
 
 COR_ENTRADA = "#257de0"  # azul
 COR_SAIDA = "#f47230"    # laranja

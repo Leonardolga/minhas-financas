@@ -287,6 +287,11 @@ class Banco:
             if con.execute("PRAGMA user_version").fetchone()[0] < 13:
                 self._migrar_v13(con)
                 con.execute("PRAGMA user_version = 13")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 14:
+                con.execute("CREATE TABLE IF NOT EXISTS metas (id INTEGER PRIMARY KEY, nome TEXT NOT NULL,"
+                            " alvo REAL NOT NULL, prazo TEXT, inicial REAL NOT NULL DEFAULT 0,"
+                            " usar_poupanca INTEGER NOT NULL DEFAULT 1, criada TEXT NOT NULL)")
+                con.execute("PRAGMA user_version = 14")
             self._sincronizar_comunidade(con)
 
     def _migrar_v13(self, con):
@@ -302,6 +307,40 @@ class Banco:
             con.execute("INSERT OR IGNORE INTO contas (nome, banco) VALUES (?, ?)", (origem, origem))
             cid = con.execute("SELECT id FROM contas WHERE nome = ?", (origem,)).fetchone()[0]
             con.execute("UPDATE lancamentos SET conta_id = ? WHERE origem = ?", (cid, origem))
+
+    # ---------- Metas ----------
+    def listar_metas(self):
+        with self._conexao() as con:
+            return [dict(r) for r in con.execute("SELECT * FROM metas ORDER BY prazo IS NULL, prazo, id")]
+
+    def salvar_meta(self, nome, alvo, prazo=None, inicial=0.0, usar_poupanca=True, meta_id=None):
+        nome = (nome or "").strip()
+        if not nome:
+            raise ValueError("Dê um nome para a meta.")
+        if not alvo or alvo <= 0:
+            raise ValueError("O valor da meta precisa ser maior que zero.")
+        valores = (nome, round(float(alvo), 2), prazo.isoformat() if prazo else None,
+                   round(float(inicial or 0), 2), 1 if usar_poupanca else 0)
+        with self._conexao() as con:
+            if meta_id:
+                con.execute("UPDATE metas SET nome=?, alvo=?, prazo=?, inicial=?, usar_poupanca=? WHERE id=?",
+                            valores + (meta_id,))
+                return meta_id
+            return con.execute("INSERT INTO metas (nome, alvo, prazo, inicial, usar_poupanca, criada)"
+                               " VALUES (?, ?, ?, ?, ?, ?)", valores + (date.today().isoformat(),)).lastrowid
+
+    def excluir_meta(self, meta_id):
+        with self._conexao() as con:
+            con.execute("DELETE FROM metas WHERE id = ?", (meta_id,))
+
+    # ---------- Contas fixas ----------
+    def categorias_fixas(self):
+        from insights import FIXAS_PADRAO
+        salvo = self.obter_config("categorias_fixas")
+        return tuple(json.loads(salvo)) if salvo else FIXAS_PADRAO
+
+    def definir_categorias_fixas(self, nomes):
+        self.definir_config("categorias_fixas", json.dumps(sorted(nomes), ensure_ascii=False))
 
     # ---------- Contas ----------
     def listar_contas(self):

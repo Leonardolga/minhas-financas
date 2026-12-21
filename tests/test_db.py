@@ -218,3 +218,17 @@ def test_conta_renomear_e_excluir(b):
     assert b.listar_lancamentos()[0]["conta"] == "Itaú salário"
     b.excluir_conta(a)
     assert b.listar_lancamentos()[0]["conta"] is None and b.listar_contas() == []
+
+
+def test_metas_e_categorias_fixas(b):
+    with pytest.raises(ValueError):
+        b.salvar_meta("", 100)
+    mid = b.salvar_meta("Viagem", 5000, date(2027, 6, 30), inicial=800)
+    b.salvar_meta("Viagem para a praia", 6000, date(2027, 6, 30), inicial=800, meta_id=mid)
+    m = b.listar_metas()[0]
+    assert (m["nome"], m["alvo"], m["prazo"], m["usar_poupanca"]) == ("Viagem para a praia", 6000, "2027-06-30", 1)
+    b.excluir_meta(mid)
+    assert b.listar_metas() == []
+    assert "Moradia" in b.categorias_fixas()
+    b.definir_categorias_fixas(["Moradia", "Lazer"])
+    assert b.categorias_fixas() == ("Lazer", "Moradia")

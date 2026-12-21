@@ -76,6 +76,12 @@ PAGINAS = {
         "Ao criar uma regra, os lançamentos já importados também são corrigidos.",
         "Transferências para você mesmo não contam como gasto: confira a lista de titulares.",
     ]),
+    "metas": ("Objetivos de dinheiro, como uma viagem ou uma reserva. O app mostra quanto já juntou e quanto "
+              "guardar por mês.", [
+        "Dê um nome, o valor e, se quiser, o prazo.",
+        "Marque **Somar as transferências para a poupança** para o progresso andar sozinho.",
+        "O progresso também aparece no Resumo e no relatório em PDF.",
+    ]),
     "contas": ("Cada banco ou conta que você usa. Dê nomes fáceis e veja o que entrou e saiu em cada uma.", [
         "As contas aparecem sozinhas ao importar o extrato de um banco.",
         "Crie contas sem extrato, como **Dinheiro**, para os gastos anotados à mão.",
@@ -172,6 +178,24 @@ FAQ = [
      "**🏷️ Categorias**."),
     ("Categorias", "Como crio uma categoria nova?",
      "Em **🏷️ Categorias**, digite o nome no topo, escolha se é Saída ou Entrada e clique em **Adicionar**."),
+    ("Planejar", "O que é \"contas fixas\" e \"dia a dia\"?",
+     "**Contas fixas** são as que vêm todo mês: aluguel, luz, internet, assinaturas, parcelas e tudo que se "
+     "repete com o mesmo valor. **Dia a dia** é o resto (mercado, lazer, delivery): é ali que dá para "
+     "economizar. O Resumo mostra quanto sobra das entradas depois das fixas. Para escolher quais categorias "
+     "são fixas, vá em **🏷️ Categorias › Contas fixas**."),
+    ("Planejar", "Como funciona a previsão do mês?",
+     "No mês atual, o Resumo mostra quanto o mês deve fechar: o que já foi gasto, mais as contas que costumam "
+     "vir todo mês e ainda não apareceram, mais o gasto do dia a dia no ritmo atual. Se alguma categoria do "
+     "orçamento deve passar do limite, aparece um aviso antes de acontecer."),
+    ("Planejar", "O que são as \"cobranças para conferir\"?",
+     "Em **💡 Insights**, o app avisa quando a mesma cobrança aparece duas vezes em poucos dias, quando uma "
+     "conta vem bem acima do normal (por exemplo, a luz 50% mais cara) ou quando surge uma assinatura nova."),
+    ("Planejar", "Como crio uma meta de economia?",
+     "Em **🏁 Metas**, clique em **Nova meta**, dê um nome, o valor e o prazo. O app mostra quanto já juntou "
+     "e quanto guardar por mês para chegar lá."),
+    ("Planejar", "Como baixo o relatório do mês em PDF?",
+     "No **🏠 Resumo**, clique em **📄 Baixar o relatório do mês (PDF)**. Ele traz os números do mês, as contas "
+     "fixas, as categorias, o orçamento, os últimos meses, os avisos e as metas."),
     ("Gráficos", "O que querem dizer o verde e o vermelho?",
      "**Verde** é melhora: gastou menos ou recebeu mais que no período comparado. **Vermelho** é piora. "
      "A porcentagem diz quanto mudou."),

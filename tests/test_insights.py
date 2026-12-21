@@ -57,3 +57,66 @@ def test_sugestoes_economia():
     assert titulos[0] == "Jogos aumentou" and round(sugestoes[0]["economia_ano"]) == 2400
     assert {"Assinaturas", "Pedidos de delivery", "Estacionamento e tarifas"} <= set(titulos)
     assert meta and meta["economia_ano"] > 0
+
+
+# ---------------- v1.11: fixas, previsão, cobranças estranhas, metas ----------------
+def _historico():
+    lancs = []
+    for m in range(1, 6):
+        lancs += [_l(date(2026, m, 5), "ALUGUEL APTO", 1500, "Moradia"),
+                  _l(date(2026, m, 8), "ENEL ENERGIA", 150, "Contas e serviços"),
+                  _l(date(2026, m, 10), "ACADEMIA SMART", 99.9, "Lazer"),
+                  _l(date(2026, m, 12), "MERCADO DIA", 400, "Mercado"),
+                  _l(date(2026, m, 20), "TRANSFERENCIA POUPANCA", 300, "Poupança")]
+    return lancs
+
+
+def test_fixas_variaveis():
+    g = I.gastos_detalhados(_historico(), [], [])
+    r = I.fixas_variaveis(g, 2026, 5, entradas=5000)
+    # aluguel e luz por categoria, academia por repetir todo mês; mercado varia; poupança à parte
+    assert r["fixas"] == 1500 + 150 + 99.9
+    assert r["variaveis"] == 400 and r["poupanca"] == 300
+    assert r["sobra_depois_fixas"] == 5000 - 1749.9
+    assert {i["nome"] for i in r["itens_fixos"]} >= {"Aluguel Apto", "Academia Smart"}
+
+
+def test_previsao_mes_e_orcamento_em_risco():
+    lancs = _historico() + [_l(date(2026, 6, 5), "ALUGUEL APTO", 1500, "Moradia"),
+                            _l(date(2026, 6, 9), "MERCADO DIA", 300, "Mercado")]
+    g = I.gastos_detalhados(lancs, [], [])
+    p = I.previsao_mes(g, 2026, 6, date(2026, 6, 10))
+    assert p["ate_agora"] == 1800
+    faltam = {f["nome"] for f in p["fixas_faltando"]}
+    assert "Enel Energia" in faltam and "Academia Smart" in faltam and "Aluguel Apto" not in faltam
+    # mercado: 300 em 10 dias → 900 no mês de 30 dias
+    assert round(p["por_categoria"]["Mercado"]) == 900
+    assert round(p["previsto"]) == round(1500 + 900 + 150 + 99.9)  # poupança não entra na previsão
+    risco = I.orcamento_em_risco(p, {"Mercado": 500, "Moradia": 2000}, {"Mercado": 300, "Moradia": 1500})
+    assert [r["categoria"] for r in risco] == ["Mercado"]
+    assert I.previsao_mes(g, 2026, 5, date(2026, 6, 10)) is None  # só o mês corrente
+
+
+def test_cobrancas_estranhas():
+    lancs = _historico() + [
+        _l(date(2026, 6, 8), "ENEL ENERGIA", 260, "Contas e serviços"),       # acima do normal
+        _l(date(2026, 6, 14), "NETFLIX.COM", 55.9, "Assinaturas"),             # nova
+        _l(date(2026, 6, 15), "LOJA XPTO", 89.9, "Compras"),                   # em dobro
+        _l(date(2026, 6, 16), "LOJA XPTO", 89.9, "Compras"),
+        _l(date(2026, 6, 12), "MERCADO DIA", 410, "Mercado"),                 # normal
+        _l(date(2026, 6, 18), "PIX ENVIADO ANA", 50, "PIX", pessoa="Ana"),
+        _l(date(2026, 6, 18), "PIX ENVIADO ANA", 50, "PIX", pessoa="Ana"),     # pessoa: não é aviso
+    ]
+    g = I.gastos_detalhados(lancs, [], [])
+    avisos = I.cobrancas_estranhas(g, 2026, 6)
+    assert [(a["tipo"], a["nome"]) for a in avisos] == [("dobro", "Loja Xpto"), ("acima", "Enel Energia"),
+                                                        ("nova", "Netflix")]
+
+
+def test_progresso_meta():
+    lancs = _historico()
+    meta = {"alvo": 3000, "inicial": 500, "usar_poupanca": 1, "criada": "2026-03-01", "prazo": "2026-12-31"}
+    p = I.progresso_meta(meta, lancs, date(2026, 6, 1))
+    assert p["juntado"] == 500 + 3 * 300  # março, abril e maio
+    assert p["falta"] == 1600 and p["meses"] == 6 and round(p["por_mes"], 2) == 266.67
+    assert not p["concluida"] and not p["atrasada"]

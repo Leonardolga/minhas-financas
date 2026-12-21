@@ -40,14 +40,23 @@ def gastos_detalhados(lancamentos, faturas, itens_fatura):
             continue
         linhas.append({"ano": d.year, "mes": d.month, "categoria": l["categoria"],
                        "descricao": l["descricao"], "valor": float(l["valor"]), "parcela": "",
-                       "origem": "extrato", "pessoa": l.get("pessoa") or ""})
+                       "origem": "extrato", "pessoa": l.get("pessoa") or "", "data": d})
     for i in itens_fatura:
         venc = i["vencimento"]
         linhas.append({"ano": int(venc[:4]), "mes": int(venc[5:7]), "categoria": i["categoria"],
                        "descricao": i["descricao"], "valor": float(i["valor"]), "parcela": i["parcela"] or "",
-                       "origem": "cartão", "pessoa": ""})
+                       "origem": "cartão", "pessoa": "", "data": _data(i.get("data")) or date(int(venc[:4]), int(venc[5:7]), 1)})
     return pd.DataFrame(linhas, columns=["ano", "mes", "categoria", "descricao", "valor", "parcela", "origem",
-                                         "pessoa"])
+                                         "pessoa", "data"])
+
+
+def _data(v):
+    if isinstance(v, date):
+        return v
+    try:
+        return date.fromisoformat(str(v)[:10]) if v else None
+    except ValueError:
+        return None
 
 
 def fora_do_normal(gastos, ano, mes, meses_base=3, limite_pct=30, minimo_reais=50):
@@ -138,7 +147,7 @@ def gastos_fixos(gastos, ano, mes, janela=6, minimo_meses=3, variacao_max=0.15, 
             continue
         pessoa = grupo["pessoa"].iloc[-1]
         fixos.append({"nome": f"PIX para {pessoa}" if pessoa else nome_exibicao(grupo["descricao"].iloc[-1]), "categoria": grupo["categoria"].mode().iloc[0],
-                      "valor_mes": mediana, "meses": len(mensal), "por_ano": mediana * 12})
+                      "valor_mes": mediana, "meses": len(mensal), "por_ano": mediana * 12, "chave": chave})
     return sorted(fixos, key=lambda f: f["valor_mes"], reverse=True)
 
 
@@ -298,3 +307,190 @@ def sugestoes_economia(gastos, ano, mes):
 
 def _br(v):
     return f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+# ---------------- Contas fixas x variáveis ----------------
+# categorias que, por padrão, são contas fixas (a pessoa pode mudar a lista em Categorias)
+FIXAS_PADRAO = ("Moradia", "Internet/Celular", "Assinaturas", "Educação", "Contas e serviços", "Seguro",
+                "Aluguel", "Condomínio", "Plano de saúde")
+
+
+# gastos do dia a dia que podem até se repetir com valor parecido, mas dá para controlar
+VARIAVEIS_SEMPRE = {"Mercado", "Alimentação", "Transporte", "Compras", "Farmácia", "Lazer e restaurantes",
+                    "Restaurante", "Combustível", "Mercado Livre"}
+
+
+def _mes(gastos, ano, mes):
+    return gastos[(gastos["ano"] == ano) & (gastos["mes"] == mes)]
+
+
+def marcar_fixas(gastos, ano, mes, categorias_fixas=FIXAS_PADRAO):
+    """Coluna `grupo` em cada gasto: "fixa" (categoria fixa, parcela ou cobrança que se repete todo mês),
+    "poupanca" (dinheiro guardado) ou "variavel" (o resto: o que dá para controlar no dia a dia)."""
+    if gastos.empty:
+        return gastos.assign(grupo=pd.Series(dtype=str))
+    recorrentes = {f["chave"] for f in gastos_fixos(gastos, ano, mes)}
+    # conta fixa aparece uma vez por mês; o que aparece várias vezes no mês (mercado, posto) é variável
+    janela = gastos[[(a, m) in [(ano, mes)] + _meses_antes(ano, mes, 5) for a, m in zip(gastos["ano"], gastos["mes"])]]
+    if not janela.empty:
+        chaves_j = [_chave_recorrente(d, p) for d, p in zip(janela["descricao"], janela["pessoa"])]
+        vezes = janela.assign(chave=chaves_j).groupby(["chave", "ano", "mes"]).size().groupby("chave").median()
+        recorrentes = {c for c in recorrentes if vezes.get(c, 1) <= 1.5}
+    grupos = []
+    for cat, desc, pessoa, parcela in zip(gastos["categoria"], gastos["descricao"], gastos["pessoa"],
+                                          gastos["parcela"]):
+        if cat in CATEGORIAS_POUPANCA:
+            grupos.append("poupanca")
+        elif cat in categorias_fixas or parcela or (cat not in VARIAVEIS_SEMPRE and cat != CARTAO
+                                                    and _chave_recorrente(desc, pessoa) in recorrentes):
+            grupos.append("fixa")
+        else:
+            grupos.append("variavel")
+    return gastos.assign(grupo=grupos)
+
+
+def fixas_variaveis(gastos, ano, mes, entradas, categorias_fixas=FIXAS_PADRAO):
+    """Totais do mês: fixas, variáveis, poupança e quanto sobra das entradas depois das fixas."""
+    # a recorrência olha os meses anteriores, então marca com a base toda e depois separa o mês
+    g = _mes(marcar_fixas(gastos, ano, mes, categorias_fixas), ano, mes) if not gastos.empty else gastos
+    tot = g.groupby("grupo")["valor"].sum() if not g.empty else {}
+    fixas, variaveis, poup = (float(tot.get(k, 0.0)) for k in ("fixa", "variavel", "poupanca"))
+    itens = (g[g["grupo"] == "fixa"].assign(nome=lambda d: d["descricao"].map(nome_exibicao))
+             .groupby(["nome", "categoria"])["valor"].sum().sort_values(ascending=False)) if not g.empty else []
+    return {"fixas": fixas, "variaveis": variaveis, "poupanca": poup,
+            "sobra_depois_fixas": entradas - fixas,
+            "itens_fixos": [{"nome": n, "categoria": c, "valor": float(v)} for (n, c), v in
+                            (itens.items() if len(itens) else [])]}
+
+
+# ---------------- Previsão do mês ----------------
+def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO):
+    """Quanto o mês deve fechar, no ritmo atual. Só vale para o mês corrente (None nos outros).
+
+    Fixas: o que já foi pago + as contas que se repetem e ainda não apareceram neste mês.
+    Variáveis: o gasto até hoje projetado para o mês inteiro (ou a média dos meses anteriores,
+    nos primeiros dias, quando ainda não dá para ter um ritmo)."""
+    import calendar
+    if (ano, mes) != (hoje.year, hoje.month) or gastos.empty:
+        return None
+    dias = calendar.monthrange(ano, mes)[1]
+    dia = hoje.day
+    marcados = marcar_fixas(gastos, ano, mes, categorias_fixas)
+    atual = _mes(marcados, ano, mes)
+    ate_agora = float(atual["valor"].sum())
+    vistos = {_chave_recorrente(d, p) for d, p in zip(atual["descricao"], atual["pessoa"])}
+    faltando = [f for f in gastos_fixos(gastos, *_meses_antes(ano, mes, 1)[0])
+                if f["chave"] not in vistos and f["categoria"] != CARTAO
+                and f["categoria"] not in VARIAVEIS_SEMPRE]  # variáveis já entram pelo ritmo
+    var = atual[atual["grupo"] == "variavel"]
+    anteriores = [m for m in _meses_antes(ano, mes, 3) if m in set(zip(gastos["ano"], gastos["mes"]))]
+    media_var = (sum(float(marcados[(marcados["ano"] == a) & (marcados["mes"] == m)
+                                    & (marcados["grupo"] == "variavel")]["valor"].sum())
+                     for a, m in anteriores) / len(anteriores)) if anteriores else None
+    ritmo = float(var["valor"].sum()) / dia * dias
+    if dia < 7 and media_var is not None:  # começo do mês: ritmo ainda não diz muito
+        proj_var = max(float(var["valor"].sum()), media_var)
+    else:
+        proj_var = ritmo
+    falta_fixas = sum(f["valor_mes"] for f in faltando)
+    previsto = ate_agora - float(var["valor"].sum()) + proj_var + falta_fixas
+    # por categoria (para o orçamento): fixas pagas + fixas que faltam + variáveis no ritmo
+    por_cat = {}
+    fator = proj_var / float(var["valor"].sum()) if float(var["valor"].sum()) else 1.0
+    for cat, grupo, valor in zip(atual["categoria"], atual["grupo"], atual["valor"]):
+        por_cat[cat] = por_cat.get(cat, 0.0) + (valor * fator if grupo == "variavel" else valor)
+    for f in faltando:
+        por_cat[f["categoria"]] = por_cat.get(f["categoria"], 0.0) + f["valor_mes"]
+    return {"ate_agora": ate_agora, "previsto": previsto, "dia": dia, "dias": dias,
+            "fixas_faltando": faltando, "por_categoria": por_cat, "media_variaveis": media_var}
+
+
+def orcamento_em_risco(previsao, orcamento_por_nome, gasto_por_nome):
+    """Categorias que ainda não passaram do limite, mas devem passar até o fim do mês."""
+    if not previsao:
+        return []
+    risco = []
+    for cat, limite in orcamento_por_nome.items():
+        prev = previsao["por_categoria"].get(cat, 0.0)
+        if limite > 0 and gasto_por_nome.get(cat, 0.0) <= limite < prev:
+            risco.append({"categoria": cat, "previsto": prev, "limite": limite})
+    return sorted(risco, key=lambda r: r["previsto"] - r["limite"], reverse=True)
+
+
+# ---------------- Cobranças estranhas ----------------
+def cobrancas_estranhas(gastos, ano, mes, janela=6):
+    """Avisos do mês: cobrança em dobro (mesmo nome e valor em até 3 dias), conta bem acima do normal
+    (mesmo nome, ≥30% e ≥R$20 acima da mediana dos meses anteriores) e assinatura nova."""
+    if gastos.empty:
+        return []
+    atual = _mes(gastos, ano, mes)
+    if atual.empty:
+        return []
+    avisos = []
+    # 1. em dobro (PIX para pessoa fica de fora: pagar duas vezes a mesma pessoa é comum)
+    sem_pessoa = atual[(atual["pessoa"] == "") & (atual["parcela"] == "") & ~atual["categoria"].isin(
+        CATEGORIAS_POUPANCA)]
+    vistos = set()
+    for (desc, valor), grupo in sem_pessoa.groupby([sem_pessoa["descricao"].map(normalizar), "valor"]):
+        if len(grupo) < 2 or not desc:
+            continue
+        datas = sorted(d for d in grupo["data"] if d)
+        if any((b - a).days <= 3 for a, b in zip(datas, datas[1:])) and (desc, valor) not in vistos:
+            vistos.add((desc, valor))
+            avisos.append({"tipo": "dobro", "nome": nome_exibicao(grupo["descricao"].iloc[0]),
+                           "valor": float(valor), "vezes": len(grupo), "categoria": grupo["categoria"].iloc[0],
+                           "texto": f"apareceu {len(grupo)} vezes com o mesmo valor em poucos dias"})
+    # histórico por nome (meses anteriores)
+    antes = _meses_antes(ano, mes, janela)
+    hist = gastos[[(a, m) in antes for a, m in zip(gastos["ano"], gastos["mes"])]]
+    meses_com_dados = len(set(zip(hist["ano"], hist["mes"])))
+    hist = hist.assign(chave=[_chave_recorrente(d, p) for d, p in zip(hist["descricao"], hist["pessoa"])])
+    atual = atual.assign(chave=[_chave_recorrente(d, p) for d, p in zip(atual["descricao"], atual["pessoa"])])
+    por_mes_hist = hist[hist["parcela"] == ""].groupby(["chave", "ano", "mes"])["valor"].sum()
+    for chave, grupo in atual[(atual["parcela"] == "") & ~atual["categoria"].isin(
+            CATEGORIAS_POUPANCA + (CARTAO,))].groupby("chave"):
+        if not chave:
+            continue
+        valor = float(grupo["valor"].sum())
+        nome = nome_exibicao(grupo["descricao"].iloc[-1])
+        if chave.startswith("PESSOA "):
+            nome = f"PIX para {grupo['pessoa'].iloc[-1]}"
+        if chave in por_mes_hist.index.get_level_values(0):
+            serie = por_mes_hist.loc[chave]
+            if len(serie) >= 2:
+                mediana = float(serie.median())
+                if valor - mediana >= 20 and valor >= mediana * 1.3:
+                    avisos.append({"tipo": "acima", "nome": nome, "valor": valor, "normal": mediana,
+                                   "categoria": grupo["categoria"].iloc[0],
+                                   "texto": f"veio {(valor / mediana - 1) * 100:.0f}% acima do normal "
+                                            f"(costuma ser R$ {_br(mediana)})"})
+        elif meses_com_dados >= 2 and (grupo["categoria"].iloc[0] == "Assinaturas" or any(
+                c.replace(" ", "") in normalizar(grupo["descricao"].iloc[0]).replace(" ", "")
+                for c, _ in NOMES_CONHECIDOS if c not in ("IFD", "IFOOD"))):
+            avisos.append({"tipo": "nova", "nome": nome, "valor": valor, "categoria": grupo["categoria"].iloc[0],
+                           "texto": "assinatura nova: não aparecia nos meses anteriores"})
+    ordem = {"dobro": 0, "acima": 1, "nova": 2}
+    return sorted(avisos, key=lambda a: (ordem[a["tipo"]], -a["valor"]))
+
+
+# ---------------- Metas ----------------
+def progresso_meta(meta, lancamentos, hoje):
+    """Quanto já foi juntado, quanto falta e quanto guardar por mês até o prazo."""
+    juntado = float(meta.get("inicial") or 0)
+    criada = _data(meta.get("criada")) or hoje
+    if meta.get("usar_poupanca"):
+        for l in lancamentos:
+            d = _data(l["data"])
+            if d and d >= criada and l["tipo"] == "saida" and l["categoria"] in CATEGORIAS_POUPANCA:
+                juntado += float(l["valor"])
+    alvo = float(meta["alvo"])
+    falta = max(alvo - juntado, 0.0)
+    prazo = _data(meta.get("prazo"))
+    meses = None
+    por_mes = None
+    if prazo:
+        meses = max((prazo.year - hoje.year) * 12 + prazo.month - hoje.month, 0)
+        por_mes = falta / meses if meses else falta
+    return {"juntado": juntado, "falta": falta, "pct": min(juntado / alvo, 1.0) if alvo else 0.0,
+            "meses": meses, "por_mes": por_mes, "concluida": falta <= 0,
+            "atrasada": bool(prazo and prazo < hoje and falta > 0)}

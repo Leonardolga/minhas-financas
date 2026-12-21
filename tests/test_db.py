@@ -248,3 +248,17 @@ def test_calculadora_cadastra_edita_e_exclui(b):
         [("Aluguel novo", 1300, 5), ("Luz", 150.5, None)]
     b.excluir_item_calculadora(s)
     assert [i["tipo"] for i in b.listar_calculadora()] == ["conta", "conta"]
+
+
+def test_calculadora_destinos_da_sobra(b):
+    r = b.salvar_item_calculadora("destino", "Reserva de emergência", 500)
+    g = b.salvar_item_calculadora("destino", "Presente", 150, grupo="Gasto extra")
+    b.salvar_item_calculadora("conta", "Luz", 100, grupo="Gasto extra")  # grupo só vale para destino
+    itens = {i["nome"]: i for i in b.listar_calculadora()}
+    assert itens["Reserva de emergência"]["grupo"] == "Reserva"
+    assert itens["Presente"]["grupo"] == "Gasto extra"
+    assert itens["Luz"]["grupo"] is None
+    b.salvar_item_calculadora("destino", "Presente da mãe", 200, item_id=g, grupo="Reserva")
+    assert {i["nome"]: i["grupo"] for i in b.listar_calculadora()}["Presente da mãe"] == "Reserva"
+    b.excluir_item_calculadora(r)
+    assert "Reserva de emergência" not in {i["nome"] for i in b.listar_calculadora()}

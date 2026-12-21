@@ -1244,36 +1244,85 @@ def pagina_calculadora():
         c3.metric("Falta", brl(-r["sobra"]), border=True, delta="as contas passam do saldo",
                   delta_color="inverse", delta_arrow="off")
 
+    n_destinos = sum(1 for x in itens if x["tipo"] == "destino")
+    aba_contas, aba_sobra = st.tabs(["🧾 Saldo e contas", f"🎯 Usar a sobra ({n_destinos})" if n_destinos
+                                     else "🎯 Usar a sobra"])
+    with aba_contas:
+        col_e, col_d = st.columns([3, 2], gap="large")
+        with col_e:
+            with st.container(border=True):
+                titulo_quadro("💰", "Saldo e entradas", "O dinheiro que você tem ou vai receber para pagar as contas: "
+                              "saldo da conta, salário, dinheiro guardado que vai usar…")
+                lista_calculadora(b, [i for i in itens if i["tipo"] == "saldo"], "saldo")
+            with st.container(border=True):
+                titulo_quadro("🧾", "Contas do mês", "Tudo o que precisa pagar no mês: aluguel, luz, internet, "
+                              "cartão, escola… O dia do vencimento é opcional e ordena a lista.")
+                contas = [i for i in itens if i["tipo"] == "conta"]
+                lista_calculadora(b, contas, "conta")
+                sugestoes_calculadora(b, contas)
+        with col_d:
+            with st.container(border=True):
+                titulo_quadro("🍕", "Sobrou ou faltou")
+                d = graficos.dados_calculadora(itens)
+                if d.empty:
+                    st.caption("Cadastre o saldo e as contas para ver o gráfico.")
+                else:
+                    st.altair_chart(graficos.grafico_calculadora(d, cor_texto(), cor_fundo()), width="stretch")
+                    if r["sobra"] >= 0:
+                        st.caption("Cada fatia laranja é uma conta (passe o mouse para ver qual). "
+                                   "A fatia verde é o que sobra do saldo.")
+                    else:
+                        st.caption("A parte azul é o que o saldo consegue pagar; a vermelha é quanto falta.")
+    with aba_sobra:
+        aba_usar_sobra(b, itens, r)
+
+
+def aba_usar_sobra(b, itens, r):
+    destinos = [i for i in itens if i["tipo"] == "destino"]
+    st.caption("Planeje para onde vai o dinheiro que sobra depois das contas: guardar numa reserva ou "
+               "separar para um gasto extra.")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Sobra para usar", brl(max(r["sobra"], 0)), border=True)
+    c2.metric("Já destinado", brl(r["destinos"]), border=True)
+    if r["livre"] >= 0:
+        c3.metric("Ainda livre", brl(r["livre"]), border=True)
+    else:
+        c3.metric("Passou da sobra", brl(-r["livre"]), border=True, delta="os destinos passam da sobra",
+                  delta_color="inverse", delta_arrow="off")
+    if r["sobra"] <= 0:
+        st.warning("Este mês não sobra dinheiro: as contas já usam todo o saldo. Você pode cadastrar os "
+                   "destinos mesmo assim, para quando sobrar.", icon="⚠️")
     col_e, col_d = st.columns([3, 2], gap="large")
     with col_e:
-        with st.container(border=True):
-            titulo_quadro("💰", "Saldo e entradas", "O dinheiro que você tem ou vai receber para pagar as contas: "
-                          "saldo da conta, salário, dinheiro guardado que vai usar…")
-            lista_calculadora(b, [i for i in itens if i["tipo"] == "saldo"], "saldo")
-        with st.container(border=True):
-            titulo_quadro("🧾", "Contas do mês", "Tudo o que precisa pagar no mês: aluguel, luz, internet, "
-                          "cartão, escola… O dia do vencimento é opcional e ordena a lista.")
-            contas = [i for i in itens if i["tipo"] == "conta"]
-            lista_calculadora(b, contas, "conta")
-            sugestoes_calculadora(b, contas)
+        for grupo, icone, ajuda_txt in (("Reserva", "🐷", "Dinheiro para guardar: reserva de emergência, viagem, "
+                                         "carro novo…"),
+                                        ("Gasto extra", "🛍️", "Algo a mais que quer pagar com a sobra: presente, "
+                                         "conserto, um passeio…")):
+            with st.container(border=True):
+                titulo_quadro(icone, "Reservas" if grupo == "Reserva" else "Gastos extras", ajuda_txt)
+                lista_calculadora(b, [i for i in destinos if (i.get("grupo") or "Reserva") == grupo], "destino",
+                                  grupo=grupo)
     with col_d:
         with st.container(border=True):
-            titulo_quadro("🍕", "Sobrou ou faltou")
-            d = graficos.dados_calculadora(itens)
-            if d.empty:
-                st.caption("Cadastre o saldo e as contas para ver o gráfico.")
+            titulo_quadro("🍕", "Como a sobra fica dividida")
+            d = graficos.dados_destinos(itens)
+            if d.empty or d[d["grupo"] != "Passou da sobra"].empty:
+                st.caption("Cadastre uma reserva ou um gasto extra para ver o gráfico.")
             else:
-                st.altair_chart(graficos.grafico_calculadora(d, cor_texto(), cor_fundo()), width="stretch")
-                if r["sobra"] >= 0:
-                    st.caption("Cada fatia laranja é uma conta (passe o mouse para ver qual). "
-                               "A fatia verde é o que sobra do saldo.")
+                st.altair_chart(graficos.grafico_destinos(d, cor_texto(), cor_fundo()), width="stretch")
+                if r["livre"] < 0:
+                    st.error(f"Os destinos somam {brl(r['destinos'])}, {brl(-r['livre'])} a mais do que sobra "
+                             f"({brl(max(r['sobra'], 0))}). Diminua algum valor ou deixe para o mês que vem.",
+                             icon="🚨")
                 else:
-                    st.caption("A parte azul é o que o saldo consegue pagar; a vermelha é quanto falta.")
+                    st.caption("Verde = reservas, laranja = gastos extras, cinza = o que ainda não tem destino. "
+                               "Passe o mouse em cada fatia para ver o nome.")
 
 
-def lista_calculadora(b, itens, tipo):
+def lista_calculadora(b, itens, tipo, grupo=None):
     if not itens:
-        st.caption("Nada cadastrado ainda." if tipo == "saldo" else "Nenhuma conta cadastrada ainda.")
+        st.caption({"saldo": "Nada cadastrado ainda.", "conta": "Nenhuma conta cadastrada ainda."}.get(
+            tipo, "Nada cadastrado ainda."))
     for i in itens:
         c1, c3, c4 = st.columns([5.8, 1.9, 0.9], vertical_alignment="center")
         venc = f" · <span style='opacity:.7'>vence dia {i['dia']}</span>" if i.get("dia") else ""
@@ -1281,19 +1330,22 @@ def lista_calculadora(b, itens, tipo):
                 f"<span><b>{html.escape(i['nome'])}</b>{venc}</span>"
                 f"<span style='white-space:nowrap'>{brl(i['valor'])}</span></div>")
         with c3.popover("✏️ Editar", width="stretch"):
-            formulario_calculadora(b, tipo, i)
+            formulario_calculadora(b, tipo, i, grupo=grupo)
         if c4.button("🗑️", key=f"calc_exc_{i['id']}", help="Excluir", width="stretch"):
             b.excluir_item_calculadora(i["id"])
             st.toast(f"{i['nome']} excluído.", icon="🗑️")
             st.rerun()
-    with st.expander("➕ Adicionar " + ("saldo ou entrada" if tipo == "saldo" else "conta"), expanded=not itens):
-        formulario_calculadora(b, tipo)
+    rotulo = {"saldo": "saldo ou entrada", "conta": "conta"}.get(tipo) or (
+        "reserva" if grupo == "Reserva" else "gasto extra")
+    with st.expander("➕ Adicionar " + rotulo, expanded=not itens):
+        formulario_calculadora(b, tipo, grupo=grupo)
 
 
-def formulario_calculadora(b, tipo, item=None):
+def formulario_calculadora(b, tipo, item=None, grupo=None):
     item = item or {}
-    k = f"{tipo}_{item.get('id', 'novo')}"
-    exemplo = "Ex.: Salário, Saldo da conta" if tipo == "saldo" else "Ex.: Aluguel, Luz, Internet"
+    k = f"{tipo}_{grupo or ''}_{item.get('id', 'novo')}"
+    exemplo = {"saldo": "Ex.: Salário, Saldo da conta", "conta": "Ex.: Aluguel, Luz, Internet"}.get(tipo) or (
+        "Ex.: Reserva de emergência, Viagem" if grupo == "Reserva" else "Ex.: Presente, Conserto do carro")
     with st.form(f"calc_{k}", clear_on_submit=not item, border=False):
         nome = st.text_input("Nome", value=item.get("nome", ""), placeholder=exemplo, key=f"calc_nome_{k}")
         if tipo == "conta":
@@ -1306,10 +1358,14 @@ def formulario_calculadora(b, tipo, item=None):
         if c2 is not None:
             dia = c2.number_input("Vence dia", min_value=1, max_value=31, step=1, value=item.get("dia"),
                                   placeholder="opcional", key=f"calc_dia_{k}")
+        novo_grupo = grupo
+        if tipo == "destino" and item:
+            novo_grupo = st.radio("Tipo", b.GRUPOS_DESTINO, horizontal=True, key=f"calc_grupo_{k}",
+                                  index=b.GRUPOS_DESTINO.index(item.get("grupo") or "Reserva"))
         ok = st.form_submit_button("Salvar" if item else "Adicionar", type="primary")
     if ok:
         try:
-            b.salvar_item_calculadora(tipo, nome, valor, dia, item_id=item.get("id"))
+            b.salvar_item_calculadora(tipo, nome, valor, dia, item_id=item.get("id"), grupo=novo_grupo)
             st.toast("Salvo.", icon="✅")
             st.rerun()
         except ValueError as e:

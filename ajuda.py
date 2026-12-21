@@ -98,6 +98,8 @@ PAGINAS = {
         "Em **Contas do mês**, coloque aluguel, luz, internet, cartão… O dia do vencimento é opcional.",
         "Para mudar um valor, clique em **Editar**; para tirar da lista, clique na 🗑️.",
         "Já importou extratos? Abra **Contas que se repetem nos seus extratos** e traga as contas fixas.",
+        "Na aba **Usar a sobra**, diga para onde vai o que sobrou: **reservas** (guardar) ou **gastos extras**. "
+        "O gráfico mostra quanto já tem destino e quanto ainda está livre.",
         "A calculadora é só para planejar: ela não mexe nos seus lançamentos.",
     ]),
     "contas": ("Cada banco ou conta que você usa. Dê nomes fáceis e veja o que entrou e saiu em cada uma.", [
@@ -253,7 +255,9 @@ FAQ = [
      "Abra **🧮 Calculadora**. Em **Saldo e entradas**, coloque quanto tem (ou vai receber). Em **Contas do mês**, "
      "coloque cada conta a pagar. O app mostra quanto sobra ou falta e um gráfico de pizza.\n\n"
      "Para corrigir um valor, clique em **Editar** ao lado dele; para tirar, clique na 🗑️. "
-     "A calculadora não muda seus lançamentos: é só para planejar."),
+     "A calculadora não muda seus lançamentos: é só para planejar.\n\n"
+     "Sobrou dinheiro? Na aba **🎯 Usar a sobra**, cadastre reservas (o que vai guardar) e gastos extras. "
+     "O app mostra quanto ainda está livre e avisa se os planos passarem da sobra."),
 ]
 
 

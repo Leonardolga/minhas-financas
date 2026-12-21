@@ -71,3 +71,19 @@ def test_calculadora_sobra_e_falta():
     d = G.dados_calculadora(itens)
     assert list(d["fatia"]) == ["Saldo cobre", "Falta"] and list(d["valor"]) == [3000, 500]
     assert G.dados_calculadora([]).empty
+
+
+def test_destinos_da_sobra():
+    itens = [{"tipo": "saldo", "nome": "Salário", "valor": 3000}, {"tipo": "conta", "nome": "Aluguel", "valor": 2000},
+             {"tipo": "destino", "nome": "Presente", "valor": 200, "grupo": "Gasto extra"},
+             {"tipo": "destino", "nome": "Reserva", "valor": 500, "grupo": "Reserva"}]
+    r = G.resumo_calculadora(itens)
+    assert (r["sobra"], r["destinos"], r["livre"]) == (1000, 700, 300)
+    d = G.dados_destinos(itens)
+    assert list(d["fatia"]) == ["Reserva", "Presente", "Ainda livre"] and d["valor"].sum() == 1000
+    G.grafico_destinos(d, "#fff", "#000").to_dict()
+    itens.append({"tipo": "destino", "nome": "Viagem", "valor": 600, "grupo": "Reserva"})
+    d = G.dados_destinos(itens)
+    assert G.resumo_calculadora(itens)["livre"] == -300
+    assert d["fatia"].iloc[-1] == "Passou da sobra" and d["valor"].iloc[-1] == 300
+    G.grafico_destinos(d, "#fff", "#000").to_dict()

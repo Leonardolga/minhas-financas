@@ -358,8 +358,11 @@ def resumo_calculadora(itens):
     """Soma o saldo e as contas cadastrados. Sobra > 0 = sobrou; < 0 = faltou."""
     saldo = round(sum(i["valor"] for i in itens if i["tipo"] == "saldo"), 2)
     contas = round(sum(i["valor"] for i in itens if i["tipo"] == "conta"), 2)
-    return {"saldo": saldo, "contas": contas, "sobra": round(saldo - contas, 2),
-            "pct_contas": contas / saldo if saldo else None}
+    destinos = round(sum(i["valor"] for i in itens if i["tipo"] == "destino"), 2)
+    sobra = round(saldo - contas, 2)
+    return {"saldo": saldo, "contas": contas, "sobra": sobra,
+            "pct_contas": contas / saldo if saldo else None,
+            "destinos": destinos, "livre": round(max(sobra, 0) - destinos, 2)}
 
 
 def dados_calculadora(itens):
@@ -403,5 +406,49 @@ def grafico_calculadora(d, cor_texto, cor_fundo):
                                           symbolType="circle", symbolSize=160, labelLimit=0, labelColor=cor_texto)),
         tooltip=[alt.Tooltip("fatia:N", title="Item"), alt.Tooltip("valor_txt:N", title="Valor"),
                  alt.Tooltip("pct_txt:N", title="Do total")],
+    )
+    return pizza.properties(height=2 * 130 + 40 + 26 * len(grupos), padding={"top": 8, "bottom": 8})
+
+
+CORES_DESTINO = {"Reserva": VERDE, "Gasto extra": LARANJA, "Ainda livre": CINZA, "Passou da sobra": VERMELHO}
+
+
+def dados_destinos(itens):
+    """Como a sobra está sendo dividida: uma fatia por destino (reserva = verde, gasto extra = laranja)
+    + o que ainda está livre (cinza). Se os destinos passam da sobra, a parte que passou fica vermelha."""
+    r = resumo_calculadora(itens)
+    destinos = sorted((i for i in itens if i["tipo"] == "destino"),
+                      key=lambda i: (i.get("grupo") != "Reserva", -i["valor"]))
+    if not destinos and r["sobra"] <= 0:
+        return pd.DataFrame(columns=["fatia", "grupo", "valor", "valor_txt", "pct_txt", "ordem"])
+    linhas = [(i["nome"], i.get("grupo") or "Reserva", i["valor"]) for i in destinos]
+    if r["livre"] > 0:
+        linhas.append(("Ainda livre", "Ainda livre", r["livre"]))
+    elif r["livre"] < 0:
+        linhas.append(("Passou da sobra", "Passou da sobra", -r["livre"]))
+    d = pd.DataFrame(linhas, columns=["fatia", "grupo", "valor"])
+    base = max(r["sobra"], r["destinos"]) or 1
+    d["valor_txt"] = d["valor"].map(brl)
+    d["pct_txt"] = (d["valor"] / base * 100).map(lambda v: "<1%" if v < 1 else f"{v:.0f}%")
+    d["ordem"] = range(len(d))
+    return d
+
+
+def grafico_destinos(d, cor_texto, cor_fundo):
+    """Pizza da sobra. 'Passou da sobra' não vira fatia: o app avisa em texto."""
+    fatias = d[d["grupo"] != "Passou da sobra"]
+    grupos = [g for g in CORES_DESTINO if g in set(fatias["grupo"])]
+    legenda = {g: f"{g} · {brl(d.loc[d['grupo'] == g, 'valor'].sum())}" for g in grupos}
+    rotulos = [legenda[g] for g in grupos]
+    fatias = fatias.assign(legenda=fatias["grupo"].map(legenda))
+    pizza = alt.Chart(fatias).mark_arc(outerRadius=130, stroke=cor_fundo, strokeWidth=2).encode(
+        theta=alt.Theta("valor:Q", stack=True),
+        order=alt.Order("ordem:Q"),
+        color=alt.Color("legenda:N", sort=rotulos,
+                        scale=alt.Scale(domain=rotulos, range=[CORES_DESTINO[g] for g in grupos]),
+                        legend=alt.Legend(title=None, orient="bottom", direction="vertical", labelFontSize=13,
+                                          symbolType="circle", symbolSize=160, labelLimit=0, labelColor=cor_texto)),
+        tooltip=[alt.Tooltip("fatia:N", title="Destino"), alt.Tooltip("valor_txt:N", title="Valor"),
+                 alt.Tooltip("pct_txt:N", title="Da sobra")],
     )
     return pizza.properties(height=2 * 130 + 40 + 26 * len(grupos), padding={"top": 8, "bottom": 8})

@@ -296,6 +296,10 @@ class Banco:
                 con.execute("CREATE TABLE IF NOT EXISTS calculadora (id INTEGER PRIMARY KEY, tipo TEXT NOT NULL,"
                             " nome TEXT NOT NULL, valor REAL NOT NULL, dia INTEGER, criado TEXT NOT NULL)")
                 con.execute("PRAGMA user_version = 15")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 16:
+                if "grupo" not in [c[1] for c in con.execute("PRAGMA table_info(calculadora)")]:
+                    con.execute("ALTER TABLE calculadora ADD COLUMN grupo TEXT")
+                con.execute("PRAGMA user_version = 16")
             self._sincronizar_comunidade(con)
 
     def _migrar_v13(self, con):
@@ -338,29 +342,36 @@ class Banco:
             con.execute("DELETE FROM metas WHERE id = ?", (meta_id,))
 
     # ---------- Calculadora (saldo x contas do mês) ----------
-    TIPOS_CALC = ("saldo", "conta")
+    TIPOS_CALC = ("saldo", "conta", "destino")
+    GRUPOS_DESTINO = ("Reserva", "Gasto extra")
 
     def listar_calculadora(self):
         with self._conexao() as con:
             return [dict(r) for r in con.execute(
                 "SELECT * FROM calculadora ORDER BY tipo, dia IS NULL, dia, id")]
 
-    def salvar_item_calculadora(self, tipo, nome, valor, dia=None, item_id=None):
+    def salvar_item_calculadora(self, tipo, nome, valor, dia=None, item_id=None, grupo=None):
         if tipo not in self.TIPOS_CALC:
             raise ValueError("Tipo inválido.")
         nome = (nome or "").strip()
         if not nome:
-            raise ValueError("Dê um nome, por exemplo " + ("Salário." if tipo == "saldo" else "Aluguel."))
+            raise ValueError("Dê um nome, por exemplo " + {"saldo": "Salário.", "conta": "Aluguel.", "destino": "Reserva de emergência."}[tipo])
         if valor is None or valor <= 0:
             raise ValueError("O valor precisa ser maior que zero.")
         if dia is not None and not 1 <= int(dia) <= 31:
             raise ValueError("O dia do vencimento vai de 1 a 31.")
-        valores = (tipo, nome, round(float(valor), 2), int(dia) if dia else None)
+        if tipo == "destino":
+            grupo = grupo if grupo in self.GRUPOS_DESTINO else self.GRUPOS_DESTINO[0]
+        else:
+            grupo = None
+        valores = (tipo, nome, round(float(valor), 2), int(dia) if dia else None, grupo)
         with self._conexao() as con:
             if item_id:
-                con.execute("UPDATE calculadora SET tipo=?, nome=?, valor=?, dia=? WHERE id=?", valores + (item_id,))
+                con.execute("UPDATE calculadora SET tipo=?, nome=?, valor=?, dia=?, grupo=? WHERE id=?",
+                            valores + (item_id,))
                 return item_id
-            return con.execute("INSERT INTO calculadora (tipo, nome, valor, dia, criado) VALUES (?, ?, ?, ?, ?)",
+            return con.execute("INSERT INTO calculadora (tipo, nome, valor, dia, grupo, criado)"
+                               " VALUES (?, ?, ?, ?, ?, ?)",
                                valores + (date.today().isoformat(),)).lastrowid
 
     def excluir_item_calculadora(self, item_id):

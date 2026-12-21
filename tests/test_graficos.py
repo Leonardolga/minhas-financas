@@ -1,0 +1,58 @@
+import sys
+from datetime import date
+from pathlib import Path
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import graficos as G  # noqa: E402
+import insights as I  # noqa: E402
+
+
+def _l(d, desc, valor, cat, tipo="saida", pessoa=None, conta_id=None):
+    return {"data": d, "descricao": desc, "valor": valor, "tipo": tipo, "categoria": cat, "pessoa": pessoa,
+            "interna": 0, "conta_id": conta_id}
+
+
+def test_ritmo_media_e_previsao():
+    lancs = [_l(date(2026, m, d), "MERCADO", 100, "Mercado") for m in (4, 5, 6) for d in (5, 20)]
+    g = I.gastos_detalhados(lancs, [], [])
+    d, n = G.dados_ritmo(g, 2026, 6, {"dia": 10, "ate_agora": 100, "previsto": 200})
+    assert n == 2
+    media = d[d["serie"] == "Média dos meses anteriores"]
+    assert media[media["dia"] == 30]["valor"].iloc[0] == 200
+    assert d[d["serie"] == "Previsão"].empty  # previsão só no mês corrente
+
+
+def test_mapa_compara_com_a_media_da_categoria():
+    df = pd.DataFrame([{"ano": 2026, "mes": m, "tipo": "saida", "categoria": "Lazer", "valor": v}
+                       for m, v in ((1, 100), (2, 100), (3, 400))])
+    d, ordem = G.dados_mapa(df, [(2026, 1, "jan"), (2026, 2, "fev"), (2026, 3, "mar")])
+    assert ordem == ["Lazer"]
+    assert round(d[d["mes"] == "mar"]["dif"].iloc[0], 2) == 1.0  # 400 contra média 200 → +100%
+    assert round(d[d["mes"] == "jan"]["dif"].iloc[0], 2) == -0.5
+
+
+def test_saldo_das_contas_para_tras():
+    conta = {"id": 1, "nome": "Caixa", "saldo": 1000.0, "saldo_data": "2026-03-31"}
+    lancs = [_l(date(2026, 2, 10), "SALARIO", 500, "Salário", tipo="entrada", conta_id=1),
+             _l(date(2026, 3, 10), "MERCADO", 200, "Mercado", conta_id=1)]
+    d = G.saldo_das_contas([conta], lancs, [(2026, 1), (2026, 2), (2026, 3)])
+    assert list(d["saldo"]) == [1200.0, 1200.0, 1000.0][-len(d):]
+    assert list(d["rotulo"]) == ["fev/26", "mar/26"]  # janeiro é antes do primeiro lançamento
+
+
+def test_pix_recebido_positivo_enviado_negativo():
+    df = pd.DataFrame([{"pessoa": "Ana", "tipo": "entrada", "valor": 50.0},
+                       {"pessoa": "Ana", "tipo": "saida", "valor": 20.0},
+                       {"pessoa": "Rui", "tipo": "saida", "valor": 10.0}])
+    d = G.dados_pix(df)
+    assert set(zip(d["pessoa"], d["valor"])) == {("Ana", 50.0), ("Ana", -20.0), ("Rui", -10.0)}
+
+
+def test_meta_no_tempo():
+    meta = {"alvo": 1000, "inicial": 100, "usar_poupanca": 1, "criada": "2026-01-01", "prazo": "2026-12-31"}
+    lancs = [_l(date(2026, 1, 15), "POUPANCA", 50, "Poupança"), _l(date(2026, 2, 15), "POUPANCA", 50, "Poupança")]
+    d = G.dados_meta(meta, lancs, date(2026, 2, 20))
+    assert list(d[d["serie"] == "Juntado"]["valor"]) == [150, 200]
+    assert list(d[d["serie"] == "Caminho até a meta"]["valor"]) == [100, 1000]

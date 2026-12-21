@@ -52,6 +52,8 @@ PAGINAS = {
         "**Verde** quer dizer que melhorou (gastou menos ou recebeu mais). **Vermelho**, que piorou.",
         "Clique numa linha da tabela para ver os lançamentos daquela categoria.",
         "A aba **💳 Cartão de crédito** mostra o que tem dentro da fatura (precisa importar a fatura).",
+        "**Ritmo do mês**: se a linha azul passa da cinza, você está gastando mais rápido que o normal.",
+        "No mapa de calor, :orange[laranja] é mês acima da média daquela categoria e :blue[azul], abaixo.",
     ]),
     "insights": ("Avisos automáticos: gastos acima do normal, contas que se repetem e onde dá para economizar.", [
         "Os avisos comparam o mês escolhido com a média dos 3 meses anteriores.",

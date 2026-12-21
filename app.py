@@ -18,6 +18,7 @@ import backup
 import cofre
 import dicas
 import faturas
+import graficos
 import importador
 import insights
 import perfis
@@ -870,48 +871,19 @@ def grafico_orcamento(cat, orc, b):
 
 
 def mapa_calor(df, ano, mes, meses=12):
-    """Categorias de despesa (linhas) x meses (colunas), cor mais forte = gasto maior."""
+    """Categorias de despesa (linhas) x meses (colunas). A cor compara cada mês com a média da própria
+    categoria: laranja = acima do normal, azul = abaixo, cinza = perto da média."""
     serie = analise.serie_mensal(df, ano, mes, meses)
     meses_mapa = list(zip(serie["ano"], serie["mes"], serie["rotulo"]))
-    sai = df[df["tipo"] == "saida"]
-    linhas = []
-    for a, m, rot in meses_mapa:
-        g = sai[(sai["ano"] == a) & (sai["mes"] == m)].groupby("categoria")["valor"].sum()
-        for c, v in g.items():
-            linhas.append({"categoria": c, "mes": rot, "valor": float(v)})
-    if not linhas:
+    d, ordem = graficos.dados_mapa(df, meses_mapa)
+    if d.empty:
         st.info("Sem despesas no período.")
         return
-    d = pd.DataFrame(linhas)
-    tot = d.groupby("categoria")["valor"].sum().sort_values(ascending=False)
-    if len(tot) > 10:  # até 10 linhas: as maiores e o resto em "Demais"
-        manter = set(tot.index[:9])
-        d["categoria"] = d["categoria"].where(d["categoria"].isin(manter), "Demais")
-        d = d.groupby(["categoria", "mes"], as_index=False)["valor"].sum()
-        ordem_cat = list(tot.index[:9]) + ["Demais"]
-    else:
-        ordem_cat = list(tot.index)
-    ordem_mes = [p[2] for p in meses_mapa]
-    d["categoria"] = d["categoria"].map(visual.rotulo)
-    ordem_cat = [visual.rotulo(c) for c in ordem_cat]
-    d["valor_txt"] = d["valor"].map(brl)
-    vmax = d["valor"].max()
-    d["curto"] = d["valor"].map(lambda v: f"{v / 1000:.1f} mil".replace(".", ",") if v >= 1000 else f"{v:.0f}")
-    d["claro"] = d["valor"] > vmax * 0.55
-    base = alt.Chart(d).encode(
-        x=alt.X("mes:N", sort=ordem_mes, title=None, axis=alt.Axis(labelAngle=0, orient="top")),
-        y=alt.Y("categoria:N", sort=ordem_cat, title=None, axis=alt.Axis(labelLimit=160)),
-    )
-    celulas = base.mark_rect(cornerRadius=4, stroke=cor_fundo(), strokeWidth=2).encode(
-        color=alt.Color("valor:Q", legend=None,
-                        scale=alt.Scale(range=["#e3effd", "#9dc8f7", "#338ced", "#1b64be", "#0e3d7e"])),
-        tooltip=[alt.Tooltip("categoria:N", title="Categoria"), alt.Tooltip("mes:N", title="Mês"),
-                 alt.Tooltip("valor_txt:N", title="Gasto")])
-    textos = base.mark_text(fontSize=11).encode(
-        text="curto:N",
-        color=alt.condition("datum.claro", alt.value("white"), alt.value("#191919")))
-    st.altair_chart((celulas + textos).properties(height=34 * len(ordem_cat) + 30), width="stretch")
-    st.caption("Quanto mais escura a célula, maior o gasto. Passe o mouse para ver o valor exato.")
+    st.altair_chart(graficos.grafico_mapa(d, ordem, [p[2] for p in meses_mapa], visual.rotulo, tema_escuro(),
+                                          cor_fundo()), width="stretch")
+    st.caption("Cada linha é comparada com a **média da própria categoria** no período: :orange[laranja] = "
+               "gastou mais que o normal (forte = 30% ou mais), :blue[azul] = menos, cinza = perto da média (±10%). "
+               "Passe o mouse para ver os valores.")
 
 
 def tema_escuro():
@@ -1212,6 +1184,10 @@ def pagina_metas():
             c1.markdown(f"#### {m['nome']}")
             c1.progress(pr["pct"], text=f"{brl(pr['juntado'])} de {brl(m['alvo'])} · {pr['pct'] * 100:.0f}%")
             c1.markdown(texto_meta(m, pr))
+            d_meta = graficos.dados_meta(m, lancs, hoje)
+            if (d_meta["serie"] == "Juntado").sum() >= 2 or m.get("prazo"):
+                c1.altair_chart(graficos.grafico_meta(d_meta, float(m["alvo"]), cor_texto(), cor_fundo()),
+                                width="stretch")
             if m["usar_poupanca"]:
                 c1.caption(f"Conta o que já tinha guardado ({brl(m['inicial'])}) mais as transferências para a "
                            f"poupança desde {date.fromisoformat(m['criada']):%d/%m/%Y}.")
@@ -1623,6 +1599,17 @@ def pagina_painel():
 
     # ================= Este mês =================
     with aba_mes:
+        fats_p = [] if conta_filtro() else b.listar_faturas()
+        gastos_p = insights.gastos_detalhados(lancs, fats_p, b.itens_fatura([f["id"] for f in fats_p]))
+        if not gastos_p.empty and atual["tem_dados"]:
+            prev = insights.previsao_mes(gastos_p, ano, mes, date.today(), b.categorias_fixas())
+            d_ritmo, n_media = graficos.dados_ritmo(gastos_p, ano, mes, prev)
+            st.subheader("Ritmo do mês")
+            st.altair_chart(graficos.grafico_ritmo(d_ritmo, cor_texto(), cor_fundo()), width="stretch")
+            st.caption("Gasto somado dia a dia (sem poupança)"
+                       + (f", comparado com a média dos {n_media} meses anteriores" if n_media else "")
+                       + (". O tracejado azul vai até a previsão do fim do mês." if prev else ".")
+                       + " Linha azul acima da cinza = gastando mais rápido que o normal.")
         cat = analise.despesas_por_categoria(df, ano, mes)
         orc = b.obter_orcamento()
         cat_atual = cat[cat["atual"] > 0].copy()
@@ -1680,6 +1667,33 @@ def pagina_painel():
                      alt.Tooltip("valor_txt:N", title="Valor")],
         )
         st.altair_chart(barras.properties(height=300), width="stretch")
+
+        st.subheader("Sobrou ou faltou")
+        st.altair_chart(graficos.grafico_sobra(serie, cor_texto()), width="stretch")
+        st.caption(f"Entradas menos saídas de cada mês. A linha tracejada é a média do período "
+                   f"({brl(float(serie['saldo'].mean()))} por mês).")
+
+        st.subheader("Contas fixas x dia a dia")
+        fats_e = [] if conta_filtro() else b.listar_faturas()
+        gastos_e = insights.gastos_detalhados(lancs, fats_e, b.itens_fatura([f["id"] for f in fats_e]))
+        meses_e = list(zip(serie["ano"], serie["mes"]))
+        d_fx, ent_fx = graficos.dados_fixas_por_mes(gastos_e, meses_e, dict(zip(meses_e, serie["entradas"])),
+                                                    b.categorias_fixas())
+        st.altair_chart(graficos.grafico_fixas_por_mes(d_fx, ent_fx, cor_texto(), cor_fundo()), width="stretch")
+        st.caption("O traço em cada mês marca as entradas: o que fica entre o topo da barra e o traço é o que sobrou.")
+
+        contas_s = [c for c in b.listar_contas() if c["saldo"] is not None and c["saldo_data"]]
+        if conta_filtro():
+            contas_s = [c for c in contas_s if c["id"] == conta_filtro()]
+        if contas_s:
+            todos_l = b.listar_lancamentos()
+            d_s = graficos.saldo_das_contas(contas_s, todos_l, meses_e)
+            if not d_s.empty:
+                st.subheader("Saldo das contas")
+                st.altair_chart(graficos.grafico_saldos(d_s, list(serie["rotulo"]), CORES_CATEGORIAS, cor_fundo()),
+                                width="stretch")
+                st.caption("Saldo no fim de cada mês, calculado para trás a partir do saldo do último extrato "
+                           "importado (OFX). Lançamentos que faltam no app deixam a conta aproximada.")
         with st.expander("Ver tabela mês a mês"):
             st.dataframe(pd.DataFrame({
                 "Mês": serie["rotulo"],
@@ -1720,24 +1734,37 @@ def pagina_painel():
 
     # ================= PIX e pessoas =================
     with aba_pix:
-        mes_df = df[(df["ano"] == ano) & (df["mes"] == mes) & df["pessoa"].notna() & (df["pessoa"] != "")]
-        if mes_df.empty:
-            st.caption("Nenhum PIX ou transferência neste mês.")
+        periodo_pix = st.segmented_control("Período", ["Este mês", f"Ano de {ano}"], default="Este mês",
+                                           key="pix_periodo", label_visibility="collapsed")
+        com_pessoa = df[df["pessoa"].notna() & (df["pessoa"] != "") & (df["ano"] == ano)]
+        if periodo_pix != f"Ano de {ano}":
+            com_pessoa = com_pessoa[com_pessoa["mes"] == mes]
+            titulo_p = f"{MESES[mes - 1]}/{ano}"
         else:
-            st.subheader(f"PIX e transferências · {MESES[mes - 1]}/{ano}")
-            tab = (mes_df.assign(rec=mes_df["valor"].where(mes_df["tipo"] == "entrada", 0),
-                                 env=mes_df["valor"].where(mes_df["tipo"] == "saida", 0))
+            titulo_p = f"{ano} inteiro"
+        if com_pessoa.empty:
+            st.caption("Nenhum PIX ou transferência no período.")
+        else:
+            st.subheader(f"PIX e transferências · {titulo_p}")
+            rec = float(com_pessoa[com_pessoa["tipo"] == "entrada"]["valor"].sum())
+            env = float(com_pessoa[com_pessoa["tipo"] == "saida"]["valor"].sum())
+            c1, c2 = st.columns(2)
+            c1.metric("Recebido", brl(rec))
+            c2.metric("Enviado", brl(env))
+            d_pix = graficos.dados_pix(com_pessoa[["pessoa", "tipo", "valor"]])
+            st.altair_chart(graficos.grafico_pix(d_pix, cor_texto()), width="stretch")
+            st.caption("As 8 pessoas com mais movimento. Recebido para a direita, enviado para a esquerda.")
+            tab = (com_pessoa.assign(rec=com_pessoa["valor"].where(com_pessoa["tipo"] == "entrada", 0),
+                                     env=com_pessoa["valor"].where(com_pessoa["tipo"] == "saida", 0))
                    .groupby("pessoa").agg(rec=("rec", "sum"), env=("env", "sum"), n=("valor", "size"))
                    .assign(tot=lambda x: x["rec"] + x["env"]).sort_values("tot", ascending=False))
-            c1, c2 = st.columns(2)
-            c1.metric("Recebido por PIX/transferência", brl(tab["rec"].sum()))
-            c2.metric("Enviado por PIX/transferência", brl(tab["env"].sum()))
-            st.dataframe(pd.DataFrame({
-                "Pessoa / empresa": tab.index,
-                "Recebido": [brl(v) if v else "–" for v in tab["rec"]],
-                "Enviado": [brl(v) if v else "–" for v in tab["env"]],
-                "Qtd.": tab["n"].values,
-            }), hide_index=True, width="stretch")
+            with st.expander(f"Ver todas as {len(tab)} pessoas"):
+                st.dataframe(pd.DataFrame({
+                    "Pessoa / empresa": tab.index,
+                    "Recebido": [brl(v) if v else "–" for v in tab["rec"]],
+                    "Enviado": [brl(v) if v else "–" for v in tab["env"]],
+                    "Qtd.": tab["n"].values,
+                }), hide_index=True, width="stretch")
 
 
 def pagina_importar():

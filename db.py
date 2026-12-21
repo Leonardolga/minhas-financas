@@ -1169,6 +1169,28 @@ class Banco:
                 con.execute("UPDATE lancamentos SET pessoa = ? WHERE id = ?",
                             (pessoa.strip() or None, lancamento_id))
 
+    def mudar_categoria_lancamentos(self, ids, categoria_id):
+        """Troca a categoria de vários lançamentos de uma vez. Só muda os do mesmo tipo da categoria
+        (uma categoria de saída não vai para uma entrada). Devolve quantos mudaram."""
+        ids = [int(i) for i in ids]
+        if not ids:
+            return 0
+        with self._conexao() as con:
+            r = con.execute("SELECT tipo FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
+            if not r:
+                raise ValueError("Categoria não encontrada.")
+            marcas = ",".join("?" * len(ids))
+            cur = con.execute(f"UPDATE lancamentos SET categoria_id = ? WHERE tipo = ? AND id IN ({marcas})",
+                              (categoria_id, r[0], *ids))
+            return cur.rowcount
+
+    def excluir_lancamentos(self, ids):
+        ids = [int(i) for i in ids]
+        if not ids:
+            return
+        with self._conexao() as con:
+            con.execute(f"DELETE FROM lancamentos WHERE id IN ({','.join('?' * len(ids))})", ids)
+
     def excluir_lancamento(self, lancamento_id):
         with self._conexao() as con:
             con.execute("DELETE FROM lancamentos WHERE id = ?", (lancamento_id,))

@@ -262,3 +262,14 @@ def test_calculadora_destinos_da_sobra(b):
     assert {i["nome"]: i["grupo"] for i in b.listar_calculadora()}["Presente da mãe"] == "Reserva"
     b.excluir_item_calculadora(r)
     assert "Reserva de emergência" not in {i["nome"] for i in b.listar_calculadora()}
+
+
+def test_mudar_categoria_de_varios(b):
+    a = b.criar_lancamento(date(2026, 12, 5), "PG *99 RIDE", 20, "saida", cat(b, "Outras despesas"))
+    c = b.criar_lancamento(date(2026, 12, 6), "PG *99 RIDE", 25, "saida", cat(b, "Outras despesas"))
+    e = b.criar_lancamento(date(2026, 12, 6), "Reembolso", 30, "entrada", cat(b, "Outras receitas"))
+    assert b.mudar_categoria_lancamentos([a, c, e], cat(b, "Transporte")) == 2  # a entrada não muda
+    por_id = {l["id"]: l["categoria"] for l in b.listar_lancamentos()}
+    assert por_id[a] == por_id[c] == "Transporte" and por_id[e] == "Outras receitas"
+    b.excluir_lancamentos([a, c])
+    assert [l["id"] for l in b.listar_lancamentos()] == [e]

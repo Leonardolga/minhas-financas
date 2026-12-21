@@ -462,18 +462,22 @@ def pagina_lancamentos():
     estilo = (tabela.style
               .format({"Valor": brl, "Data": lambda d: d.strftime("%d/%m" if um_ano else "%d/%m/%Y")})
               .map(lambda v: f"color: {cor_ent if v > 0 else cor_sai}; font-weight: 600", subset=["Valor"]))
-    sel = st.dataframe(estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-row",
-                       key=f"{chave}_tabela",
+    versao_sel = st.session_state.get(f"{chave}_sel_versao", 0)
+    sel = st.dataframe(estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row",
+                       key=f"{chave}_tabela_{versao_sel}",
                        column_config={"Data": st.column_config.Column(width="small"),
                                       "Descrição": st.column_config.TextColumn(width="medium"),
                                       "Tipo": st.column_config.TextColumn(help="Tipo de transação: PIX, boleto, "
                                                                                "débito, transferência...")})
-    st.caption("Azul = entrada, laranja = saída. **Clique numa linha para corrigir a categoria, editar ou excluir.** "
-               "Clique no título de uma coluna para ordenar.")
+    st.caption("Azul = entrada, laranja = saída. **Marque uma linha para corrigir, editar ou excluir. Marque várias "
+               "para trocar a categoria de todas juntas.** Clique no título de uma coluna para ordenar.")
 
-    st.subheader("Editar ou excluir")
     por_id = {l["id"]: l for l in lancs}
-    linhas = sel.selection.rows if sel else []
+    linhas = [r for r in (sel.selection.rows if sel else []) if r < len(lancs)]
+    if len(linhas) >= 2:
+        editar_varios(b, [lancs[r] for r in linhas], chave)
+        return
+    st.subheader("Editar ou excluir")
     id_sel = lancs[linhas[0]]["id"] if linhas and linhas[0] < len(lancs) else None
     escolhido = st.selectbox(
         "Lançamento", list(por_id), index=list(por_id).index(id_sel) if id_sel else None,
@@ -500,6 +504,53 @@ def pagina_lancamentos():
             b.excluir_lancamento(escolhido)
             st.toast("Lançamento excluído.")
             st.rerun()
+
+
+def editar_varios(b, escolhidos, chave):
+    """Várias linhas marcadas na tabela: troca a categoria de todas (ou exclui) de uma vez."""
+    n = len(escolhidos)
+    saidas = [l for l in escolhidos if l["tipo"] == "saida"]
+    entradas = [l for l in escolhidos if l["tipo"] == "entrada"]
+    total = sum(l["valor"] for l in saidas) - sum(l["valor"] for l in entradas)
+    st.subheader(f"{n} lançamentos marcados")
+    with st.container(border=True):
+        st.markdown(f"Somam **{brl(abs(total))}** em {'saídas' if total >= 0 else 'entradas'}"
+                    + (f" ({len(saidas)} saída(s) e {len(entradas)} entrada(s))" if saidas and entradas else "") + ".")
+        tipo = "entrada" if not saidas else "saida"
+        cats = b.listar_categorias(tipo)
+        atuais = {l["categoria"] for l in escolhidos if l["tipo"] == tipo}
+        c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
+        cat_id = c1.selectbox("Nova categoria para todos", [c["id"] for c in cats], index=None,
+                              placeholder="Escolha a categoria",
+                              format_func=lambda i: visual.rotulo(next(c["nome"] for c in cats if c["id"] == i)),
+                              key=f"{chave}_lote_cat")
+        lembrar = st.checkbox("Lembrar nas próximas importações (o app cria uma regra para cada descrição)",
+                              key=f"{chave}_lote_regra")
+        if saidas and entradas:
+            st.caption(f"Como há entradas e saídas marcadas, só as {len(saidas)} saída(s) mudam de categoria.")
+        if c2.button(f"Aplicar a {len(saidas) or len(entradas)}", type="primary", disabled=cat_id is None,
+                     width="stretch", key=f"{chave}_lote_ok"):
+            mudou = b.mudar_categoria_lancamentos([l["id"] for l in escolhidos], cat_id)
+            if lembrar:
+                for desc in {l["descricao"] for l in escolhidos if l["tipo"] == tipo}:
+                    b.aprender_regra(desc, cat_id)
+            b.aplicar_transferencias_internas()
+            nome = next(c["nome"] for c in cats if c["id"] == cat_id)
+            st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
+            st.toast(f"{mudou} lançamento(s) agora em {nome}.", icon="✅")
+            st.rerun()
+        if len(atuais) == 1:
+            st.caption(f"Hoje todos estão em **{visual.rotulo(next(iter(atuais)))}**.")
+        with st.popover(f"🗑️ Excluir os {n}"):
+            st.write(f"Excluir {n} lançamentos? Não dá para desfazer.")
+            if st.button("Sim, excluir", type="primary", key=f"{chave}_lote_exc"):
+                b.excluir_lancamentos([l["id"] for l in escolhidos])
+                st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
+                st.toast(f"{n} lançamentos excluídos.")
+                st.rerun()
+    if st.button("Desmarcar todos", key=f"{chave}_lote_limpar"):
+        st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
+        st.rerun()
 
 
 def pagina_categorias():

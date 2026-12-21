@@ -9,6 +9,9 @@
 ; 64 bits: a preparação roda num cmd de 64 bits (num de 32 bits o Python portátil vinha errado e falhava)
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+; O Python portátil usa "junctions" (atalhos de pasta); com a proteção RedirectionGuard do instalador ligada,
+; o Windows bloqueia esses atalhos (erro 448) e a preparação falhava. O app é instalado só para o usuário, sem admin.
+RedirectionGuard=no
 AppId={{6F2B8C1E-3D4A-4B5C-9E7F-1A2B3C4D5E6F}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
@@ -72,7 +75,7 @@ begin
   begin
     WizardForm.StatusLabel.Caption := 'Preparando o app (baixando o que falta). Pode levar alguns minutos...';
     WizardForm.ProgressGauge.Style := npbstMarquee;
-    if not Exec(ExpandConstant('{cmd}'), '/c "' + ExpandConstant('{app}\preparar.bat') + '"',
+    if not ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c "' + ExpandConstant('{app}\preparar.bat') + '"',
                 ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Codigo) or (Codigo <> 0) then
       SuppressibleMsgBox('Não foi possível terminar a preparação agora (confira a internet).' + #13#10 +
              'Não tem problema: ela será concluída na primeira vez que você abrir o app pelo atalho.' + #13#10 +

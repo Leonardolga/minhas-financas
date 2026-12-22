@@ -632,7 +632,7 @@ def pagina_categorias():
     n_regras = len(b.listar_regras())
     aba_cat, aba_regras, aba_fixas, aba_int, aba_comp = st.tabs(
         ["🏷️ Categorias", f"⚙️ Regras automáticas ({n_regras})", "🧾 Contas fixas", "🔁 Entre contas próprias",
-         "📤 Compartilhar"])
+         "📤 Compartilhar / trazer"])
     with aba_regras:
         secao_regras()
     with aba_fixas:
@@ -707,11 +707,41 @@ def secao_fixas():
         st.rerun()
 
 
+def secao_trazer_regras():
+    """Lê um arquivo de regras (do Compartilhar de outra pessoa, do celular ou preparado para este perfil)."""
+    import json
+    b = banco()
+    st.markdown("**📥 Trazer regras de um arquivo**")
+    arq = st.file_uploader("Arquivo de regras (.json)", type=["json"], key="trazer_regras",
+                           help="Um arquivo de regras: do botão abaixo, de outra pessoa ou preparado para você.")
+    if not arq:
+        return
+    try:
+        dados = json.loads(arq.getvalue().decode("utf-8"))
+    except Exception:
+        st.error("Este arquivo não é um arquivo de regras do app.")
+        return
+    regras = [r for r in dados.get("regras", []) if r.get("padrao") and r.get("categoria")]
+    nomes = dados.get("nomes_internos", [])
+    if regras:
+        st.dataframe(pd.DataFrame({"Quando a descrição tiver": [r["padrao"] for r in regras],
+                                   "Categoria": [visual.rotulo(r["categoria"]) for r in regras],
+                                   "Tipo": ["Entrada" if r.get("tipo") == "entrada" else "Saída" for r in regras]}),
+                     hide_index=True, width="stretch")
+    if nomes:
+        st.caption("Não contam como gasto nem entrada (dinheiro entre contas suas): " + ", ".join(nomes))
+    if st.button(f"Usar estas {len(regras)} regra(s)", type="primary", disabled=not (regras or nomes)):
+        n, nn, mudou = b.importar_regras(dados)
+        st.toast(f"{n} regra(s) e {nn} nome(s) gravados; {mudou} lançamento(s) mudaram de categoria.", icon="✅")
+
+
 def secao_compartilhar():
     """Gera um arquivo só com loja -> categoria para mandar ao responsável pelo app, que junta nas
     regras gerais da próxima versão."""
     import json
     b = banco()
+    secao_trazer_regras()
+    st.divider()
     st.caption("Ajude o app a acertar mais para todo mundo: as lojas que você ensinou (ex.: EMPRESA X → Saúde) "
                "podem entrar nas próximas versões. O arquivo leva **só o nome da loja e a categoria**. "
                "Valores, datas, saldos, entradas e nomes de pessoas (PIX e transferências) nunca vão.")

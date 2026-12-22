@@ -50,7 +50,7 @@ class TelaMais extends StatelessWidget {
       item(Icons.account_balance_outlined, 'Contas', 'Bancos, titular e transferências entre contas',
           () => abrir(const TelaContas(), '')),
       item(Icons.sell_outlined, 'Categorias e regras', null, () => abrir(const TelaCategorias(), 'Categorias')),
-      item(Icons.share_outlined, 'Compartilhar minhas regras', 'Lojas que você ensinou, sem valores nem nomes',
+      item(Icons.share_outlined, 'Compartilhar ou trazer regras', 'Mandar as lojas que você ensinou ou usar regras de um arquivo',
           () => abrir(const TelaCompartilharRegras(), '')),
       grupo('App'),
       item(Icons.cloud_outlined, 'Cópia de segurança', 'Google Drive, criptografada; trazer dados do computador',

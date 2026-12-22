@@ -205,4 +205,25 @@ void main() {
     expect(l.categoria, 'Seguro');
     expect(await b.consertarColados([certo], chaves), 0);
   });
+
+  test('trazer regras de um arquivo (com nomes internos) recategoriza o que estava em PIX', () async {
+    final b = await novoBanco();
+    final pix = (await b.categorias('entrada')).firstWhere((c) => c.nome == 'PIX').id;
+    final ts = [
+      Transacao(DateTime(2026, 3, 5), 'PIX RECEBIDO FULANO INQUILINO TESTE', 900),
+      Transacao(DateTime(2026, 3, 6), 'PIX RECEBIDO CICLANA PARENTE TESTE', 500),
+    ];
+    final ch = chavesImportacao(ts);
+    await b.importar([(ts[0], ch[0], pix), (ts[1], ch[1], pix)], 'Itaú');
+    final r = await b.importarRegras({
+      'regras': [
+        {'padrao': 'FULANO INQUILINO TESTE', 'categoria': 'aluguel recebido', 'tipo': 'entrada'}
+      ],
+      'nomes_internos': ['Ciclana Parente Teste'],
+    });
+    expect(r, (1, 1, 2));
+    final ls = {for (final l in await b.lancamentos(2026, 3)) l.descricao: l.categoria};
+    expect(ls['PIX RECEBIDO FULANO INQUILINO TESTE'], 'Aluguel recebido');
+    expect(ls['PIX RECEBIDO CICLANA PARENTE TESTE'], 'Transferência entre contas');
+  });
 }

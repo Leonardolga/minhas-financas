@@ -161,6 +161,22 @@ def test_regras_gerais_e_pix_com_cartao(b):
     assert c("CRÉDITO LIBERADO PARA CREDICARD AU 5555 PIX", "entrada") == "Transferência entre contas"
 
 
+def test_importar_regras_de_arquivo(b):
+    from datetime import date as d
+    pix = next(c["id"] for c in b.listar_categorias("entrada") if c["nome"] == "PIX")
+    b.criar_lancamento(d(2026, 3, 5), "PIX RECEBIDO FULANO INQUILINO TESTE", 900, "entrada", pix)
+    b.criar_lancamento(d(2026, 3, 6), "PIX RECEBIDO CICLANA PARENTE TESTE", 500, "entrada", pix)
+    n, nn, mudou = b.importar_regras({
+        "regras": [{"padrao": "FULANO INQUILINO TESTE", "categoria": "aluguel recebido", "tipo": "entrada"}],
+        "nomes_internos": ["Ciclana Parente Teste"]})
+    assert (n, nn) == (1, 1) and mudou == 2
+    cats = {c["id"]: c["nome"] for c in b.listar_categorias()}
+    por_desc = {l["descricao"]: l["categoria"] for l in b.listar_lancamentos()}
+    assert por_desc["PIX RECEBIDO FULANO INQUILINO TESTE"] == "Aluguel recebido"
+    assert por_desc["PIX RECEBIDO CICLANA PARENTE TESTE"] == "Transferência entre contas"
+    assert "Aluguel recebido" in cats.values()
+
+
 # ---------------- Contas ----------------
 import importador as I  # noqa: E402
 

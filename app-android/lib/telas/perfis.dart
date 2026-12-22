@@ -151,6 +151,56 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
     }
   }
 
+  /// Lê um arquivo de regras (de outra pessoa, do computador ou preparado para este perfil) e aplica.
+  Future<void> _trazer() async {
+    final e = EstadoScope.of(context);
+    final r = await FilePicker.pickFiles(type: FileType.any);
+    if (r.isEmpty || !mounted) return;
+    Map<String, dynamic> dados;
+    try {
+      dados = jsonDecode(utf8.decode(await r.single.xFile.readAsBytes())) as Map<String, dynamic>;
+    } catch (_) {
+      if (mounted) avisar(context, 'Este arquivo não é um arquivo de regras do app.');
+      return;
+    }
+    final regras = [
+      for (final x in (dados['regras'] as List? ?? const []))
+        if (x is Map && x['padrao'] != null && x['categoria'] != null) x
+    ];
+    final nomes = [for (final n in (dados['nomes_internos'] as List? ?? const [])) if (n is String) n];
+    if (!mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        title: Text('Usar ${qtd(regras.length, 'regra')}?'),
+        content: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+          for (final x in regras)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text('${x['padrao']} → ${x['categoria']}'),
+            ),
+          if (nomes.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('Não contam como gasto nem entrada: ${nomes.join(', ')}'),
+          ],
+          const SizedBox(height: 8),
+          const Text('O que estiver em "Outras" ou "PIX" e combinar com estas regras muda de categoria.'),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Usar')),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    final (n, nn, mudou) = await e.banco.importarRegras(dados);
+    e.mudou();
+    if (mounted) {
+      avisar(context, '${qtd(n, 'regra')} e ${qtd(nn, 'nome')} gravados; ${qtd(mudou, 'lançamento')} mudou de categoria.');
+    }
+  }
+
   Future<void> _salvar() async {
     final escolhidas = [for (var i = 0; i < _regras!.length; i++) if (!_fora.contains(i)) _regras![i]];
     final hoje = DateTime.now().toIso8601String().substring(0, 10);
@@ -173,7 +223,7 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
   Widget build(BuildContext context) {
     final r = _regras;
     return Scaffold(
-      appBar: AppBar(title: const Text('Compartilhar minhas regras')),
+      appBar: AppBar(title: const Text('Compartilhar ou trazer regras')),
       floatingActionButton: r == null || r.length == _fora.length
           ? null
           : FloatingActionButton.extended(
@@ -183,6 +233,14 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
       body: r == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                child: OutlinedButton.icon(
+                  onPressed: _trazer,
+                  icon: const Icon(Icons.file_download_outlined),
+                  label: const Text('Trazer regras de um arquivo'),
+                ),
+              ),
               const Padding(
                 padding: EdgeInsets.all(16),
                 child: Text('As lojas que você ensinou o app a reconhecer podem ajudar outras pessoas. O arquivo '

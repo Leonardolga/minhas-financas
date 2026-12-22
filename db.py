@@ -748,6 +748,44 @@ class Banco:
                     " ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
                     (json.dumps(sorted(aplicadas), ensure_ascii=False),))
 
+    def importar_regras(self, dados):
+        """Traz regras de um arquivo (o "Compartilhar" do app ou um preparado para a pessoa):
+        {"regras": [{padrao, categoria, tipo}], "nomes_internos": [...]}. Cria as categorias que faltam,
+        grava as regras como escolhas da pessoa e recategoriza os lançamentos que estavam em Outras ou PIX
+        e casam com uma regra nova. Devolve (regras, nomes, lancamentos mudados)."""
+        regras = [r for r in dados.get("regras", []) if r.get("padrao") and r.get("categoria")]
+        with self._conexao() as con:
+            antes = dict(con.execute("SELECT id, categoria_id FROM lancamentos").fetchall())
+        n_regras = 0
+        for r in regras:
+            tipo = r.get("tipo", "saida")
+            nome = maiuscula(r["categoria"].strip())
+            cid = next((c["id"] for c in self.listar_categorias(tipo) if c["nome"] == nome), None)
+            if cid is None:
+                cid = self.criar_categoria(nome, tipo)
+            self.criar_regra(r["padrao"], cid)
+            n_regras += 1
+        n_nomes = 0
+        for n in dados.get("nomes_internos", []):
+            novos = {x.lower() for x in self.nomes_internos()}
+            if n.strip() and n.strip().lower() not in novos:
+                self.adicionar_nome_interno(n)
+                n_nomes += 1
+        with self._conexao() as con:
+            soltas = {r[0] for r in con.execute(
+                "SELECT id FROM categorias WHERE nome IN ('Outras despesas', 'Outras receitas', 'PIX')")}
+            for lid, desc, tipo, cid in con.execute(
+                    "SELECT id, descricao, tipo, categoria_id FROM lancamentos WHERE par_id IS NULL").fetchall():
+                if cid not in soltas:
+                    continue
+                novo = self._sugerir(con, desc, tipo)
+                if novo and novo != cid:
+                    con.execute("UPDATE lancamentos SET categoria_id = ? WHERE id = ?", (novo, lid))
+        self.aplicar_transferencias_internas()
+        with self._conexao() as con:
+            depois = dict(con.execute("SELECT id, categoria_id FROM lancamentos").fetchall())
+        return n_regras, n_nomes, sum(1 for k, v in depois.items() if antes.get(k) != v)
+
     def regras_para_compartilhar(self):
         """Regras que a pessoa ensinou e que podem ir para outros usuários: só loja -> categoria de gasto.
         Ficam de fora: entradas (salário, nomes de quem pagou), PIX e transferências (nomes de pessoas),

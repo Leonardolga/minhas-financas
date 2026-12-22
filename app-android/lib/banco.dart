@@ -315,6 +315,50 @@ class Banco {
         conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
+  /// Traz regras de um arquivo (o "Compartilhar" do app, do computador ou preparado para a pessoa):
+  /// {"regras": [{padrao, categoria, tipo}], "nomes_internos": [...]}. Cria as categorias que faltam, grava as
+  /// regras como escolhas da pessoa e recategoriza o que estava em Outras ou PIX. Igual ao computador.
+  /// Devolve (regras, nomes, lançamentos que mudaram de categoria).
+  Future<(int, int, int)> importarRegras(Map<String, dynamic> dados) async {
+    Future<Map<int, int>> fotografia() async => {
+          for (final l in await db.query('lancamentos', columns: ['id', 'categoria_id']))
+            l['id'] as int: l['categoria_id'] as int
+        };
+    final antes = await fotografia();
+    var nRegras = 0;
+    for (final r in (dados['regras'] as List? ?? const [])) {
+      if (r is! Map || r['padrao'] == null || r['categoria'] == null) continue;
+      final tipo = r['tipo'] == 'entrada' ? 'entrada' : 'saida';
+      final nome = maiuscula((r['categoria'] as String).trim());
+      final c = await db.query('categorias', where: 'nome = ? AND tipo = ?', whereArgs: [nome, tipo]);
+      final cid = c.isNotEmpty ? c.first['id'] as int : await criarCategoria(nome, tipo);
+      final p = normalizar(r['padrao'] as String);
+      if (p.replaceAll('*', '').length < 2) continue;
+      await db.delete('regras', where: 'padrao = ?', whereArgs: [p]);
+      await db.insert('regras', {'padrao': p, 'categoria_id': cid, 'automatica': 0});
+      nRegras++;
+    }
+    var nNomes = 0;
+    for (final n in (dados['nomes_internos'] as List? ?? const [])) {
+      if (n is String && await adicionarNomeInterno(n)) nNomes++;
+    }
+    final soltas = {
+      for (final c in await db.rawQuery(
+          "SELECT id FROM categorias WHERE nome IN ('Outras despesas', 'Outras receitas', 'PIX')"))
+        c['id'] as int
+    };
+    final internos = await _internosNorm();
+    for (final l in await db.query('lancamentos', where: 'par_id IS NULL')) {
+      if (!soltas.contains(l['categoria_id'])) continue;
+      final novo = await categoriaPara(l['descricao'] as String, l['tipo'] as String, internos: internos);
+      if (novo != l['categoria_id']) {
+        await db.update('lancamentos', {'categoria_id': novo}, where: 'id = ?', whereArgs: [l['id']]);
+      }
+    }
+    final depois = await fotografia();
+    return (nRegras, nNomes, depois.entries.where((e) => antes[e.key] != e.value).length);
+  }
+
   Future<void> excluirRegra(int id) => db.delete('regras', where: 'id = ?', whereArgs: [id]);
 
   /// Categoria sugerida pela descrição (null se nenhuma regra casa).

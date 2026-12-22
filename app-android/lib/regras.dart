@@ -58,6 +58,23 @@ const regrasIniciais = [
   ['RENDIMENTO*', 'Rendimentos'], ['REND PAGO', 'Rendimentos'],
 ];
 
+/// Regras que chegaram depois (as mesmas de regras_comunidade.json do computador). Entram uma vez em
+/// cada perfil, só se o padrão ainda não tem regra, e podem criar a categoria. Nunca mudam o que já foi lançado.
+const regrasNovas = [
+  ['CREDICARD', 'Cartão de crédito'], ['ITAU VISA', 'Cartão de crédito'], ['CPFL', 'Contas e serviços'],
+  ['FORCA LUZ', 'Contas e serviços'], ['ENERGIA', 'Contas e serviços'], ['JUROS', 'Contas e serviços'],
+  ['SEGURO', 'Seguro'], ['PLANO DE SAUDE', 'Saúde'], ['CENTRO MEDIC*', 'Saúde'], ['RECEITA FEDERAL', 'Impostos'],
+  ['DARF', 'Impostos'], ['SAQUE', 'Saque em dinheiro'], ['CAPITALIZACAO', 'Poupança'], ['MAGALU*', 'Compras'],
+  ['MERCADAO', 'Mercado'],
+];
+
+/// "PIX ENVIADO COM CARTÃO …" e o "CRÉDITO LIBERADO PARA CREDICARD … PIX" que vem junto: os dois se anulam
+/// no extrato e o gasto de verdade aparece depois na fatura do cartão.
+bool pixComCartao(String descricao) {
+  final d = normalizar(descricao);
+  return d.contains('PIX ENVIADO COM CARTAO') || (d.contains('CREDITO LIBERADO') && d.contains('PIX'));
+}
+
 final _letra = RegExp(r'[A-Z0-9]');
 
 /// A regra casa com a descrição (já normalizada)? Igual ao app do computador: palavra inteira,
@@ -115,7 +132,7 @@ const _porPalavra = [
   [['ROUPA', 'CALCADO'], '👕'], [['COMBUST', 'GASOLINA'], '⛽'], [['LUZ', 'ENERGIA'], '💡'],
   [['AGUA'], '💧'], [['SEGURO'], '🛡️'], [['IMPOSTO', 'IPTU', 'IPVA'], '🏛️'], [['IGREJA', 'DIZIMO', 'DOACAO'], '🙏'],
   [['FILHO', 'BEBE', 'CRIANCA'], '🍼'], [['CAFE'], '☕'], [['BAR', 'CERVEJA'], '🍺'],
-  [['INVEST'], '📈'], [['EMPRESTIMO', 'FINANCIAMENTO'], '🏦'],
+  [['INVEST'], '📈'], [['SAQUE', 'DINHEIRO'], '💵'], [['EMPRESTIMO', 'FINANCIAMENTO'], '🏦'],
 ];
 
 String iconeCategoria(String nome) {

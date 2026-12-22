@@ -164,4 +164,30 @@ void main() {
     final pdf = await relatorioDoMes(b, 2026, 12);
     expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
   });
+
+  test('regras novas (cartões, luz, seguro, impostos, saque) e PIX pago com cartão', () async {
+    final b = await novoBanco();
+    final cats = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    for (final n in ['Seguro', 'Impostos', 'Saque em dinheiro', 'Poupança']) {
+      expect(cats, contains(n));
+    }
+    Future<String> cat(String d, [String tipo = 'saida']) async {
+      final id = await b.categoriaPara(d, tipo);
+      return (await b.categorias()).firstWhere((c) => c.id == id).nome;
+    }
+    expect(await cat('DÉBITO AUTOMÁTICO CREDICARD MC 1111-2222'), 'Cartão de crédito');
+    expect(await cat('DÉBITO AUTOMÁTICO ITAU VISA 3333-4444'), 'Cartão de crédito');
+    expect(await cat('PAGAMENTO DE BOLETO CPFL CIA FORCA LUZ'), 'Contas e serviços');
+    expect(await cat('DÉBITO AUTOMÁTICO SISDEB SEGURO AUTO'), 'Seguro');
+    expect(await cat('PAGAMENTO DE PIX QR RECEITA FEDERAL CODE'), 'Impostos');
+    expect(await cat('SAQUE SAQUE BANCO24H 123456789'), 'Saque em dinheiro');
+    expect(await cat('PAGAMENTO DE CAP PIC 3/60 CAPITALIZAÇÃO'), 'Poupança');
+    expect(await cat('COMPRA DÉBITO ELCSS MERCADAO 0101'), 'Mercado');
+    expect(await cat('PIX ENVIADO COM CARTÃO FULANO DE TAL'), 'Transferência entre contas');
+    expect(await cat('CRÉDITO LIBERADO PARA CREDICARD AU 5555 PIX', 'entrada'), 'Transferência entre contas');
+    // a regra só entra uma vez: se a pessoa apagar, não volta
+    final seguro = (await b.regras()).firstWhere((r) => r.padrao == 'SEGURO');
+    await b.excluirRegra(seguro.id);
+    expect((await b.regras()).where((r) => r.padrao == 'SEGURO'), isEmpty);
+  });
 }

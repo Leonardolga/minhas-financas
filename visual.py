@@ -32,7 +32,7 @@ ICONES_POR_PALAVRA = [
     (("bar", "cerveja", "bebida"), "🍺"), (("restaurante", "lanche", "comida", "ifood", "delivery"), "🍽️"),
     (("cinema", "filme", "show", "teatro"), "🎬"), (("musica", "spotify"), "🎵"),
     (("manutencao", "reforma", "conserto", "obra", "ferramenta"), "🔧"), (("investimento", "acoes", "tesouro"), "📈"),
-    (("emprestimo", "financiamento", "divida", "juros"), "🏦"), (("tarifa", "banco"), "🏦"),
+    (("emprestimo", "financiamento", "divida", "juros"), "🏦"), (("tarifa", "banco"), "🏦"), (("saque", "dinheiro"), "💵"),
     (("freela", "extra", "bico", "venda"), "🤝"), (("reembolso", "devolucao"), "↩️"),
 ]
 

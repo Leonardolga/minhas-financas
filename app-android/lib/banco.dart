@@ -130,6 +130,7 @@ class Banco {
   /// Só para os testes: usa um banco já aberto (sem criptografia).
   static Future<Banco> paraTeste(Database db) async {
     await _criar(db, versaoBanco);
+    await _sincronizarRegrasNovas(db);
     return Banco._(db);
   }
   final Database db;
@@ -158,6 +159,7 @@ class Banco {
       if (de < 2) await _v2(db);
       if (de < 3) await _v3(db);
     });
+    await _sincronizarRegrasNovas(db);
     return _abertos[arquivo] = Banco._(db);
   }
 
@@ -211,6 +213,24 @@ class Banco {
       final (forma, pessoa) = classificarForma(l['descricao'] as String);
       await db.update('lancamentos', {'forma': forma, 'pessoa': pessoa}, where: 'id = ?', whereArgs: [l['id']]);
     }
+  }
+
+  static Future<void> _sincronizarRegrasNovas(Database db) async {
+    final c = await db.query('config', where: 'chave = ?', whereArgs: ['regras_novas_aplicadas']);
+    final feitas = c.isEmpty ? <String>{} : Set<String>.from(jsonDecode(c.first['valor'] as String) as List);
+    final faltam = [for (final r in regrasNovas) if (!feitas.contains(r[0])) r];
+    if (faltam.isEmpty) return;
+    for (final r in faltam) {
+      await db.insert('categorias', {'nome': r[1], 'tipo': 'saida'}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      final cat = await db.query('categorias', where: 'nome = ? AND tipo = ?', whereArgs: [r[1], 'saida']);
+      final ja = await db.query('regras', where: 'padrao = ?', whereArgs: [r[0]]);
+      if (cat.isNotEmpty && ja.isEmpty) {
+        await db.insert('regras', {'padrao': r[0], 'categoria_id': cat.first['id'], 'automatica': 2});
+      }
+      feitas.add(r[0]);
+    }
+    await db.insert('config', {'chave': 'regras_novas_aplicadas', 'valor': jsonEncode(feitas.toList()..sort())},
+        conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   static Future<void> _criar(Database db, int versao) async {
@@ -461,7 +481,8 @@ class Banco {
       return l.isEmpty ? null : l.first['id'] as int;
     }
 
-    if ((forma == 'PIX' || forma == 'Transferência') && pessoa != null && internos.contains(normalizar(pessoa))) {
+    if (pixComCartao(descricao) ||
+        ((forma == 'PIX' || forma == 'Transferência') && pessoa != null && internos.contains(normalizar(pessoa)))) {
       final l = await db.query('categorias', where: 'interna = 1 AND tipo = ?', whereArgs: [tipo]);
       if (l.isNotEmpty) return l.first['id'] as int;
     }

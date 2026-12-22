@@ -1,1 +1,79 @@
-{"regras": []}
+{
+ "regras": [
+  {
+   "padrao": "CREDICARD",
+   "categoria": "Cartão de crédito",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "ITAU VISA",
+   "categoria": "Cartão de crédito",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "CPFL",
+   "categoria": "Contas e serviços",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "FORCA LUZ",
+   "categoria": "Contas e serviços",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "ENERGIA",
+   "categoria": "Contas e serviços",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "JUROS",
+   "categoria": "Contas e serviços",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "SEGURO",
+   "categoria": "Seguro",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "PLANO DE SAUDE",
+   "categoria": "Saúde",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "CENTRO MEDIC*",
+   "categoria": "Saúde",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "RECEITA FEDERAL",
+   "categoria": "Impostos",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "DARF",
+   "categoria": "Impostos",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "SAQUE",
+   "categoria": "Saque em dinheiro",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "CAPITALIZACAO",
+   "categoria": "Poupança",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "MAGALU*",
+   "categoria": "Compras",
+   "tipo": "saida"
+  },
+  {
+   "padrao": "MERCADAO",
+   "categoria": "Mercado",
+   "tipo": "saida"
+  }
+ ]
+}

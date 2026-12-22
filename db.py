@@ -98,6 +98,13 @@ REGRAS_PADRAO = [
 REGRAS_PADRAO += _regras_pessoais()
 
 
+def pix_com_cartao(descricao):
+    """'PIX ENVIADO COM CARTÃO …' e o 'CRÉDITO LIBERADO PARA CREDICARD … PIX' que vem junto."""
+    from importador import normalizar
+    d = normalizar(descricao)
+    return "PIX ENVIADO COM CARTAO" in d or ("CREDITO LIBERADO" in d and "PIX" in d)
+
+
 def regra_casa(padrao, descricao_normalizada):
     p = padrao.strip()
     inicio, fim = r"\b", r"\b"
@@ -1152,6 +1159,12 @@ class Banco:
         """Usa a regra mais específica (padrão mais longo) que casa com a descrição."""
         from importador import classificar_forma, normalizar, normalizar_texto
 
+        if pix_com_cartao(descricao):
+            # PIX pago com o cartão de crédito: o crédito liberado e o PIX se anulam no extrato;
+            # o gasto de verdade aparece depois na fatura do cartão
+            r = con.execute("SELECT id FROM categorias WHERE interna = 1 AND tipo = ?", (tipo,)).fetchone()
+            if r:
+                return r[0]
         if not ignorar_internos:
             forma, pessoa = classificar_forma(descricao)
             r = con.execute("SELECT valor FROM config WHERE chave = 'nomes_internos'").fetchone()

@@ -144,6 +144,23 @@ def test_regras_da_comunidade(tmp_path, monkeypatch):
     assert nome[b.sugerir_categoria("EMPRESA OMEGA", "saida")] == "Outras despesas"  # apagada não volta
 
 
+def test_regras_gerais_e_pix_com_cartao(b):
+    nome = {c["id"]: c["nome"] for c in b.listar_categorias()}
+
+    def c(desc, tipo="saida"):
+        return nome[b.sugerir_categoria(desc, tipo)]
+    assert c("DÉBITO AUTOMÁTICO CREDICARD MC 1111-2222") == "Cartão de crédito"
+    assert c("DÉBITO AUTOMÁTICO ITAU VISA 3333-4444") == "Cartão de crédito"
+    assert c("PAGAMENTO DE BOLETO CPFL CIA FORCA LUZ") == "Contas e serviços"
+    assert c("DÉBITO AUTOMÁTICO SISDEB SEGURO AUTO") == "Seguro"
+    assert c("PAGAMENTO DE PIX QR RECEITA FEDERAL CODE") == "Impostos"
+    assert c("SAQUE SAQUE BANCO24H 123456789") == "Saque em dinheiro"
+    assert c("PAGAMENTO DE CAP PIC 3/60 CAPITALIZAÇÃO") == "Poupança"
+    assert c("COMPRA DÉBITO ELCSS MERCADAO 0101") == "Mercado"
+    assert c("PIX ENVIADO COM CARTÃO FULANO DE TAL") == "Transferência entre contas"
+    assert c("CRÉDITO LIBERADO PARA CREDICARD AU 5555 PIX", "entrada") == "Transferência entre contas"
+
+
 # ---------------- Contas ----------------
 import importador as I  # noqa: E402
 

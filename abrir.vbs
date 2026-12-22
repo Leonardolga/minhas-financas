@@ -31,7 +31,11 @@ End If
 On Error Resume Next
 If fso.FileExists(pasta & "\app.log") Then fso.DeleteFile pasta & "\app.log", True
 On Error GoTo 0
-sh.Run "cmd /c "".venv\Scripts\python atualizar.py & call preparar.bat & .venv\Scripts\python -m streamlit run app.py --server.port 8501 --server.address 127.0.0.1 --server.headless true --server.showEmailPrompt false --browser.gatherUsageStats false > app.log 2>&1""", 0, False
+' Acesso pelo celular (Ajustes > Celular) ligado: o app aceita a rede de casa; o codigo de acesso e pedido pelo app
+Dim endereco
+endereco = "127.0.0.1"
+If CelularLigado() Then endereco = "0.0.0.0"
+sh.Run "cmd /c "".venv\Scripts\python atualizar.py & call preparar.bat & .venv\Scripts\python -m streamlit run app.py --server.port 8501 --server.address " & endereco & " --server.headless true --server.showEmailPrompt false --browser.gatherUsageStats false > app.log 2>&1""", 0, False
 
 ' Espera o app responder (ate ~3 minutos, por causa da atualizacao e das bibliotecas).
 ' Se nao abrir, avisa e oferece abrir a preparacao com a janela visivel.
@@ -77,4 +81,16 @@ Function LogDizQueSubiu()
         LogDizQueSubiu = (InStr(txt, "127.0.0.1:8501") > 0)
     End If
     On Error GoTo 0
+End Function
+
+Function CelularLigado()
+    Dim f, txt
+    CelularLigado = False
+    On Error Resume Next
+    If fso.FileExists(pasta & "\config.json") Then
+        Set f = fso.OpenTextFile(pasta & "\config.json", 1)
+        txt = f.ReadAll
+        f.Close
+        If InStr(Replace(txt, " ", ""), """celular_ligado"":true") > 0 Then CelularLigado = True
+    End If
 End Function

@@ -17,6 +17,7 @@ import ajuda
 import analise
 import atualizar
 import backup
+import celular
 import cofre
 import dicas
 import faturas
@@ -2861,7 +2862,140 @@ def aviso_recuperacao():
             st.rerun()
 
 
+def e_o_proprio_pc():
+    return st.context.ip_address is None  # o Streamlit dá None para 127.0.0.1
+
+
+def porta_celular():
+    """Quem entra pela rede de casa (celular) precisa do código de acesso. O próprio PC entra direto."""
+    if e_o_proprio_pc() or st.session_state.get("celular_ok"):
+        return
+    cfg = backup.ler_config()
+    if not celular.ligado(cfg) or not celular.tem_codigo(cfg):
+        st.error("O acesso pelo celular está desligado. Ligue em **Ajustes › Celular**, no computador.", icon="📵")
+        st.stop()
+    if celular.token_valido(cfg, st.query_params.get("t")):
+        st.session_state["celular_ok"] = True
+        st.session_state["celular_token"] = st.query_params.get("t")
+        return
+    ip = st.context.ip_address
+    _, meio, _ = st.columns([1, 3, 1])
+    with meio:
+        st.title("💰 Minhas Finanças")
+        st.write("Digite o **código de acesso pelo celular** (o que foi criado em Ajustes › Celular, no computador).")
+        espera = celular.bloqueado(ip)
+        if espera:
+            st.error(f"Muitas tentativas erradas. Tente de novo em {espera // 60 + 1} minuto(s).")
+            st.stop()
+        with st.form("codigo_celular"):
+            codigo = st.text_input("Código de acesso", type="password")
+            if st.form_submit_button("Entrar", type="primary", width="stretch"):
+                cfg = backup.ler_config()
+                if celular.confere_codigo(cfg, codigo, ip):
+                    token = celular.novo_token(cfg)
+                    backup.salvar_config(cfg)
+                    st.session_state["celular_ok"] = True
+                    st.session_state["celular_token"] = token
+                    st.session_state["celular_dica"] = True
+                    st.query_params["t"] = token
+                    st.rerun()
+                st.error("Código errado.")
+    st.stop()
+
+
+def dica_tela_inicial():
+    if st.session_state.pop("celular_dica", False):
+        st.toast("Para não digitar o código de novo: no menu do navegador, toque em **Adicionar à tela inicial**.",
+                 icon="📱", duration="long")
+
+
+def pagina_celular():
+    cabecalho("celular", "Celular")
+    cfg = backup.ler_config()
+    if not e_o_proprio_pc():
+        st.info("Estas opções só podem ser mudadas no próprio computador.", icon="💻")
+        return
+    rodando_na_rede = st.get_option("server.address") in ("0.0.0.0", "::")
+    if not celular.tem_codigo(cfg):
+        st.subheader("1. Crie um código de acesso")
+        st.write("Quem abrir o app pelo celular vai precisar dele. Use pelo menos "
+                 f"{celular.MIN_CODIGO} letras ou números. Os perfis com senha continuam pedindo a senha também.")
+    with st.expander("🔑 Trocar o código de acesso" if celular.tem_codigo(cfg) else "🔑 Criar o código de acesso",
+                     expanded=not celular.tem_codigo(cfg)):
+        with st.form("novo_codigo"):
+            c1 = st.text_input("Código", type="password")
+            c2 = st.text_input("Repita o código", type="password")
+            if st.form_submit_button("Salvar código", type="primary"):
+                if c1 != c2:
+                    st.error("Os dois códigos não são iguais.")
+                else:
+                    try:
+                        backup.salvar_config(celular.definir_codigo(cfg, c1))
+                        st.toast("Código salvo.", icon="✅")
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
+    if not celular.tem_codigo(cfg):
+        return
+
+    ligado = st.toggle("Permitir abrir pelo celular (Wi-Fi de casa)", value=celular.ligado(cfg))
+    if ligado != celular.ligado(cfg):
+        cfg["celular_ligado"] = ligado
+        backup.salvar_config(cfg)
+        st.rerun()
+    if ligado != rodando_na_rede:
+        st.warning("**Falta reiniciar o app** para valer. " + (
+            "Depois de reiniciar, o Windows pode perguntar se o Python pode usar a rede: marque **Redes "
+            "privadas** e clique em **Permitir acesso**." if ligado else ""), icon="🔁")
+        if st.button("🔁 Reiniciar o app agora", type="primary"):
+            reiniciar_app()
+        return
+    if not ligado:
+        return
+
+    url = celular.endereco()
+    if not url:
+        st.error("Não achei o endereço deste computador na rede. Ele está conectado ao Wi-Fi ou ao cabo?")
+        return
+    c1, c2 = st.columns([1, 2])
+    with c1:
+        st.image(celular.qr_svg(url), width=220)
+    with c2:
+        st.markdown(f"**No celular, conectado ao mesmo Wi-Fi:**\n\n"
+                    f"1. Abra a câmera e aponte para o QR code (ou digite `{url}` no navegador).\n"
+                    "2. Digite o código de acesso.\n"
+                    "3. No menu do navegador, toque em **Adicionar à tela inicial**: vira um ícone e abre sem "
+                    "pedir o código de novo.")
+        st.caption("Não abriu? Confira se o celular está no mesmo Wi-Fi e se, no Windows, essa rede está como "
+                   "**Privada** (Configurações › Rede e Internet › Wi-Fi › nome da rede). Se ao reiniciar o "
+                   "Windows perguntou sobre o firewall e você negou, refaça em Firewall do Windows › Permitir um "
+                   "aplicativo › Python.")
+    n = len(cfg.get("celular_tokens", []))
+    st.divider()
+    st.write(f"**Celulares conectados:** {n}")
+    if n and st.button("Desconectar todos os celulares",
+                       help="Eles vão precisar digitar o código de novo. Use se perder um celular."):
+        backup.salvar_config(celular.desconectar_todos(cfg))
+        st.rerun()
+
+
+def reiniciar_app():
+    import os
+    import subprocess
+    import threading
+    if os.name != "nt":
+        st.info("Feche o app e abra de novo pelo atalho.")
+        return
+    pasta = str(perfis.PASTA_APP)
+    subprocess.Popen('cmd /c timeout /t 3 /nobreak >nul & wscript "' + pasta + '\\abrir.vbs"', cwd=pasta,
+                     creationflags=0x00000008 | 0x08000000)  # DETACHED_PROCESS | CREATE_NO_WINDOW
+    st.success("Reiniciando... esta página volta sozinha em alguns segundos (se não voltar, abra pelo atalho).")
+    threading.Timer(1.0, lambda: os._exit(0)).start()
+    st.stop()
+
+
 _migrar_dados_antigos()
+porta_celular()
 _backup_automatico()
 _perfil_link = st.query_params.get("perfil")
 if "perfil" not in st.session_state and _perfil_link in perfis.listar():
@@ -2912,6 +3046,7 @@ PAGINAS = {
     "calculadora": st.Page(pagina_calculadora, title="Calculadora", icon="🧮", url_path="calculadora"),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),
+    "celular": st.Page(pagina_celular, title="Celular", icon="📱", url_path="celular"),
     "backup": st.Page(pagina_backup, title="Backup e atualizações", icon="💾", url_path="backup"),
     "ajuda": st.Page(pagina_ajuda, title="Ajuda", icon="❓", url_path="ajuda"),
 }
@@ -2919,7 +3054,7 @@ pg = st.navigation({
     "Visão geral": [PAGINAS["resumo"], PAGINAS["painel"], PAGINAS["insights"]],
     "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"], PAGINAS["metas"],
                   PAGINAS["calculadora"]],
-    "Ajustes": [PAGINAS["categorias"], PAGINAS["contas"], PAGINAS["backup"], PAGINAS["ajuda"]],
+    "Ajustes": [PAGINAS["categorias"], PAGINAS["contas"], PAGINAS["celular"], PAGINAS["backup"], PAGINAS["ajuda"]],
 })
 
 
@@ -2946,7 +3081,7 @@ with st.sidebar:
         st.page_link(PAGINAS["backup"], label="Backup e atualizações", icon="💾")
         st.page_link(PAGINAS["ajuda"], label="Ajuda", icon="❓")
         st.caption(f"Versão {atualizar.versao_local()}")
-        if st.button("⏻ Fechar o app", width="stretch",
+        if e_o_proprio_pc() and st.button("⏻ Fechar o app", width="stretch",
                      help="O app roda escondido em segundo plano. Use este botão para desligá-lo de vez."):
             import os
             import threading
@@ -2964,6 +3099,7 @@ def novidades():
 if st.session_state.pop("ir_para_ajuda", False):
     st.switch_page(PAGINAS["ajuda"])
 aviso_recuperacao()
+dica_tela_inicial()
 # tour de boas-vindas: uma vez por perfil (ou quando pedido na Ajuda); só uma vez por sessão
 _visto = banco().obter_config("tour_visto")
 _ja_abriu = st.session_state.get(f"tour_aberto_{st.session_state['perfil']}")

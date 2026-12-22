@@ -120,6 +120,13 @@ PAGINAS = {
         "O gráfico mostra quanto já tem destino e quanto ainda está livre.",
         "A calculadora é só para planejar: ela não mexe nos seus lançamentos.",
     ]),
+    "celular": ("Abra o app no celular pelo Wi-Fi de casa. Os dados continuam só neste computador.", [
+        "Crie um código de acesso, ligue a opção e reinicie o app pelo botão.",
+        "Aponte a câmera do celular para o QR code e digite o código.",
+        "No celular, use **Adicionar à tela inicial** para virar um ícone que abre sem pedir o código.",
+        "O computador precisa estar ligado e com o app aberto. Fora de casa não funciona.",
+        "Perdeu o celular? Use **Desconectar todos os celulares** (ou troque o código).",
+    ]),
     "contas": ("Cada banco ou conta que você usa. Dê nomes fáceis e veja o que entrou e saiu em cada uma.", [
         "As contas aparecem sozinhas ao importar o extrato de um banco.",
         "Crie contas sem extrato, como **Dinheiro**, para os gastos anotados à mão.",
@@ -281,6 +288,11 @@ FAQ = [
      "A calculadora não muda seus lançamentos: é só para planejar.\n\n"
      "Sobrou dinheiro? Na aba **🎯 Usar a sobra**, cadastre reservas (o que vai guardar) e gastos extras. "
      "O app mostra quanto ainda está livre e avisa se os planos passarem da sobra."),
+    ("Uso", "Dá para abrir o app no celular?",
+     "Sim, no Wi-Fi de casa. Em **Ajustes › 📱 Celular**, crie um código de acesso, ligue a opção e clique em "
+     "**Reiniciar o app**. Se o Windows perguntar sobre o firewall, marque **Redes privadas** e permita. Depois "
+     "aponte a câmera do celular para o QR code, digite o código e use **Adicionar à tela inicial**. O computador "
+     "precisa estar ligado com o app aberto; nada passa pela internet."),
     ("Uso", "Como troco para o tema escuro (ou claro)?",
      "Clique nos **três pontinhos ⋮** no canto de cima, à direita, e escolha **Dark** (escuro), **Light** (claro) "
      "ou **System** (segue o Windows). O app lembra a escolha neste navegador."),

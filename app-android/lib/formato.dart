@@ -16,12 +16,20 @@ String brl(double v) {
     buf.write(inteiro[i]);
   }
   final resto = (centavos % 100).toString().padLeft(2, '0');
-  return '${negativo ? '-' : ''}R\$ $buf,$resto';
+  return '${negativo ? '-' : ''}R\$\u00A0$buf,$resto'; // espaço que não quebra a linha
 }
+
+/// "1 lançamento", "3 lançamentos" ([plural] padrão: singular + "s").
+String qtd(int n, String singular, [String? plural]) => '$n ${n == 1 ? singular : (plural ?? '${singular}s')}';
+
+/// "Seg, 22 de dez".
+String diaSemana(DateTime d) =>
+    '${const ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][d.weekday - 1]}, ${d.day} de '
+    '${meses[d.month - 1].substring(0, 3).toLowerCase()}';
 
 /// "1.234,56", "1234,56", "1234.56" ou "R$ 12" → número (null se não der).
 double? lerValor(String txt) {
-  var t = txt.replaceAll('R\$', '').replaceAll(' ', '').trim();
+  var t = txt.replaceAll('R\$', '').replaceAll(RegExp(r'[\s\u00A0]'), '').trim();
   if (t.isEmpty) return null;
   if (t.contains(',')) {
     t = t.replaceAll('.', '').replaceAll(',', '.');

@@ -4,10 +4,10 @@ import 'package:minhas_financas/regras.dart';
 
 void main() {
   test('brl formata no jeito brasileiro', () {
-    expect(brl(1234.5), 'R\$ 1.234,50');
-    expect(brl(0), 'R\$ 0,00');
-    expect(brl(-12.345), '-R\$ 12,35');
-    expect(brl(1000000), 'R\$ 1.000.000,00');
+    expect(brl(1234.5), 'R\$\u00A01.234,50');
+    expect(brl(0), 'R\$\u00A00,00');
+    expect(brl(-12.345), '-R\$\u00A012,35');
+    expect(brl(1000000), 'R\$\u00A01.000.000,00');
   });
 
   test('lerValor aceita vírgula, ponto e R\$', () {

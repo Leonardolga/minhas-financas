@@ -43,33 +43,7 @@ class TelaResumo extends StatelessWidget {
           const SizedBox(height: 8),
           _Cartao(r.saldo >= 0 ? 'Sobrou' : 'Faltou', brl(r.saldo.abs()),
               r.saldo >= 0 ? cores.primary : cores.error, Icons.account_balance_wallet_outlined, grande: true),
-          if (r.cartao != 0)
-            Card(
-              child: ListTile(
-                leading: const Icon(Icons.credit_card),
-                title: Text('Fatura do cartão: ${brl(r.cartao)}'),
-                subtitle: const Text('Os gastos dela estão nas categorias abaixo. Toque para ver as compras.'),
-                onTap: () => Navigator.of(context).push(
-                    MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaCartao()))),
-              ),
-            ),
-          FutureBuilder<bool>(
-            future: lembrarCopia(e.banco),
-            builder: (c, s) => s.data == true
-                ? Card(
-                    child: ListTile(
-                      leading: const Icon(Icons.cloud_upload_outlined),
-                      title: const Text('Hora de guardar a cópia no Drive'),
-                      subtitle: const Text('Faz uma semana (ou mais) desde a última. Toque para fazer agora.'),
-                      onTap: () async {
-                        if (await fazerCopia(context, e.banco)) e.mudou();
-                      },
-                    ),
-                  )
-                : const SizedBox.shrink(),
-          ),
-          _AvisoOrcamento(e),
-          _Avisos(e),
+          _Avisos(e, r),
           if (e.contaId == null) _PorConta(e),
           const SizedBox(height: 20),
           if (r.quantidade == 0)
@@ -107,41 +81,109 @@ class TelaResumo extends StatelessWidget {
   }
 }
 
-/// Transferências entre contas para confirmar e cobranças estranhas do mês.
+/// Um quadro só com o que pede atenção no mês: orçamento, transferências, cobranças, fatura e cópia.
 class _Avisos extends StatelessWidget {
-  const _Avisos(this.e);
+  const _Avisos(this.e, this.r);
   final Estado e;
+  final ResumoMes r;
   @override
   Widget build(BuildContext context) => FutureBuilder(
-        future: Future.wait([e.banco.transferenciasEntreContas(), cobrancasParaConferir(e.banco, e.ano, e.mes)]),
+        future: Future.wait([
+          e.banco.orcamento(e.ano, e.mes),
+          e.banco.transferenciasEntreContas(),
+          cobrancasParaConferir(e.banco, e.ano, e.mes),
+          lembrarCopia(e.banco),
+        ]),
         builder: (c, s) {
           if (!s.hasData) return const SizedBox.shrink();
-          final pares = s.data![0] as List<ParTransferencia>;
-          final cob = s.data![1] as List<Cobranca>;
+          final estouradas = (s.data![0] as List<LinhaOrcamento>)
+              .where((l) => l.orcado != null && l.gasto > l.orcado!)
+              .toList();
+          final pares = s.data![1] as List<ParTransferencia>;
+          final cob = s.data![2] as List<Cobranca>;
+          final copia = s.data![3] as bool;
           void abrir(Widget t) =>
               Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: t)));
-          return Column(children: [
+          final linhas = <Widget>[
+            if (estouradas.isNotEmpty)
+              _LinhaAviso(
+                Icons.warning_amber_rounded,
+                corAlerta(context),
+                estouradas.length == 1
+                    ? '${estouradas.first.categoria.nome} passou do orçamento'
+                    : '${estouradas.length} categorias passaram do orçamento',
+                estouradas.map((l) => '${l.categoria.nome} +${brl(l.gasto - l.orcado!)}').join(' · '),
+                () => e.aba.value = 2,
+              ),
             if (pares.isNotEmpty)
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.swap_horiz),
-                  title: Text('${pares.length} possível(is) transferência(s) entre suas contas'),
-                  subtitle: const Text('Confirme para não contar como gasto. Toque para ver.'),
-                  onTap: () => abrir(const TelaContas()),
-                ),
+              _LinhaAviso(
+                Icons.swap_horiz,
+                corAtencao(context),
+                pares.length == 1
+                    ? 'Transferência entre suas contas?'
+                    : '${pares.length} transferências entre suas contas?',
+                'Confirme para não contar como gasto',
+                () => abrir(const TelaContas()),
               ),
             if (cob.isNotEmpty)
-              Card(
-                child: ListTile(
-                  leading: const Icon(Icons.search),
-                  title: Text('${cob.length} cobrança(s) para conferir'),
-                  subtitle: Text(cob.take(2).map((x) => '${x.nome}: ${x.texto}').join('\n'),
-                      maxLines: 3, overflow: TextOverflow.ellipsis),
-                  onTap: () => abrir(const TelaAnalises()),
-                ),
+              _LinhaAviso(
+                Icons.manage_search,
+                corAtencao(context),
+                '${qtd(cob.length, 'cobrança')} para conferir',
+                cob.first.tipo == 'dobro'
+                    ? '${cob.first.nome} veio em dobro'
+                    : cob.first.tipo == 'acima'
+                        ? '${cob.first.nome} veio acima do normal'
+                        : '${cob.first.nome}: assinatura nova',
+                () => abrir(const TelaAnalises()),
               ),
-          ]);
+            if (r.cartao != 0)
+              _LinhaAviso(
+                Icons.credit_card,
+                Theme.of(context).colorScheme.primary,
+                'Fatura do cartão: ${brl(r.cartao)}',
+                'Já somada nas categorias. Toque para ver as compras',
+                () => abrir(const TelaCartao()),
+              ),
+            if (copia)
+              _LinhaAviso(
+                Icons.cloud_upload_outlined,
+                Theme.of(context).colorScheme.primary,
+                'Hora de guardar a cópia no Drive',
+                'Faz uma semana ou mais desde a última',
+                () async {
+                  if (await fazerCopia(context, e.banco)) e.mudou();
+                },
+              ),
+          ];
+          if (linhas.isEmpty) return const SizedBox.shrink();
+          return Card(
+            margin: const EdgeInsets.only(top: 8),
+            clipBehavior: Clip.antiAlias,
+            child: Column(children: [
+              for (var i = 0; i < linhas.length; i++) ...[
+                if (i > 0) const Divider(height: 1, indent: 64),
+                linhas[i],
+              ],
+            ]),
+          );
         },
+      );
+}
+
+class _LinhaAviso extends StatelessWidget {
+  const _LinhaAviso(this.icone, this.cor, this.titulo, this.texto, this.aoTocar);
+  final IconData icone;
+  final Color cor;
+  final String titulo, texto;
+  final VoidCallback? aoTocar;
+  @override
+  Widget build(BuildContext context) => ListTile(
+        leading: CircleAvatar(backgroundColor: cor.withValues(alpha: .15), child: Icon(icone, color: cor, size: 22)),
+        title: Text(titulo),
+        subtitle: Text(texto, maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: aoTocar == null ? null : const Icon(Icons.chevron_right),
+        onTap: aoTocar,
       );
 }
 
@@ -174,33 +216,6 @@ class _PorConta extends StatelessWidget {
           );
         },
       );
-}
-
-class _AvisoOrcamento extends StatelessWidget {
-  const _AvisoOrcamento(this.e);
-  final Estado e;
-  @override
-  Widget build(BuildContext context) {
-    return FutureBuilder<List<LinhaOrcamento>>(
-      future: e.banco.orcamento(e.ano, e.mes),
-      builder: (c, s) {
-        final estouradas = (s.data ?? []).where((l) => l.orcado != null && l.gasto > l.orcado!).toList();
-        if (estouradas.isEmpty) return const SizedBox.shrink();
-        return Card(
-          color: Theme.of(context).colorScheme.errorContainer,
-          child: ListTile(
-            leading: const Text('⚠️', style: TextStyle(fontSize: 22)),
-            title: Text(estouradas.length == 1
-                ? '${estouradas.first.categoria.nome} passou do orçamento'
-                : '${estouradas.length} categorias passaram do orçamento'),
-            subtitle: Text(estouradas
-                .map((l) => '${l.categoria.nome}: +${brl(l.gasto - l.orcado!)}')
-                .join(' · ')),
-          ),
-        );
-      },
-    );
-  }
 }
 
 class _Cartao extends StatelessWidget {
@@ -244,7 +259,7 @@ class _Vazio extends StatelessWidget {
           SizedBox(height: 12),
           Text('Nada lançado neste mês ainda.', textAlign: TextAlign.center),
           SizedBox(height: 4),
-          Text('Toque em "+ Lançamento" para anotar um gasto ou uma entrada. '
+          Text('Toque em "+ Adicionar" para anotar um gasto ou importar o extrato do banco. '
               'A categoria é sugerida pela descrição.', textAlign: TextAlign.center),
         ]),
       );

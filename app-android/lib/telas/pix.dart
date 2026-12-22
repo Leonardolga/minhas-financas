@@ -65,7 +65,7 @@ class _TelaPixState extends State<TelaPix> {
                   ]),
                   trailing: Text(brl(rec - env),
                       style: TextStyle(
-                          fontWeight: FontWeight.w600, color: rec >= env ? corEntrada(context) : corSaida(context))),
+                          fontWeight: FontWeight.w600, color: (rec - env).abs() < .005 ? null : rec > env ? corEntrada(context) : corSaida(context))),
                 ),
             ],
           ]);

@@ -6,6 +6,7 @@ import '../estado.dart';
 import '../formato.dart';
 import '../insights.dart';
 import '../regras.dart';
+import 'comum.dart';
 import 'pix.dart';
 
 /// Gráficos: mês a mês, ano a ano, fixas x dia a dia, ritmo do mês e mapa de calor.
@@ -16,7 +17,7 @@ class TelaGraficos extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text('Gráficos · ${mesAno(e.ano, e.mes)}'), actions: [
+      appBar: AppBar(title: TituloComMes('Gráficos', mesAno(e.ano, e.mes)), actions: [
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
       ]),

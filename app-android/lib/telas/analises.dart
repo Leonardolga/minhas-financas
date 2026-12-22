@@ -48,21 +48,21 @@ class TelaAnalises extends StatelessWidget {
           ]),
         );
     return Scaffold(
-      appBar: AppBar(title: Text('Análises · ${mesAno(e.ano, e.mes)}'), actions: [
-        IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
-        IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
+      appBar: AppBar(title: TituloComMes('Análises', mesAno(e.ano, e.mes)), actions: [
+        IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left), tooltip: 'Mês anterior'),
+        IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right), tooltip: 'Próximo mês'),
+        IconButton(
+            onPressed: () => salvarRelatorio(context, e),
+            icon: const Icon(Icons.picture_as_pdf_outlined),
+            tooltip: 'Salvar relatório do mês em PDF'),
       ]),
-      floatingActionButton: FloatingActionButton.extended(
-          onPressed: () => salvarRelatorio(context, e),
-          icon: const Icon(Icons.picture_as_pdf_outlined),
-          label: const Text('Relatório PDF')),
       body: FutureBuilder<Insights>(
         future: calcularInsights(e.banco, e.ano, e.mes),
         builder: (c, s) {
           if (s.hasError) return Center(child: Text('${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
           final i = s.data!;
-          return ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+          return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
             if (i.previsao != null)
               secao('🔮 Previsão de gastos do mês', [
                 Text(brl(i.previsao!.previsto), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
@@ -117,6 +117,14 @@ class TelaAnalises extends StatelessWidget {
             ]),
             if (i.poupancaAno > 0)
               secao('🐷 Poupança em ${e.ano}', [Text('Você guardou ${brl(i.poupancaAno)} até agora.')]),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: FilledButton.tonalIcon(
+                onPressed: () => salvarRelatorio(context, e),
+                icon: const Icon(Icons.picture_as_pdf_outlined),
+                label: const Text('Salvar o relatório do mês em PDF'),
+              ),
+            ),
           ]);
         },
       ),

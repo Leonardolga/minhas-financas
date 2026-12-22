@@ -35,22 +35,22 @@ Future<Uint8List> relatorioDoMes(Banco b, int ano, int mes) async {
       pw.Text(mesAno(ano, mes), style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold)),
       pw.SizedBox(height: 10),
       pw.Row(children: [
-        kpi('Entrou', brl(r.entradas)),
-        kpi('Saiu', brl(r.saidas)),
-        kpi(r.saldo >= 0 ? 'Sobrou' : 'Faltou', brl(r.saldo.abs())),
-        if (ins.previsao != null) kpi('Previsão de gastos', brl(ins.previsao!.previsto)),
+        kpi('Entrou', _brl(r.entradas)),
+        kpi('Saiu', _brl(r.saidas)),
+        kpi(r.saldo >= 0 ? 'Sobrou' : 'Faltou', _brl(r.saldo.abs())),
+        if (ins.previsao != null) kpi('Previsão de gastos', _brl(ins.previsao!.previsto)),
       ]),
       if (r.cartao != 0)
         pw.Padding(
             padding: const pw.EdgeInsets.only(top: 6),
-            child: pw.Text('Inclui ${brl(r.cartao)} da fatura do cartão, separado por categoria.',
+            child: pw.Text('Inclui ${_brl(r.cartao)} da fatura do cartão, separado por categoria.',
                 style: const pw.TextStyle(fontSize: 9))),
       titulo('Para onde foi o dinheiro'),
       pw.TableHelper.fromTextArray(
         headers: ['Categoria', 'Valor', '%'],
         data: [
           for (final e in r.saidasPorCategoria.entries)
-            [e.key, brl(e.value), '${(e.value / r.saidas * 100).round()}%']
+            [e.key, _brl(e.value), '${(e.value / r.saidas * 100).round()}%']
         ],
         cellAlignments: {1: pw.Alignment.centerRight, 2: pw.Alignment.centerRight},
         headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
@@ -64,8 +64,8 @@ Future<Uint8List> relatorioDoMes(Banco b, int ano, int mes) async {
           headers: ['Categoria', 'Orçado', 'Gasto', 'Situação'],
           data: [
             for (final l in orc)
-              [l.categoria.nome, brl(l.orcado!), brl(l.gasto),
-                l.gasto > l.orcado! ? 'Passou ${brl(l.gasto - l.orcado!)}' : 'Sobra ${brl(l.orcado! - l.gasto)}']
+              [l.categoria.nome, _brl(l.orcado!), _brl(l.gasto),
+                l.gasto > l.orcado! ? 'Passou ${_brl(l.gasto - l.orcado!)}' : 'Sobra ${_brl(l.orcado! - l.gasto)}']
           ],
           cellAlignments: {1: pw.Alignment.centerRight, 2: pw.Alignment.centerRight},
           headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold),
@@ -77,7 +77,7 @@ Future<Uint8List> relatorioDoMes(Banco b, int ano, int mes) async {
       if (ins.foraDoNormal.isNotEmpty) ...[
         titulo('Fora do normal'),
         for (final f in ins.foraDoNormal)
-          pw.Bullet(text: '${f.categoria}: ${brl(f.gasto)} (média ${brl(f.media)}, +${(f.pct * 100).round()}%)'),
+          pw.Bullet(text: '${f.categoria}: ${_brl(f.gasto)} (média ${_brl(f.media)}, +${(f.pct * 100).round()}%)'),
       ],
       if (ins.dicas.isNotEmpty) ...[
         titulo('Onde dá para economizar'),
@@ -88,7 +88,7 @@ Future<Uint8List> relatorioDoMes(Banco b, int ano, int mes) async {
         headers: ['Data', 'Descrição', 'Categoria', 'Valor'],
         data: [
           for (final l in lancs.reversed)
-            [dataCurta(l.data), l.descricao, l.categoria, '${l.tipo == 'entrada' ? '+' : '-'} ${brl(l.valor)}']
+            [dataCurta(l.data), l.descricao, l.categoria, '${l.tipo == 'entrada' ? '+' : '-'} ${_brl(l.valor)}']
         ],
         cellAlignments: {3: pw.Alignment.centerRight},
         headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 9),
@@ -103,3 +103,6 @@ Future<Uint8List> relatorioDoMes(Banco b, int ano, int mes) async {
   ));
   return doc.save();
 }
+
+/// Valor para o PDF (a fonte do PDF não tem o espaço que não quebra).
+String _brl(double v) => brl(v).replaceAll('\u00A0', ' ');

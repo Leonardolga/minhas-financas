@@ -78,11 +78,20 @@ class Casa extends StatefulWidget {
 }
 
 class _CasaState extends State<Casa> {
-  int _aba = 0;
+  int get _aba => widget.estado.aba.value;
+
+  void _mudouAba() => setState(() {});
+
+  @override
+  void dispose() {
+    widget.estado.aba.removeListener(_mudouAba);
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
+    widget.estado.aba.addListener(_mudouAba);
     widget.estado.banco.ultimoMesComDados().then((u) {
       final h = DateTime.now();
       if (u != null && (u.$1 * 12 + u.$2) < (h.year * 12 + h.month)) widget.estado.irPara(u.$1, u.$2);
@@ -117,26 +126,16 @@ class _CasaState extends State<Casa> {
               : AppBar(title: Text(perfis.length > 1 ? 'Mais · ${perfilAtual.value.nome}' : 'Mais')),
           body: telas[_aba],
           floatingActionButton: _aba <= 1
-              ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
-                  FloatingActionButton.small(
-                    heroTag: 'importar',
-                    tooltip: 'Importar extrato ou fatura',
-                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                        builder: (_) => EstadoScope(estado: e, child: TelaImportar(estado: e)))),
-                    child: const Icon(Icons.upload_file),
-                  ),
-                  const SizedBox(height: 12),
-                  FloatingActionButton.extended(
-                    heroTag: 'novo',
-                    onPressed: () => abrirEditor(context, e),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Lançamento'),
-                  ),
-                ])
+              ? FloatingActionButton.extended(
+                  heroTag: 'novo',
+                  onPressed: () => _adicionar(context, e),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Adicionar'),
+                )
               : null,
           bottomNavigationBar: NavigationBar(
             selectedIndex: _aba,
-            onDestinationSelected: (i) => setState(() => _aba = i),
+            onDestinationSelected: (i) => widget.estado.aba.value = i,
             destinations: const [
               NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Resumo'),
               NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long),
@@ -148,6 +147,37 @@ class _CasaState extends State<Casa> {
         );
       }),
     );
+  }
+
+  /// Botão "Adicionar": lançamento à mão ou importar o arquivo do banco.
+  Future<void> _adicionar(BuildContext context, Estado e) async {
+    final o = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (c) => SafeArea(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.edit_outlined)),
+                  title: const Text('Novo lançamento'),
+                  subtitle: const Text('Anotar um gasto ou uma entrada'),
+                  onTap: () => Navigator.pop(c, 'novo'),
+                ),
+                ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.upload_file)),
+                  title: const Text('Importar extrato ou fatura'),
+                  subtitle: const Text('Arquivo OFX, CSV ou PDF do banco'),
+                  onTap: () => Navigator.pop(c, 'importar'),
+                ),
+                const SizedBox(height: 12),
+              ]),
+            ));
+    if (!context.mounted) return;
+    if (o == 'novo') {
+      await abrirEditor(context, e);
+    } else if (o == 'importar') {
+      await Navigator.of(context).push(
+          MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: TelaImportar(estado: e))));
+    }
   }
 
   Future<void> _escolherMes(BuildContext context, Estado e) async {

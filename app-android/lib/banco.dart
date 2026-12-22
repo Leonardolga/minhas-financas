@@ -267,7 +267,7 @@ class Banco {
                 await db.rawQuery('SELECT COUNT(*) FROM lancamentos WHERE categoria_id = ?', [id])) ?? 0) +
         (Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM fatura_itens WHERE categoria_id = ?', [id])) ?? 0);
     if (n > 0) {
-      throw ArgumentError('Esta categoria tem $n lançamento(s). Mude a categoria deles antes de excluir.');
+      throw ArgumentError('Esta categoria tem ${qtd(n, 'lançamento')}. Mude a categoria deles antes de excluir.');
     }
     await db.delete('regras', where: 'categoria_id = ?', whereArgs: [id]);
     await db.delete('orcamento', where: 'categoria_id = ?', whereArgs: [id]);

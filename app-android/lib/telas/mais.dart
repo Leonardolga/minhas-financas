@@ -23,65 +23,41 @@ class TelaMais extends StatelessWidget {
         builder: (_) => EstadoScope(
             estado: e,
             child: titulo.isEmpty ? tela : Scaffold(appBar: AppBar(title: Text(titulo)), body: tela))));
-    return ListView(children: [
-      ListTile(
-          leading: const Icon(Icons.upload_file),
-          title: const Text('Importar extrato ou fatura'),
-          subtitle: const Text('OFX, CSV ou PDF'),
-          onTap: () => abrir(TelaImportar(estado: e), '')),
-      ListTile(
-          leading: const Icon(Icons.insights),
-          title: const Text('Análises e relatório PDF'),
-          subtitle: const Text('Previsão, fora do normal, onde economizar, parcelas'),
-          onTap: () => abrir(const TelaAnalises(), '')),
-      ListTile(
-          leading: const Icon(Icons.bar_chart),
-          title: const Text('Gráficos'),
-          subtitle: const Text('Mês a mês, ano a ano, ritmo do mês, mapa de calor'),
-          onTap: () => abrir(const TelaGraficos(), '')),
-      ListTile(
-          leading: const Icon(Icons.people_outline),
-          title: const Text('PIX por pessoa'),
-          onTap: () => abrir(const TelaPix(), '')),
-      ListTile(
-          leading: const Icon(Icons.account_balance_outlined),
-          title: const Text('Contas'),
-          subtitle: const Text('Bancos, titular e transferências entre suas contas'),
-          onTap: () => abrir(const TelaContas(), '')),
-      ListTile(
-          leading: const Icon(Icons.credit_card),
-          title: const Text('Cartão de crédito'),
-          subtitle: const Text('Faturas importadas e a categoria de cada compra'),
-          onTap: () => abrir(const TelaCartao(), '')),
-      ListTile(
-          leading: const Icon(Icons.cloud_outlined),
-          title: const Text('Cópia de segurança'),
-          subtitle: const Text('Guardar no seu Google Drive, criptografada'),
-          onTap: () => abrir(const TelaCopia(), '')),
-      ListTile(
-          leading: const Icon(Icons.sell_outlined),
-          title: const Text('Categorias e regras'),
-          onTap: () => abrir(const TelaCategorias(), 'Categorias')),
-      ListTile(
-          leading: const Icon(Icons.share_outlined),
-          title: const Text('Compartilhar minhas regras'),
-          subtitle: const Text('Lojas que você ensinou, sem valores nem nomes'),
-          onTap: () => abrir(const TelaCompartilharRegras(), '')),
-      ListTile(
-          leading: const Icon(Icons.group_outlined),
-          title: const Text('Perfis'),
-          subtitle: Text('Aberto: ${perfilAtual.value.nome}'),
-          onTap: () => abrir(const TelaPerfis(), '')),
-      ListTile(
-          leading: const Icon(Icons.help_outline),
-          title: const Text('Ajuda'),
-          subtitle: const Text('Perguntas frequentes e tour'),
-          onTap: () => abrir(const TelaAjuda(), '')),
-      ListTile(
-          leading: const Icon(Icons.settings_outlined),
-          title: const Text('Ajustes'),
-          subtitle: const Text('PIN e digital'),
-          onTap: () => abrir(const TelaAjustes(), 'Ajustes')),
+    Widget grupo(String t) => Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+          child: Text(t,
+              style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
+        );
+    Widget item(IconData icone, String titulo, String? sub, VoidCallback aoTocar) => ListTile(
+          leading: Icon(icone),
+          title: Text(titulo),
+          subtitle: sub == null ? null : Text(sub),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: aoTocar,
+        );
+    return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+      grupo('Trazer dados'),
+      item(Icons.upload_file, 'Importar extrato ou fatura', 'OFX, CSV ou PDF do banco',
+          () => abrir(TelaImportar(estado: e), '')),
+      item(Icons.credit_card, 'Cartão de crédito', 'Faturas importadas e a categoria de cada compra',
+          () => abrir(const TelaCartao(), '')),
+      grupo('Entender os gastos'),
+      item(Icons.insights, 'Análises e relatório PDF', 'Previsão, cobranças para conferir, onde economizar',
+          () => abrir(const TelaAnalises(), '')),
+      item(Icons.bar_chart, 'Gráficos', 'Mês a mês, ano a ano, ritmo, mapa de calor', () => abrir(const TelaGraficos(), '')),
+      item(Icons.people_outline, 'PIX por pessoa', null, () => abrir(const TelaPix(), '')),
+      grupo('Organizar'),
+      item(Icons.account_balance_outlined, 'Contas', 'Bancos, titular e transferências entre contas',
+          () => abrir(const TelaContas(), '')),
+      item(Icons.sell_outlined, 'Categorias e regras', null, () => abrir(const TelaCategorias(), 'Categorias')),
+      item(Icons.share_outlined, 'Compartilhar minhas regras', 'Lojas que você ensinou, sem valores nem nomes',
+          () => abrir(const TelaCompartilharRegras(), '')),
+      grupo('App'),
+      item(Icons.cloud_outlined, 'Cópia de segurança', 'Google Drive, criptografada; trazer dados do computador',
+          () => abrir(const TelaCopia(), '')),
+      item(Icons.group_outlined, 'Perfis', 'Aberto: ${perfilAtual.value.nome}', () => abrir(const TelaPerfis(), '')),
+      item(Icons.settings_outlined, 'Ajustes', 'Aparência, PIN e digital', () => abrir(const TelaAjustes(), 'Ajustes')),
+      item(Icons.help_outline, 'Ajuda', 'Perguntas frequentes e tour', () => abrir(const TelaAjuda(), '')),
     ]);
   }
 }

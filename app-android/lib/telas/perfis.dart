@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
 import '../estado.dart';
+import '../formato.dart';
 import '../perfis.dart';
 import 'comum.dart';
 
@@ -165,7 +166,7 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
         bytes: utf8.encode(conteudo),
         mimeType: 'application/json',
         dialogTitle: 'Onde salvar o arquivo de regras');
-    if (uri != null && mounted) avisar(context, 'Arquivo salvo com ${escolhidas.length} regra(s).');
+    if (uri != null && mounted) avisar(context, 'Arquivo salvo com ${qtd(escolhidas.length, 'regra')}.');
   }
 
   @override
@@ -178,7 +179,7 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
           : FloatingActionButton.extended(
               onPressed: _salvar,
               icon: const Icon(Icons.save_alt),
-              label: Text('Salvar ${r.length - _fora.length} regra(s)')),
+              label: Text('Salvar ${qtd(r.length - _fora.length, 'regra')}')),
       body: r == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.only(bottom: 96), children: [

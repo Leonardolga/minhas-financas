@@ -12,6 +12,7 @@ class Estado extends ChangeNotifier {
   final Banco banco;
   late int ano, mes;
   int? contaId; // filtro "Conta" (null = todas)
+  final aba = ValueNotifier<int>(0); // aba de baixo aberta (Resumo, Lançamentos, Planejar, Mais)
 
   void filtrarConta(int? id) {
     contaId = id;

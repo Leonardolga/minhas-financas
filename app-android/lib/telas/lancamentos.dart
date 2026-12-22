@@ -70,7 +70,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                 builder: (c, sc) => ListView(controller: sc, children: [
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text('Nova categoria para ${sel.length} lançamento(s)',
+                    child: Text('Nova categoria para ${qtd(sel.length, 'lançamento')}',
                         style: Theme.of(c).textTheme.titleMedium),
                   ),
                   SwitchListTile(
@@ -98,7 +98,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     }
     setState(_marcados.clear);
     e.mudou();
-    if (mounted) avisar(context, '${sel.length} lançamento(s) agora em ${escolhida.nome}.');
+    if (mounted) avisar(context, '${qtd(sel.length, 'lançamento')} agora em ${escolhida.nome}.');
   }
 
   Future<void> _excluirMarcados(Estado e) async {
@@ -106,7 +106,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-              title: Text('Excluir $n lançamento(s)?'),
+              title: Text('Excluir ${qtd(n, 'lançamento')}?'),
               content: const Text('Isso não pode ser desfeito.'),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
@@ -137,7 +137,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                 child: Row(children: [
                   IconButton(
                       tooltip: 'Cancelar', icon: const Icon(Icons.close), onPressed: () => setState(_marcados.clear)),
-                  Expanded(child: Text('${_marcados.length} marcado(s)')),
+                  Expanded(child: Text(qtd(_marcados.length, 'marcado'))),
                   IconButton(
                       tooltip: 'Marcar todos',
                       icon: const Icon(Icons.select_all),
@@ -197,26 +197,35 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
         filtrado
             ? const Vazio('🔎', 'Nada encontrado', 'Tente outra busca ou tire os filtros.')
             : Vazio('🧾', 'Nenhum lançamento ${_anoTodo ? 'neste ano' : 'neste mês'}',
-                'Toque em "+ Lançamento" ou importe o extrato do banco (botão acima dele).'),
+                'Toque em "+ Adicionar" para anotar um gasto ou importar o extrato do banco.'),
       ]);
     }
     final soma = lista.where((l) => !l.interna).fold<double>(0, (a, l) => a + l.comSinal);
     final itens = <Widget>[
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-        child: Text(
-            '${lista.length} lançamento(s) · saldo ${brl(soma)}'
-            '${_marcando ? '' : ' · segure um para marcar vários'}',
+        child: Text('${qtd(lista.length, 'lançamento')} · saldo ${brl(soma)}',
             style: Theme.of(context).textTheme.bodySmall),
       ),
     ];
+    final porDia = <DateTime, double>{};
+    for (final l in lista) {
+      if (!l.interna) porDia[l.data] = (porDia[l.data] ?? 0) + l.comSinal;
+    }
+    final rotulo = Theme.of(context).textTheme.labelLarge;
     DateTime? dia;
     for (final l in lista) {
       if (dia != l.data) {
         dia = l.data;
+        final t = porDia[l.data] ?? 0;
         itens.add(Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-          child: Text(dataCurta(l.data), style: Theme.of(context).textTheme.labelLarge),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 2),
+          child: Row(children: [
+            Expanded(child: Text(diaSemana(l.data), style: rotulo)),
+            if (t != 0)
+              Text('${t > 0 ? '+' : '−'} ${brl(t.abs())}',
+                  style: rotulo?.copyWith(color: Theme.of(context).hintColor, fontWeight: FontWeight.w400)),
+          ]),
         ));
       }
       itens.add(_Linha(
@@ -270,9 +279,16 @@ class _Linha extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     final entrada = l.tipo == 'entrada';
+    // PIX e transferência: o nome da pessoa é o que interessa; a descrição do banco vai embaixo
+    final temPessoa = (l.forma == 'PIX' || l.forma == 'Transferência') &&
+        l.pessoa != null && l.pessoa!.isNotEmpty && l.pessoa != 'Desconhecido';
+    final titulo = temPessoa ? l.pessoa! : l.descricao;
     final detalhes = [
-      l.categoria,
-      if (l.pessoa != null && l.pessoa!.isNotEmpty && !l.categoria.contains(l.pessoa!)) l.pessoa!,
+      if (temPessoa)
+        l.forma == 'PIX'
+            ? (entrada ? 'PIX recebido' : 'PIX enviado')
+            : (entrada ? 'Transferência recebida' : 'Transferência enviada'),
+      if (!temPessoa || l.categoria != 'PIX') l.categoria,
       if (l.conta.isNotEmpty) l.conta,
     ].join(' · ');
     final tile = ListTile(
@@ -280,7 +296,7 @@ class _Linha extends StatelessWidget {
       leading: marcando
           ? Checkbox(value: marcado, onChanged: (_) => alternar())
           : CircleAvatar(child: Text(iconeCategoria(l.categoria))),
-      title: Text(l.descricao, overflow: TextOverflow.ellipsis),
+      title: Text(titulo, overflow: TextOverflow.ellipsis),
       subtitle: Text(detalhes, overflow: TextOverflow.ellipsis),
       trailing: Text(l.interna ? '⇄ ${brl(l.valor)}' : '${entrada ? '+' : '−'} ${brl(l.valor)}',
           style: TextStyle(

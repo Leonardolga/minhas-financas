@@ -132,7 +132,7 @@ class _TelaCopiaState extends State<TelaCopia> {
         builder: (c) => AlertDialog(
               title: const Text('Trocar os dados deste celular pela cópia?'),
               content: Text('${dados!['origem'] == 'computador' ? 'O arquivo do computador' : 'A cópia'}'
-                  '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem $n lançamento(s). '
+                  '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem ${qtd(n, 'lançamento')}. '
                   'Tudo o que está no app agora será substituído.'),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
@@ -182,7 +182,7 @@ class _TelaCopiaState extends State<TelaCopia> {
               ]),
             ),
             const SizedBox(height: 8),
-            Text(dias == null ? 'Nenhuma cópia feita ainda.' : 'Última cópia: ${dias == 0 ? 'hoje' : 'há $dias dia(s)'}.'),
+            Text(dias == null ? 'Nenhuma cópia feita ainda.' : 'Última cópia: ${dias == 0 ? 'hoje' : 'há ${qtd(dias, 'dia')}'}.'),
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: () async {

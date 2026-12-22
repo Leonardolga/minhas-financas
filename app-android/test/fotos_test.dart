@@ -139,7 +139,9 @@ void main() {
     await foto(t, '1-resumo');
     await t.tap(find.text('Lançamentos').last);
     await foto(t, '2-lancamentos');
-    await t.tap(find.text('Lançamento').last);
+    await t.tap(find.text('Adicionar'));
+    await foto(t, '3-adicionar');
+    await t.tap(find.text('Novo lançamento'));
     await foto(t, '3-novo');
     await t.enterText(find.byType(TextField).first, '35,00');
     await t.enterText(find.byType(TextField).at(1), 'Uber para o trabalho');
@@ -198,8 +200,8 @@ void main() {
         home: Casa(estado: est)));
     await t.tap(find.text('Lançamentos').last);
     await foto(t, '20-lancamentos-filtros');
-    await t.longPress(find.text('PIX ENVIADO ANA COSTA'));
-    await t.tap(find.text('PIX RECEBIDO JOAO LIMA'));
+    await t.longPress(find.text('Ana Costa'));
+    await t.tap(find.text('Joao Lima'));
     await foto(t, '21-lancamentos-marcados');
     await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
         home: Builder(builder: (c) => Scaffold(body: Center(

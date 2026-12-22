@@ -6,7 +6,7 @@ const passosTour = [
       'Aqui você anota o que entra e o que sai e vê para onde vai o dinheiro. Tudo fica só neste celular, '
           'criptografado, protegido pelo seu PIN.'),
   ('📥', 'Traga o extrato do banco',
-      'Toque no botão de importar (acima do "+ Lançamento") e escolha o arquivo OFX, CSV ou PDF que o app do seu '
+      'Toque em "+ Adicionar" › Importar extrato e escolha o arquivo OFX, CSV ou PDF que o app do seu '
           'banco gera. O app separa tudo por categoria sozinho e não importa nada duas vezes.'),
   ('💳', 'Fatura do cartão',
       'Importe também o PDF da fatura: cada compra entra na categoria certa, no mês do vencimento, sem contar '
@@ -25,7 +25,7 @@ const passosTour = [
 /// (pergunta, resposta).
 const perguntas = [
   ('Como importo o extrato do banco?',
-      'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú). Aqui, toque no botão de importar, '
+      'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú). Aqui, toque em "+ Adicionar" › Importar, '
           'escolha o arquivo, confira as categorias e toque em Importar. Pode importar o mesmo período de novo: o '
           'que já existe fica de fora.'),
   ('Meu banco não aparece / o CSV não foi reconhecido',

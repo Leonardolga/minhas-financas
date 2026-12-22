@@ -319,7 +319,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
       }
     }
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$n lançamento(s) importado(s).')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n == 1 ? '1 lançamento importado.' : '$n lançamentos importados.')));
     Navigator.pop(context, true);
   }
 
@@ -334,8 +334,8 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
       body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
         Padding(
           padding: const EdgeInsets.all(16),
-          child: Text('${ts.length} lançamento(s) no arquivo · ${novos.length} novo(s)'
-              '${_ja.isEmpty ? '' : ' · ${_ja.length} já importado(s) antes, ficam de fora'}.'),
+          child: Text('${qtd(ts.length, 'lançamento')} no arquivo · ${qtd(novos.length, 'novo')}'
+              '${_ja.isEmpty ? '' : ' · ${_ja.length == 1 ? '1 já importado antes fica' : '${_ja.length} já importados antes ficam'} de fora'}.'),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -371,7 +371,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
             color: Theme.of(context).colorScheme.tertiaryContainer,
             child: Padding(
               padding: const EdgeInsets.all(12),
-              child: Text('Ajude a categorizar: $emOutras lançamento(s) ficariam em "Outras". Toque num deles para '
+              child: Text('Ajude a categorizar: ${emOutras == 1 ? '1 lançamento ficaria' : '$emOutras lançamentos ficariam'} em "Outras". Toque num deles para '
                   'escolher a categoria; os de mesma descrição mudam juntos.'),
             ),
           ),
@@ -508,7 +508,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
               child: Padding(padding: const EdgeInsets.all(12), child: Text(a))),
         if (f.estranhas.isNotEmpty)
           ExpansionTile(
-            title: Text('${f.estranhas.length} linha(s) com data e valor que não consegui ler'),
+            title: Text('${qtd(f.estranhas.length, 'linha')} com data e valor que não consegui ler'),
             children: [for (final l in f.estranhas) ListTile(dense: true, title: Text(l))],
           ),
         if (f.generica)

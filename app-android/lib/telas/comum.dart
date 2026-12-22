@@ -65,3 +65,14 @@ class BarraUso extends StatelessWidget {
     );
   }
 }
+
+/// Título de tela com o mês embaixo, menor (cabe junto com as setas e outros botões).
+class TituloComMes extends StatelessWidget {
+  const TituloComMes(this.titulo, this.mes, {super.key});
+  final String titulo, mes;
+  @override
+  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(titulo),
+        Text(mes, style: Theme.of(context).textTheme.bodySmall),
+      ]);
+}

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:minhas_financas/banco.dart';
 import 'package:minhas_financas/cores.dart';
+import 'package:minhas_financas/bloqueio.dart';
 import 'package:minhas_financas/telas/boas_vindas.dart';
 import 'package:minhas_financas/estado.dart';
 import 'package:minhas_financas/faturas.dart';
@@ -228,5 +229,12 @@ void main() {
     await foto(t, '25-boas-vindas');
     await t.tap(find.text('Continuar'));
     await foto(t, '26-boas-vindas-onde-guardar');
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
+        home: TelaEscolherPerfil(aoEscolher: () {})));
+    await foto(t, '27-quem-esta-usando');
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
+        home: TelaPin(titulo: 'Bia', texto: 'Digite o PIN deste perfil', mostrarDigital: true,
+            aoTrocarPerfil: () {}, aoTerminar: (_) async => null)));
+    await foto(t, '28-pin-do-perfil');
   });
 }

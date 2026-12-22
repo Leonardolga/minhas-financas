@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
+import '../bloqueio.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../perfis.dart';
@@ -81,6 +82,7 @@ class _TelaPerfisState extends State<TelaPerfis> {
     if (ok != true) return;
     await tirarPerfil(p);
     await Banco.apagar(p.arquivo);
+    await Seguranca.apagar(p.arquivo);
     setState(() {});
   }
 
@@ -94,8 +96,8 @@ class _TelaPerfisState extends State<TelaPerfis> {
       body: ListView(children: [
         const Padding(
           padding: EdgeInsets.all(16),
-          child: Text('Cada perfil tem os próprios lançamentos, contas, orçamento e metas, separados. '
-              'O PIN e a digital valem para o app todo.'),
+          child: Text('Cada perfil tem os próprios lançamentos, contas, orçamento e metas, e o seu próprio PIN. '
+              'Ao abrir o app, escolha o perfil e digite o PIN dele.'),
         ),
         for (final p in perfis)
           ListTile(

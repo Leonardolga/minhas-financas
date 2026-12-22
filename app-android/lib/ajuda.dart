@@ -75,13 +75,15 @@ const perguntas = [
       'No celular antigo faça a cópia no Google Drive. No novo, instale o app e use Mais › Cópia de segurança › '
           'Restaurar com a mesma senha.'),
   ('Dá para separar os dados de cada pessoa da casa?',
-      'Sim: Mais › Perfis › Perfil. Cada perfil tem os próprios lançamentos, contas e orçamento.'),
+      'Sim: Mais › Perfis › Perfil. Cada perfil tem os próprios lançamentos, contas e orçamento, '
+          'e o seu próprio PIN: ao abrir o app, escolha o perfil e digite o PIN dele.'),
   ('Como compartilho as lojas que ensinei ao app?',
       'Mais › Compartilhar minhas regras. O arquivo leva só "loja → categoria", sem '
           'valores, datas ou nomes de pessoas.'),
   ('Esqueci o PIN',
-      'Se a digital estiver ligada, entre com ela e troque o PIN em Ajustes. Sem PIN e sem digital, só '
-          'reinstalando o app (os dados se perdem); por isso mantenha a cópia de segurança em dia.'),
+      'Cada perfil tem o seu PIN. Se a digital estiver ligada naquele perfil, entre com ela e troque o PIN em '
+          'Ajustes. Sem PIN e sem digital, só reinstalando o app (os dados se perdem); por isso mantenha a cópia '
+          'de segurança em dia.'),
   ('Meus dados vão para a internet?',
       'Não. Ficam só neste celular, criptografados. A cópia de segurança só sai quando você escolhe onde salvar, '
           'e vai trancada com a sua senha.'),

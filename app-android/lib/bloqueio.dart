@@ -11,35 +11,63 @@ import 'package:material_ui/material_ui.dart';
 import 'perfis.dart';
 import 'telas/boas_vindas.dart';
 
+/// PIN e digital de cada perfil (chaves com o arquivo do perfil no nome). Até a 0.3.7 havia um PIN só para
+/// o app: na primeira abertura ele vira o PIN de cada perfil que já existia.
 class Seguranca {
   static const _cofre = FlutterSecureStorage();
   static final _auth = LocalAuthentication();
 
   static String _hash(String pin, String sal) => sha256.convert(utf8.encode('$sal:$pin')).toString();
+  static String _k(String base, String arquivo) => '${base}_$arquivo';
 
-  static Future<bool> temPin() async => (await _cofre.read(key: 'pin_hash')) != null;
-
-  static Future<void> definirPin(String pin) async {
-    final r = Random.secure();
-    final sal = base64Url.encode(List<int>.generate(16, (_) => r.nextInt(256)));
-    await _cofre.write(key: 'pin_sal', value: sal);
-    await _cofre.write(key: 'pin_hash', value: _hash(pin, sal));
+  /// PIN antigo (um só para o app) → PIN de cada perfil que já existia.
+  static Future<void> migrar(List<String> arquivos) async {
+    final h = await _cofre.read(key: 'pin_hash');
+    final sal = await _cofre.read(key: 'pin_sal');
+    if (h == null || sal == null) return;
+    final dig = await _cofre.read(key: 'digital');
+    for (final a in arquivos) {
+      if (await _cofre.read(key: _k('pin_hash', a)) != null) continue;
+      await _cofre.write(key: _k('pin_sal', a), value: sal);
+      await _cofre.write(key: _k('pin_hash', a), value: h);
+      if (dig != null) await _cofre.write(key: _k('digital', a), value: dig);
+    }
+    await _cofre.delete(key: 'pin_hash');
+    await _cofre.delete(key: 'pin_sal');
+    await _cofre.delete(key: 'digital');
   }
 
-  static Future<bool> confere(String pin) async {
-    final sal = await _cofre.read(key: 'pin_sal');
-    final h = await _cofre.read(key: 'pin_hash');
+  static Future<bool> temPin(String arquivo) async => (await _cofre.read(key: _k('pin_hash', arquivo))) != null;
+
+  static Future<void> definirPin(String pin, String arquivo) async {
+    final r = Random.secure();
+    final sal = base64Url.encode(List<int>.generate(16, (_) => r.nextInt(256)));
+    await _cofre.write(key: _k('pin_sal', arquivo), value: sal);
+    await _cofre.write(key: _k('pin_hash', arquivo), value: _hash(pin, sal));
+  }
+
+  static Future<bool> confere(String pin, String arquivo) async {
+    final sal = await _cofre.read(key: _k('pin_sal', arquivo));
+    final h = await _cofre.read(key: _k('pin_hash', arquivo));
     return sal != null && h != null && _hash(pin, sal) == h;
   }
 
-  static Future<bool> digitalLigada() async {
+  /// Apaga o PIN e a digital de um perfil que foi excluído.
+  static Future<void> apagar(String arquivo) async {
+    for (final b in ['pin_sal', 'pin_hash', 'digital']) {
+      await _cofre.delete(key: _k(b, arquivo));
+    }
+  }
+
+  static Future<bool> digitalLigada(String arquivo) async {
     try {
-      return (await _cofre.read(key: 'digital')) == '1';
+      return (await _cofre.read(key: _k('digital', arquivo))) == '1';
     } catch (_) {
       return false;
     }
   }
-  static Future<void> ligarDigital(bool v) => _cofre.write(key: 'digital', value: v ? '1' : '0');
+
+  static Future<void> ligarDigital(bool v, String arquivo) => _cofre.write(key: _k('digital', arquivo), value: v ? '1' : '0');
 
   static Future<bool> aparelhoTemDigital() async {
     try {
@@ -58,7 +86,8 @@ class Seguranca {
   }
 }
 
-/// Mostra [filho] só depois de desbloquear. Na primeira vez, pede para criar o PIN.
+/// Mostra [filho] só depois de desbloquear. Ordem ao abrir: (1ª vez: boas-vindas) → "Quem está usando?"
+/// → PIN daquele perfil (ou criar o PIN, se o perfil é novo). Pede o PIN de novo depois de 1 minuto fora.
 class PortaoBloqueio extends StatefulWidget {
   const PortaoBloqueio({super.key, required this.filho});
   final Widget filho;
@@ -67,26 +96,60 @@ class PortaoBloqueio extends StatefulWidget {
 }
 
 class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObserver {
-  bool? _temPin;
-  bool _liberado = false;
+  bool _carregado = false;
+  bool _primeiraVez = false; // nenhum perfil tem PIN ainda: mostra as boas-vindas
+  bool _escolheu = false; // já passou pelo "Quem está usando?"
+  bool? _temPinAtual; // o perfil escolhido já tem PIN?
+  String? _liberadoPara; // arquivo do perfil desbloqueado
   DateTime? _saiuEm;
-  bool _boasVindasFeitas = false; // primeira vez: nome do perfil e onde guardar, antes do PIN
-  bool _perfilEscolhido = false; // com 2+ perfis, pergunta quem está usando ao abrir
+
+  String get _atual => perfilAtual.value.arquivo;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    Seguranca.temPin().then((v) {
-      setState(() => _temPin = v);
-      if (v) _tentarDigital();
-    });
+    perfilAtual.addListener(_mudouPerfil);
+    () async {
+      final arquivos = [for (final p in perfis) p.arquivo];
+      var algum = false;
+      try {
+        await Seguranca.migrar(arquivos);
+        for (final a in arquivos) {
+          if (await Seguranca.temPin(a)) algum = true;
+        }
+      } catch (_) {}
+      if (!mounted) return;
+      setState(() {
+        _carregado = true;
+        _primeiraVez = !algum;
+      });
+    }();
   }
 
   @override
   void dispose() {
+    perfilAtual.removeListener(_mudouPerfil);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Trocou de perfil (na tela de escolha ou em Mais › Perfis): pede o PIN do perfil novo.
+  void _mudouPerfil() {
+    if (_liberadoPara == _atual) return;
+    setState(() {
+      _liberadoPara = null;
+      _temPinAtual = null;
+    });
+    if (_escolheu) _conferirPin();
+  }
+
+  Future<void> _conferirPin() async {
+    final arq = _atual;
+    final tem = await Seguranca.temPin(arq);
+    if (!mounted || arq != _atual) return;
+    setState(() => _temPinAtual = tem);
+    if (tem) _tentarDigital();
   }
 
   @override
@@ -97,70 +160,87 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
     if (s != AppLifecycleState.resumed) return;
     final saiu = _saiuEm;
     _saiuEm = null;
-    if (saiu != null && DateTime.now().difference(saiu) > const Duration(minutes: 1) && _liberado) {
-      setState(() => _liberado = false);
+    if (saiu != null && DateTime.now().difference(saiu) > const Duration(minutes: 1) && _liberadoPara != null) {
+      setState(() => _liberadoPara = null);
       _tentarDigital();
     }
   }
 
   Future<void> _tentarDigital() async {
-    if (await Seguranca.digitalLigada() && await Seguranca.pedirDigital() && mounted) {
-      setState(() => _liberado = true);
+    final arq = _atual;
+    if (await Seguranca.digitalLigada(arq) && await Seguranca.pedirDigital() && mounted && arq == _atual) {
+      setState(() => _liberadoPara = arq);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_temPin == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_liberado) {
-      if (perfis.length > 1 && !_perfilEscolhido) {
-        return TelaEscolherPerfil(aoEscolher: () => setState(() => _perfilEscolhido = true));
-      }
-      return widget.filho;
-    }
-    if (_temPin == false && !_boasVindasFeitas) {
+    if (!_carregado) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_liberadoPara == _atual) return widget.filho;
+    if (_primeiraVez) {
       return TelaBoasVindas(aoTerminar: (escolha) async {
         await guardarEscolhaInicial(escolha);
-        setState(() => _boasVindasFeitas = true);
+        setState(() {
+          _primeiraVez = false;
+          _escolheu = true; // o perfil acabou de ser criado: vai direto criar o PIN
+        });
+        _conferirPin();
       });
     }
-    if (_temPin == false) {
+    if (!_escolheu) {
+      return TelaEscolherPerfil(aoEscolher: () {
+        setState(() {
+          _escolheu = true;
+          _temPinAtual = null;
+        });
+        _conferirPin();
+      });
+    }
+    if (_temPinAtual == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final perfil = perfilAtual.value;
+    void voltar() => setState(() => _escolheu = false);
+    if (_temPinAtual == false) {
       return TelaPin(
-        titulo: 'Crie um PIN',
-        texto: 'O PIN (4 a 6 números) protege o app. Os dados ficam criptografados no celular.',
+        key: ValueKey('criar-${perfil.arquivo}'),
+        titulo: 'Crie o PIN de ${perfil.nome}',
+        texto: 'Cada perfil tem o seu PIN (4 a 6 números). Os dados ficam criptografados no celular.',
         confirmar: true,
+        aoTrocarPerfil: perfis.length > 1 ? voltar : null,
         aoTerminar: (pin) async {
-          await Seguranca.definirPin(pin);
+          final arq = perfil.arquivo;
+          await Seguranca.definirPin(pin, arq);
           if (await Seguranca.aparelhoTemDigital() && context.mounted) {
             final usar = await showDialog<bool>(
                 context: context,
-                builder: (c) => AlertDialog(scrollable: true, 
+                builder: (c) => AlertDialog(scrollable: true,
                       title: const Text('Usar a digital?'),
-                      content: const Text('Dá para abrir o app com a digital (ou o rosto). O PIN continua valendo.'),
+                      content: Text('Dá para abrir o perfil ${perfil.nome} com a digital (ou o rosto). '
+                          'O PIN continua valendo.'),
                       actions: [
                         TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Agora não')),
                         FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Usar')),
                       ],
                     ));
-            await Seguranca.ligarDigital(usar == true);
+            await Seguranca.ligarDigital(usar == true, arq);
           }
           setState(() {
-            _temPin = true;
-            _liberado = true;
-            _perfilEscolhido = true;
+            _temPinAtual = true;
+            _liberadoPara = arq;
           });
           return null;
         },
       );
     }
     return TelaPin(
-      titulo: 'Minhas Finanças',
-      texto: 'Digite seu PIN',
+      key: ValueKey('entrar-${perfil.arquivo}'),
+      titulo: perfil.nome,
+      texto: 'Digite o PIN deste perfil',
       mostrarDigital: true,
       aoDigital: _tentarDigital,
+      aoTrocarPerfil: voltar,
       aoTerminar: (pin) async {
-        if (await Seguranca.confere(pin)) {
-          setState(() => _liberado = true);
+        if (await Seguranca.confere(pin, perfil.arquivo)) {
+          setState(() => _liberadoPara = perfil.arquivo);
           return null;
         }
         return 'PIN errado';
@@ -172,8 +252,9 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
 /// Teclado numérico de PIN. aoTerminar devolve uma mensagem de erro (ou null se deu certo).
 class TelaPin extends StatefulWidget {
   const TelaPin({super.key, required this.titulo, required this.texto, required this.aoTerminar,
-      this.confirmar = false, this.mostrarDigital = false, this.aoDigital});
+      this.confirmar = false, this.mostrarDigital = false, this.aoDigital, this.aoTrocarPerfil});
   final String titulo, texto;
+  final VoidCallback? aoTrocarPerfil; // "Trocar de perfil" embaixo do teclado
   final Future<String?> Function(String pin) aoTerminar;
   final bool confirmar, mostrarDigital;
   final VoidCallback? aoDigital;
@@ -283,6 +364,12 @@ class _TelaPinState extends State<TelaPin> {
               ]),
               const SizedBox(height: 12),
               FilledButton(onPressed: _pin.length >= 4 ? _ok : null, child: const Text('Entrar')),
+              if (widget.aoTrocarPerfil != null)
+                TextButton.icon(
+                  onPressed: widget.aoTrocarPerfil,
+                  icon: const Icon(Icons.people_outline),
+                  label: const Text('Trocar de perfil'),
+                ),
             ]),
           ),
         ),

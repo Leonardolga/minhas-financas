@@ -3,8 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../cores.dart';
 
 import '../bloqueio.dart';
+import '../perfis.dart';
 
-const versaoApp = '0.3.7';
+const versaoApp = '0.3.8';
 
 class TelaAjustes extends StatefulWidget {
   const TelaAjustes({super.key});
@@ -21,7 +22,7 @@ class _TelaAjustesState extends State<TelaAjustes> {
     super.initState();
     () async {
       final t = await Seguranca.aparelhoTemDigital();
-      final d = await Seguranca.digitalLigada();
+      final d = await Seguranca.digitalLigada(perfilAtual.value.arquivo);
       if (!mounted) return;
       setState(() {
         _temDigital = t;
@@ -33,11 +34,11 @@ class _TelaAjustesState extends State<TelaAjustes> {
   Future<void> _trocarPin() async {
     final ok = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (c) => TelaPin(
-        titulo: 'Novo PIN',
+        titulo: 'Novo PIN de ${perfilAtual.value.nome}',
         texto: 'Digite o novo PIN (4 a 6 números)',
         confirmar: true,
         aoTerminar: (pin) async {
-          await Seguranca.definirPin(pin);
+          await Seguranca.definirPin(pin, perfilAtual.value.arquivo);
           if (c.mounted) Navigator.pop(c, true);
           return null;
         },
@@ -80,7 +81,7 @@ class _TelaAjustesState extends State<TelaAjustes> {
         onChanged: _temDigital
             ? (v) async {
                 if (v && !await Seguranca.pedirDigital()) return;
-                await Seguranca.ligarDigital(v);
+                await Seguranca.ligarDigital(v, perfilAtual.value.arquivo);
                 setState(() => _digital = v);
               }
             : null,

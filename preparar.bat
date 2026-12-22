@@ -21,6 +21,13 @@ if not errorlevel 1 goto bibliotecas
 echo Ambiente ausente ou incompleto, criando... >> "%LOG%"
 call :apagar
 
+rem 0) Instalador completo: Python e bibliotecas ja vieram em ferramentas\embutido (nao baixa nada)
+call :criar_com_embutido
+call :valido
+if not errorlevel 1 goto bibliotecas
+if exist ferramentas\embutido\python\python.exe echo Python embutido nao serviu. >> "%LOG%"
+call :apagar
+
 rem 1) Se o PC ja tem Python 3.11 ou mais novo, usa ele
 call :criar_com_python_do_pc
 call :valido
@@ -72,6 +79,16 @@ exit /b %errorlevel%
 
 :apagar
 if exist .venv rmdir /s /q .venv >> "%LOG%" 2>&1
+exit /b 0
+
+:criar_com_embutido
+if not exist ferramentas\embutido\python\python.exe exit /b 1
+echo Criando com o Python embutido no instalador. >> "%LOG%"
+rem --system-site-packages: as bibliotecas que vieram junto valem no .venv sem copiar nada
+ferramentas\embutido\python\python.exe -m venv --system-site-packages --without-pip .venv >> "%LOG%" 2>&1
+if errorlevel 1 exit /b 1
+fc /b requirements.txt ferramentas\embutido\requisitos.txt >nul 2>&1
+if not errorlevel 1 copy /y requirements.txt .venv\requisitos-instalados.txt >nul
 exit /b 0
 
 :criar_com_python_do_pc

@@ -66,21 +66,23 @@ jobs:
       fail-fast: false
       matrix:
         pasta: ['C:\Teste\Financas', 'C:\Usuários Ação\Documentos\Finanças']
-        portatil: ['', '1']
     steps:
       - uses: actions/checkout@v4
+      - name: Montar Python e bibliotecas embutidos
+        shell: pwsh
+        run: instalador\embutir.ps1
       - name: Compilar o instalador
         shell: pwsh
         run: |
           choco install innosetup -y --no-progress | Out-Null
           $versao = (Get-Content VERSAO -Raw).Trim()
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=$versao" instalador\MinhasFinancas.iss | Out-Null
-      - name: Instalar sem perguntas
+          "instalador: $([math]::Round((Get-Item instalador\saida\Instalar-Minhas-Financas.exe).Length / 1MB, 1)) MB"
+      - name: Instalar sem perguntas (sem baixar nada)
         shell: pwsh
-        env:
-          FORCAR_PORTATIL: ${{ matrix.portatil }}
         run: |
-          if (-not $env:FORCAR_PORTATIL) { Remove-Item Env:FORCAR_PORTATIL -ErrorAction SilentlyContinue }
+          # sem internet para o Python: se a preparação tentar baixar algo, falha
+          $env:UV_OFFLINE = '1'; $env:PIP_NO_INDEX = '1'
           $p = Start-Process instalador\saida\Instalar-Minhas-Financas.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/DIR=`"${{ matrix.pasta }}`"",'/LOG=inst.log' -Wait -PassThru
           "codigo: $($p.ExitCode)"
           Get-ChildItem "${{ matrix.pasta }}" | Select-Object Name
@@ -92,6 +94,8 @@ jobs:
           $d = "${{ matrix.pasta }}"
           Set-Location $d
           if (Test-Path .venv\pyvenv.cfg) { Get-Content .venv\pyvenv.cfg }
+          if (Test-Path ferramentas\uv.exe) { 'ERRO: baixou o uv, nao usou o embutido'; exit 1 }
+          if (-not (Test-Path .venv\requisitos-instalados.txt)) { 'ERRO: bibliotecas nao marcadas como instaladas'; exit 1 }
           & .venv\Scripts\python.exe -c "import streamlit; print('streamlit', streamlit.__version__)"
           $p = Start-Process .venv\Scripts\python.exe -ArgumentList "-m streamlit run app.py --server.port 8501 --server.address 127.0.0.1" -PassThru -RedirectStandardOutput "$env:TEMP\app.log" -RedirectStandardError "$env:TEMP\app.err"
           $ok = $false

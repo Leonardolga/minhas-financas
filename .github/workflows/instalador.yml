@@ -16,6 +16,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Instalar o Inno Setup
         run: choco install innosetup -y --no-progress
+      - name: Montar Python e bibliotecas embutidos
+        shell: pwsh
+        run: instalador\embutir.ps1
       - name: Compilar o instalador
         shell: pwsh
         run: |

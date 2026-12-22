@@ -4,6 +4,10 @@
   #define MyAppVersion "0.0.0"
 #endif
 #define MyAppName "Minhas Finanças"
+; Com a pasta embutido (montada pelo embutir.ps1 no GitHub), o instalador leva Python e bibliotecas: não baixa nada.
+#if DirExists(AddBackslash(SourcePath) + "embutido\python")
+  #define Embutido
+#endif
 
 [Setup]
 ; 64 bits: a preparação roda num cmd de 64 bits (num de 32 bits o Python portátil vinha errado e falhava)
@@ -36,7 +40,11 @@ CloseApplications=no
 Name: "pt"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Messages]
+#ifdef Embutido
+pt.WelcomeLabel2=Este assistente vai instalar o [name/ver] no seu computador.%n%nSeus dados ficam só neste computador. Não é preciso instalar o Python nem baixar mais nada: tudo já vem neste instalador.
+#else
 pt.WelcomeLabel2=Este assistente vai instalar o [name/ver] no seu computador.%n%nSeus dados ficam só neste computador. Não é preciso instalar o Python: o instalador prepara tudo sozinho (precisa de internet e leva alguns minutos).
+#endif
 pt.FinishedLabel=O [name] foi instalado. Use o atalho "Minhas Finanças" na área de trabalho ou no menu Iniciar para abrir.
 
 [Tasks]
@@ -44,6 +52,10 @@ Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDesc
 
 [Files]
 Source: "..\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "\.git\*,\.github\*,\instalador\*,\tests\*,\perfis\*,\.venv\*,\ferramentas\*,\.versoes\*,__pycache__,*.png,\config.json,\regras_pessoais.json,\analises\*,\capturas\*,.gitignore,atualizacao.log,app.log,preparar.log"
+
+#ifdef Embutido
+Source: "embutido\*"; DestDir: "{app}\ferramentas\embutido"; Flags: recursesubdirs createallsubdirs ignoreversion
+#endif
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{sys}\wscript.exe"; Parameters: """{app}\abrir.vbs"""; WorkingDir: "{app}"; IconFilename: "{app}\icone.ico"; Comment: "Abrir o app de finanças"
@@ -73,7 +85,11 @@ var
 begin
   if CurStep = ssPostInstall then
   begin
+#ifdef Embutido
+    WizardForm.StatusLabel.Caption := 'Preparando o app...';
+#else
     WizardForm.StatusLabel.Caption := 'Preparando o app (baixando o que falta). Pode levar alguns minutos...';
+#endif
     WizardForm.ProgressGauge.Style := npbstMarquee;
     if not ExecAsOriginalUser(ExpandConstant('{cmd}'), '/c "' + ExpandConstant('{app}\preparar.bat') + '"',
                 ExpandConstant('{app}'), SW_HIDE, ewWaitUntilTerminated, Codigo) or (Codigo <> 0) then

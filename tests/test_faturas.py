@@ -150,3 +150,22 @@ def test_generico_linha_com_dolar_e_outra_coluna():
     assert [(i.descricao, i.valor, i.parcela, i.internacional) for i in f.itens] == [
         ("STEAM GAMES", 52.30, "", True), ("LOJA DUAS COLUNAS", 26.75, "", False),
         ("MERCADO*LIVRE", 1249.90, "09/10", False)]
+
+
+def test_fatura_com_tres_cartoes_uma_e_duas_colunas():
+    import faturas_falsas as FF
+    for pdf in (FF.uma_coluna(), FF.duas_colunas()):
+        f = faturas.ler_fatura(pdf)
+        assert f.banco == "Caixa" and f.cartoes == ["1111", "2222", "3333"]
+        assert f.soma_itens == FF.TOTAL == f.total_fatura and not f.avisos
+        assert "LOJA INVENTADA" in [i.descricao for i in f.itens if i.parcela == "03/10"]
+        assert not any(i.parcela == "04/10" for i in f.itens)  # parcela da próxima fatura fica de fora
+        partes = faturas.dividir_por_cartao(f)
+        assert [(p.cartao, len(p.itens)) for p in partes] == [("1111", 4), ("2222", 3), ("3333", 3)]
+        assert round(sum(p.total_fatura for p in partes), 2) == FF.TOTAL
+        assert [p.total_lancamentos for p in partes] == [FF.soma_cartao(i) for _, _, i in FF.CARTOES]
+
+
+def test_dividir_fatura_de_um_cartao_nao_muda():
+    f = faturas.ler_fatura_texto(SANTANDER_FALSO)
+    assert faturas.dividir_por_cartao(f) == [f]

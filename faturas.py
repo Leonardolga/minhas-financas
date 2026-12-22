@@ -27,6 +27,7 @@ class ItemFatura:
     valor: float  # positivo = gasto; negativo = estorno/crédito
     parcela: str = ""  # "03/10" quando parcelado
     internacional: bool = False
+    cartao: str = ""  # final do cartão do bloco (faturas com titular + adicionais); vazio = o da fatura
 
 
 @dataclass
@@ -41,6 +42,17 @@ class Fatura:
     generica: bool = False  # lida pelo leitor genérico: precisa de revisão
     avisos: list = field(default_factory=list)  # recados para a pessoa (soma não bate, total não achado)
     estranhas: list = field(default_factory=list)  # linhas com data e valor que não deu para ler
+    subtotais: dict = field(default_factory=dict)  # final do cartão → "total do cartão" achado no PDF
+
+    @property
+    def cartoes(self):
+        """Finais dos cartões que aparecem nos itens, na ordem em que aparecem."""
+        vistos = []
+        for i in self.itens:
+            c = i.cartao or self.cartao
+            if c not in vistos:
+                vistos.append(c)
+        return vistos
 
     @property
     def soma_itens(self):
@@ -303,18 +315,89 @@ def _reais(v):
     return "R$ " + f"{v:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
 
+def _contar_itens(txt):
+    hoje = date.today()
+    return sum(1 for l in txt.splitlines() if isinstance(_ler_linha(l.strip(), hoje), ItemFatura))
+
+
+def _divisa_colunas(pagina):
+    """Posição x da separação entre duas colunas de lançamentos, ou None se a página tem uma coluna só.
+    Procura uma faixa vertical no meio da página que quase nenhuma palavra atravessa. Só aceita se, lendo
+    as duas metades separadas, aparecem MAIS lançamentos do que lendo a página inteira (assim o espaço
+    entre as colunas de uma tabela comum não é confundido com duas colunas)."""
+    todas = pagina.extract_words()
+    if len(todas) < 20:
+        return None
+    w = float(pagina.width)
+    # só as linhas (mesma altura) que têm data ou valor: cabeçalho e textos longos não contam
+    por_linha = {}
+    for p in todas:
+        por_linha.setdefault(round(p["top"] / 3), []).append(p)
+    palavras = [p for ps in por_linha.values()
+                if any(re.fullmatch(r"\d{1,2}/\d{1,2}|[-−]?\d{1,3}(?:\.\d{3})*,\d{2}", q["text"]) for q in ps)
+                for p in ps]
+    if len(palavras) < 10:
+        return None
+    linhas = {round(p["top"] / 3) for p in palavras}
+    limite = 0.15 * len(linhas)
+    # faixas verticais (contínuas) que quase nenhuma palavra atravessa; cada uma é uma candidata
+    livres = [x for x in range(int(w * 0.25), int(w * 0.75), 2)
+              if sum(1 for p in palavras if p["x0"] < x < p["x1"]) <= limite]
+    candidatas, faixa = [], []
+    for x in livres + [None]:
+        if faixa and (x is None or x - faixa[-1] > 2):
+            candidatas.append(faixa[len(faixa) // 2])
+            faixa = []
+        if x is not None:
+            faixa.append(x)
+    inteira = _contar_itens(pagina.extract_text() or "")
+    melhor, x_melhor = inteira, None
+    for x in candidatas:
+        esquerda = _contar_itens(pagina.crop((0, 0, x, pagina.height)).extract_text() or "")
+        direita = _contar_itens(pagina.crop((x, 0, w, pagina.height)).extract_text() or "")
+        if esquerda >= 1 and direita >= 1 and esquerda + direita > melhor:
+            melhor, x_melhor = esquerda + direita, x
+    return x_melhor
+
+
+def _texto_lancamentos(pdf):
+    """Texto para procurar lançamentos: página em duas colunas vira coluna esquerda + direita."""
+    partes = []
+    for p in pdf.pages:
+        x = _divisa_colunas(p)
+        if x is None:
+            partes.append(p.extract_text() or "")
+        else:
+            partes.append(p.crop((0, 0, x, p.height)).extract_text() or "")
+            partes.append(p.crop((x, 0, p.width, p.height)).extract_text() or "")
+    return "\n\f\n".join(partes)  # \f marca a troca de coluna/página
+
+
 def ler_fatura_generica(conteudo: bytes):
     import pdfplumber
 
     with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
         texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
-    if not texto.strip():
-        raise ValueError("Não encontrei texto neste PDF (pode ser uma imagem escaneada).")
-    return ler_fatura_texto(texto)
+        if not texto.strip():
+            raise ValueError("Não encontrei texto neste PDF (pode ser uma imagem escaneada).")
+        lancamentos = _texto_lancamentos(pdf)
+    return ler_fatura_texto(texto, lancamentos)
 
 
-def ler_fatura_texto(texto):
-    """Lê o texto de uma fatura de qualquer banco. Separado do PDF para facilitar testes."""
+# Seções que listam parcelas das PRÓXIMAS faturas: não são gastos desta fatura.
+_RE_FUTURAS = re.compile(r"pr[oó]ximas\s*faturas|lan[cç]amentos\s*futuros|parcelas?\s*(?:a\s*vencer|futuras)", re.I)
+
+
+def _titulo_futuras(linha):
+    """Título curto de seção de parcelas futuras (não frase explicativa, não linha de total com valor)."""
+    inicio = re.sub(r"(?i)^compras\s*parceladas\s*[-–:]?\s*", "", linha)
+    return (len(linha) <= 60 and _RE_FUTURAS.match(inicio) is not None
+            and not re.search(r"\d,\d{2}\s*$", linha))
+
+
+def ler_fatura_texto(texto, lancamentos=None):
+    """Lê o texto de uma fatura de qualquer banco. Separado do PDF para facilitar testes.
+    lancamentos: texto já separado por colunas (se a página tiver duas); senão usa o texto inteiro."""
     vencimento = _data_rotulo([r"vencimento", r"vence\s*em", r"pagar\s*at[eé]"], texto)
     emissao = _data_rotulo([r"emiss[aã]o", r"fechamento", r"data\s*de\s*corte", r"fechou\s*em"], texto)
     if not vencimento and emissao:
@@ -325,18 +408,41 @@ def ler_fatura_texto(texto):
         emissao = vencimento - timedelta(days=7)
 
     fatura = Fatura(detectar_banco(texto), _final_cartao(texto), vencimento, emissao, 0.0, 0.0, generica=True)
-    for bruta in texto.splitlines():
-        linha = bruta.strip()
+    cartao_atual, futuras = "", False
+    for bruta in (lancamentos or texto).splitlines():
+        linha = bruta.strip(" \t\r\n")
         if not linha:
             continue
         item = _ler_linha(linha, emissao)
         if isinstance(item, ItemFatura):
-            fatura.itens.append(item)
-        elif item is None and _RE_DATA.match(linha) and re.search(r"\d,\d{2}", linha):
+            if not futuras:
+                item.cartao = cartao_atual
+                fatura.itens.append(item)
+            continue
+        final = _final_cartao(linha)
+        if final and re.search(r"\btotal\b", linha, re.I):
+            m = re.search(r"(\d{1,3}(?:\.\d{3})*,\d{2})\s*$", linha)
+            if m:
+                fatura.subtotais[final] = valor_br(m.group(1))
+            continue
+        if final and item is None:
+            cartao_atual, futuras = final, False  # começa o bloco de outro cartão
+            continue
+        if linha == "\f":
+            futuras = False  # outra coluna ou página
+            continue
+        if _titulo_futuras(linha):
+            futuras = True
+            continue
+        if item is None and _RE_DATA.match(linha) and re.search(r"\d,\d{2}", linha) and not futuras:
             fatura.estranhas.append(linha)  # tinha data e valor, mas não deu para ler
 
     if not fatura.itens:
         raise ValueError("Não encontrei lançamentos (data, descrição e valor) neste PDF.")
+    if fatura.itens[0].cartao:
+        fatura.cartao = fatura.itens[0].cartao
+    for i in fatura.itens:
+        i.cartao = i.cartao or fatura.cartao
     total = _total_rotulo(texto)
     fatura.total_fatura = total if total is not None else fatura.soma_itens
     fatura.total_lancamentos = fatura.soma_itens
@@ -346,7 +452,29 @@ def ler_fatura_texto(texto):
         fatura.avisos.insert(0, f"A soma dos itens ({_reais(fatura.soma_itens)}) é diferente do total da fatura "
                                 f"({_reais(total)}). Pode ter faltado ou sobrado alguma linha, ou a diferença é "
                                 "saldo anterior, juros ou pagamento.")
+    for final, sub in fatura.subtotais.items():
+        soma = round(sum(i.valor for i in fatura.itens if i.cartao == final), 2)
+        if abs(soma - sub) >= 0.01:
+            fatura.avisos.append(f"Cartão final {final}: a soma dos itens ({_reais(soma)}) é diferente do total "
+                                 f"desse cartão no PDF ({_reais(sub)}).")
     return fatura
+
+
+def dividir_por_cartao(fatura):
+    """Fatura com vários cartões (titular + adicionais) vira uma fatura por cartão, para o filtro de cartão
+    do Painel. Cada parte fica com o boleto = soma dos seus itens; a diferença (saldo anterior, juros...)
+    fica no primeiro cartão, para a soma das partes continuar igual ao boleto."""
+    cartoes = fatura.cartoes
+    if len(cartoes) <= 1:
+        return [fatura]
+    partes = []
+    for n, c in enumerate(cartoes):
+        itens = [i for i in fatura.itens if (i.cartao or fatura.cartao) == c]
+        soma = round(sum(i.valor for i in itens), 2)
+        partes.append(Fatura(fatura.banco, c, fatura.vencimento, fatura.emissao, soma, soma, itens,
+                             generica=fatura.generica))
+    partes[0].total_fatura = round(fatura.total_fatura - sum(p.total_fatura for p in partes[1:]), 2)
+    return partes
 
 
 def ler_fatura(conteudo: bytes):

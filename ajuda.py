@@ -194,7 +194,9 @@ FAQ = [
      "várias faturas de uma vez. A do **Itaú** é lida com precisão. A de **outros bancos** passa por um "
      "leitor genérico, que procura data, descrição e valor em cada linha: ele mostra o que achou, você "
      "corrige banco, final do cartão, vencimento e itens (dá para editar, apagar ou adicionar linhas), "
-     "marca **Conferi** e importa. O app avisa quando a soma dos itens não bate com o total da fatura."),
+     "marca **Conferi** e importa. O app avisa quando a soma dos itens não bate com o total da fatura. "
+     "Fatura com **vários cartões** (titular e adicionais) é separada por cartão: cada um vira uma fatura, "
+     "e o filtro **Cartão** do Painel mostra um de cada vez. Parcelas das próximas faturas ficam de fora."),
     ("Importar", "Se eu importar o mesmo extrato duas vezes, duplica?",
      "Não. O app reconhece os lançamentos que já existem e só grava os novos."),
     ("Importar", "A fatura do cartão conta em dobro com o pagamento do extrato?",

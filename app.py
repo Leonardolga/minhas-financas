@@ -2099,12 +2099,17 @@ def importar_faturas():
             st.info(f"**{len(genericas)} fatura(s) de outro banco.** O leitor genérico procura data, descrição e "
                     "valor em cada linha e acerta a maioria, mas pode pular ou trazer linha a mais. Abra cada uma "
                     "abaixo, corrija o que precisar e marque **Conferi**.", icon="🔎")
-        for i, (arq, conteudo, fat) in enumerate(lidos):
-            if fat.generica:
-                fat, ok = revisar_fatura_generica(arq.name, conteudo, fat)
-                lidos[i] = (arq, conteudo, fat)
-                if not ok:
-                    pendentes.append(arq.name)
+        revisados = []
+        for arq, conteudo, fat in lidos:
+            if not fat.generica:
+                revisados.append((arq, conteudo, fat))
+                continue
+            fat, ok = revisar_fatura_generica(arq.name, conteudo, fat)
+            if not ok:
+                pendentes.append(arq.name)
+            # fatura com titular + adicionais: uma por cartão (o filtro de cartão do Painel separa)
+            revisados += [(arq, conteudo, parte) for parte in faturas.dividir_por_cartao(fat)]
+        lidos = revisados
         for arq, conteudo, fat in lidos:
             if not fat.itens:
                 linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}", "Cartão": "–",
@@ -2196,12 +2201,19 @@ def revisar_fatura_generica(nome, conteudo, fat):
             with st.popover(f"{len(estranhas)} linha(s) que pareciam lançamento e ficaram de fora"):
                 st.caption("Se alguma for compra, adicione na tabela (última linha, em branco).")
                 st.code("\n".join(estranhas), language=None)
-        df = pd.DataFrame([{"Data": it.data, "Descrição": it.descricao, "Parcela": it.parcela,
-                            "Valor": it.valor} for it in fat.itens])
+        varios = len(fat.cartoes) > 1
+        if varios:
+            st.caption(f"Esta fatura tem **{len(fat.cartoes)} cartões** (finais {', '.join(fat.cartoes)}). "
+                       "Cada um vira uma fatura separada no app, para dar para filtrar por cartão no Painel. "
+                       "Corrija a coluna **Cartão** se alguma compra ficou no cartão errado.")
+        df = pd.DataFrame([{"Data": it.data, "Cartão": it.cartao or fat.cartao, "Descrição": it.descricao,
+                            "Parcela": it.parcela, "Valor": it.valor} for it in fat.itens])
         editado = st.data_editor(
             df, key=k + "_itens", num_rows="dynamic", hide_index=True, width="stretch",
             column_config={
                 "Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY", required=True),
+                "Cartão": st.column_config.TextColumn("Cartão", max_chars=4, help="Final do cartão desta compra. "
+                                                      "Vazio = o final informado acima."),
                 "Descrição": st.column_config.TextColumn("Descrição", required=True),
                 "Parcela": st.column_config.TextColumn("Parcela", help="Ex.: 03/10. Deixe vazio se não é parcelado."),
                 "Valor": st.column_config.NumberColumn("Valor (R$)", format="%.2f", required=True,
@@ -2212,18 +2224,26 @@ def revisar_fatura_generica(nome, conteudo, fat):
             if pd.isna(r["Valor"]) or pd.isna(r["Data"]) or not str(r["Descrição"] or "").strip():
                 continue
             antigo = next((it for it in fat.itens if it.descricao == r["Descrição"]), None)
+            cartao_item = str(r["Cartão"] or "").strip() if not pd.isna(r["Cartão"]) else ""
             itens.append(faturas.ItemFatura(pd.Timestamp(r["Data"]).date(), str(r["Descrição"]).strip(),
                                             round(float(r["Valor"]), 2), str(r["Parcela"] or "").strip(),
-                                            antigo.internacional if antigo else False))
+                                            antigo.internacional if antigo else False,
+                                            "" if cartao_item == fat.cartao else cartao_item))
         soma = round(sum(i.valor for i in itens), 2)
         bate = abs(soma - fat.total_fatura) < 0.01
         st.caption(f"Soma dos itens: **{brl(soma)}** · total da fatura no PDF: **{brl(fat.total_fatura)}** "
                    + ("✅ bate" if bate else "⚠️ não bate (pode ser saldo anterior, juros ou linha faltando)"))
+        if varios and fat.subtotais:
+            partes = []
+            for c, sub in fat.subtotais.items():
+                s_c = round(sum(i.valor for i in itens if (i.cartao or cartao) == c), 2)
+                partes.append(f"final {c}: {brl(s_c)} {'✅' if abs(s_c - sub) < 0.01 else f'⚠️ (PDF: {brl(sub)})'}")
+            st.caption("Por cartão: " + " · ".join(partes))
         conferida = st.checkbox("Conferi os itens desta fatura", key=k + "_ok")
     novo = faturas.Fatura(banco_nome or "Cartão", (cartao or "").strip(), venc,
                           venc - timedelta(days=(fat.vencimento - fat.emissao).days),
                           fat.total_fatura, soma, itens, generica=True, avisos=fat.avisos,
-                          estranhas=fat.estranhas)
+                          estranhas=fat.estranhas, subtotais=fat.subtotais)
     return novo, conferida
 
 

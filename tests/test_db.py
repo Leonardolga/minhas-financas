@@ -273,3 +273,23 @@ def test_mudar_categoria_de_varios(b):
     assert por_id[a] == por_id[c] == "Transporte" and por_id[e] == "Outras receitas"
     b.excluir_lancamentos([a, c])
     assert [l["id"] for l in b.listar_lancamentos()] == [e]
+
+
+def test_categoria_comeca_com_maiuscula(tmp_path):
+    import sqlite3
+    caminho = tmp_path / "f.db"
+    b = Banco(caminho)
+    cid = b.criar_categoria("cabeleireiro", "saida")
+    assert {c["id"]: c["nome"] for c in b.listar_categorias()}[cid] == "Cabeleireiro"
+    b.renomear_categoria(cid, "salão")
+    assert {c["id"]: c["nome"] for c in b.listar_categorias()}[cid] == "Salão"
+    # banco antigo com nome minúsculo e na lista de fixas: a migração corrige os dois
+    b.definir_categorias_fixas(["Salão"])
+    con = sqlite3.connect(caminho)
+    con.execute("UPDATE categorias SET nome = 'barbearia' WHERE id = ?", (cid,))
+    con.execute("UPDATE config SET valor = '[\"barbearia\"]' WHERE chave = 'categorias_fixas'")
+    con.execute("PRAGMA user_version = 16")
+    con.commit(); con.close()
+    b2 = Banco(caminho)
+    assert {c["id"]: c["nome"] for c in b2.listar_categorias()}[cid] == "Barbearia"
+    assert b2.categorias_fixas() == ["Barbearia"] or "Barbearia" in b2.categorias_fixas()

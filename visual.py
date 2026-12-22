@@ -17,8 +17,43 @@ CATEGORIAS = {
 }
 
 
+# Categorias criadas pela pessoa: ícone pela palavra do nome (sem acento, minúsculo).
+ICONES_POR_PALAVRA = [
+    (("cabel", "salao", "barbe", "corte"), "💈"), (("beleza", "estetica", "manicure", "unha", "maquiagem"), "💅"),
+    (("academia", "gym", "esporte", "crossfit", "natacao", "futebol"), "🏋️"), (("dentist", "odonto"), "🦷"),
+    (("medic", "consulta", "exame", "hospital", "terapia", "psicolog"), "🩺"), (("remedio",), "💊"),
+    (("viage", "hotel", "passage", "ferias", "turismo"), "✈️"), (("presente", "aniversario", "natal"), "🎁"),
+    (("roupa", "vestu", "calcado", "sapato", "tenis"), "👕"), (("combust", "gasolina", "posto", "etanol"), "⛽"),
+    (("estacion",), "🅿️"), (("uber", "taxi", "99"), "🚕"), (("aluguel", "condominio", "casa", "moradia"), "🏠"),
+    (("luz", "energia", "eletric"), "💡"), (("agua", "saneamento"), "💧"), (("gas",), "🔥"),
+    (("seguro",), "🛡️"), (("imposto", "iptu", "ipva", "taxa", "tributo"), "🏛️"),
+    (("igreja", "dizimo", "doacao", "caridade"), "🙏"), (("bebe", "filho", "crianca", "fralda"), "🍼"),
+    (("escola", "curso", "faculdade", "estudo", "livro"), "🎓"), (("cafe", "padaria"), "☕"),
+    (("bar", "cerveja", "bebida"), "🍺"), (("restaurante", "lanche", "comida", "ifood", "delivery"), "🍽️"),
+    (("cinema", "filme", "show", "teatro"), "🎬"), (("musica", "spotify"), "🎵"),
+    (("manutencao", "reforma", "conserto", "obra", "ferramenta"), "🔧"), (("investimento", "acoes", "tesouro"), "📈"),
+    (("emprestimo", "financiamento", "divida", "juros"), "🏦"), (("tarifa", "banco"), "🏦"),
+    (("freela", "extra", "bico", "venda"), "🤝"), (("reembolso", "devolucao"), "↩️"),
+]
+
+
+def _sem_acento(txt):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", txt.lower()) if unicodedata.category(c) != "Mn")
+
+
 def icone(nome):
-    return CATEGORIAS.get(nome, ("🏷️", None))[0]
+    if nome in CATEGORIAS:
+        return CATEGORIAS[nome][0]
+    simples = _sem_acento(nome or "")
+    for conhecido, (ic, _) in CATEGORIAS.items():
+        if _sem_acento(conhecido) == simples:
+            return ic
+    palavras = simples.replace("/", " ").replace("-", " ").split()
+    for chaves, ic in ICONES_POR_PALAVRA:
+        if any(p.startswith(k) if len(k) > 3 else p == k for p in palavras for k in chaves):
+            return ic
+    return "🏷️"
 
 
 def rotulo(nome):

@@ -110,6 +110,11 @@ def regra_casa(padrao, descricao_normalizada):
     return re.search(inicio + re.escape(p) + fim, descricao_normalizada) is not None
 
 
+
+def maiuscula(nome):
+    """Primeira letra maiúscula, o resto como a pessoa escreveu ('cabeleireiro' → 'Cabeleireiro')."""
+    return nome[:1].upper() + nome[1:] if nome else nome
+
 class Banco:
     def __init__(self, caminho=DB_PADRAO, chave=None):
         """chave: com ela, o banco fica só cifrado no disco (financas.db.cripto) e é aberto na memória."""
@@ -300,7 +305,31 @@ class Banco:
                 if "grupo" not in [c[1] for c in con.execute("PRAGMA table_info(calculadora)")]:
                     con.execute("ALTER TABLE calculadora ADD COLUMN grupo TEXT")
                 con.execute("PRAGMA user_version = 16")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 17:
+                self._migrar_v17(con)
+                con.execute("PRAGMA user_version = 17")
             self._sincronizar_comunidade(con)
+
+    def _migrar_v17(self, con):
+        """Nomes de categoria começam com letra maiúscula ('cabeleireiro' → 'Cabeleireiro')."""
+        for cid, nome, tipo in con.execute("SELECT id, nome, tipo FROM categorias").fetchall():
+            novo = maiuscula(nome)
+            if novo == nome:
+                continue
+            if con.execute("SELECT 1 FROM categorias WHERE nome = ? AND tipo = ?", (novo, tipo)).fetchone():
+                continue  # já existe uma igual com maiúscula: deixa como está
+            con.execute("UPDATE categorias SET nome = ? WHERE id = ?", (novo, cid))
+            self._renomear_nas_fixas(con, nome, novo)
+
+    def _renomear_nas_fixas(self, con, antigo, novo):
+        linha = con.execute("SELECT valor FROM config WHERE chave = 'categorias_fixas'").fetchone()
+        if not linha:
+            return
+        nomes = json.loads(linha[0])
+        if antigo in nomes:
+            nomes = sorted(novo if n == antigo else n for n in nomes)
+            con.execute("UPDATE config SET valor = ? WHERE chave = 'categorias_fixas'",
+                        (json.dumps(nomes, ensure_ascii=False),))
 
     def _migrar_v13(self, con):
         """Contas (um banco/conta por extrato), conta de cada lançamento e par das transferências entre contas."""
@@ -700,9 +729,10 @@ class Banco:
             return
         for c in novas:
             tipo = c.get("tipo", "saida")
-            con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, ?)", (c["categoria"], tipo))
+            nome_cat = maiuscula(c["categoria"])
+            con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, ?)", (nome_cat, tipo))
             cid = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = ?",
-                              (c["categoria"], tipo)).fetchone()
+                              (nome_cat, tipo)).fetchone()
             if cid:
                 con.execute("INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 2)"
                             " ON CONFLICT(padrao) DO NOTHING", (c["padrao"], cid[0]))
@@ -960,7 +990,7 @@ class Banco:
             return [dict(r) for r in con.execute(sql, args)]
 
     def criar_categoria(self, nome, tipo):
-        nome = nome.strip()
+        nome = maiuscula(nome.strip())
         if not nome:
             raise ValueError("Informe o nome da categoria.")
         if tipo not in TIPOS:
@@ -975,10 +1005,11 @@ class Banco:
             return cur.lastrowid
 
     def renomear_categoria(self, categoria_id, novo_nome):
-        novo_nome = novo_nome.strip()
+        novo_nome = maiuscula(novo_nome.strip())
         if not novo_nome:
             raise ValueError("Informe o nome da categoria.")
         with self._conexao() as con:
+            antigo = con.execute("SELECT nome FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
             try:
                 con.execute(
                     "UPDATE categorias SET nome = ? WHERE id = ?",
@@ -986,6 +1017,8 @@ class Banco:
                 )
             except sqlite3.IntegrityError:
                 raise ValueError(f"A categoria '{novo_nome}' já existe.")
+            if antigo and antigo[0] != novo_nome:
+                self._renomear_nas_fixas(con, antigo[0], novo_nome)
 
     def excluir_categoria(self, categoria_id):
         with self._conexao() as con:

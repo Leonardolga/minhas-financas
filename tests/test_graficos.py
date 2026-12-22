@@ -104,3 +104,12 @@ def test_todos_os_graficos_tem_nomes_de_constantes_unicos():
     nomes = [t.id for n in arvore.body if isinstance(n, ast.Assign) for t in n.targets if isinstance(t, ast.Name)]
     repetidos = {n for n in nomes if nomes.count(n) > 1}
     assert not repetidos, repetidos
+
+
+def test_icone_de_categoria_criada_pela_pessoa():
+    import visual
+    assert visual.icone("Cabeleireiro") == "💈"
+    assert visual.icone("cabeleireiro") == "💈"
+    assert visual.icone("Academia") == "🏋️"
+    assert visual.icone("mercado") == visual.icone("Mercado")
+    assert visual.icone("Coisa nova qualquer") == "🏷️"

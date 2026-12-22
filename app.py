@@ -8,6 +8,7 @@ import hashlib
 import html
 import json
 import logging
+import os
 
 import pandas as pd
 
@@ -20,6 +21,7 @@ import backup
 import celular
 import cofre
 import dicas
+import encerrar
 import faturas
 import graficos
 import importador
@@ -2844,6 +2846,7 @@ def pagina_perfis():
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
+    botao_fechar_app("fechar_perfis")
 
 
 def secao_senha(nome):
@@ -3149,6 +3152,30 @@ def pagina_celular():
         st.rerun()
 
 
+def _pedir_fechar():
+    st.session_state["fechando"] = True
+
+
+def botao_fechar_app(chave):
+    """Botão à vista para desligar o app (só no próprio PC: o celular não desliga o computador)."""
+    if e_o_proprio_pc():
+        st.button("⏻ Fechar o app", width="stretch", key=chave, on_click=_pedir_fechar,
+                  help="Desliga o app de vez (ele roda escondido em segundo plano). Tudo já fica salvo a cada "
+                       "mudança. Se você só fechar a aba, ele se desliga sozinho alguns minutos depois.")
+
+
+def tela_despedida():
+    """Troca a página inteira por uma despedida e desliga o app (sem o aviso de conexão perdida)."""
+    st.markdown("## ✅ O Minhas Finanças foi fechado\nEstá tudo salvo. Pode fechar esta aba do navegador.")
+    # a despedida vira uma página própria (blob), para a página do app parar de tentar se reconectar
+    # (sem "<" dentro do script: o filtro de segurança do Streamlit apagaria o script)
+    pagina = json.dumps(encerrar.DESPEDIDA).replace("<", "\\u003c").replace(">", "\\u003e")
+    st.html("<script>const b = new Blob([" + pagina + "], {type: 'text/html'});"
+            " window.location.replace(URL.createObjectURL(b));</script>", unsafe_allow_javascript=True)
+    encerrar.desligar(4.0)
+    st.stop()
+
+
 def reiniciar_app():
     import os
     import subprocess
@@ -3164,6 +3191,11 @@ def reiniciar_app():
     st.stop()
 
 
+if st.session_state.get("fechando") and e_o_proprio_pc():
+    tela_despedida()
+if os.name == "nt" or os.environ.get("MF_FECHAR_SOZINHO"):
+    # sem nenhuma aba aberta por alguns minutos (e sem acesso pelo celular), o app se desliga sozinho
+    encerrar.vigiar(lambda: celular.ligado(backup.ler_config()))
 _migrar_dados_antigos()
 porta_celular()
 _backup_automatico()
@@ -3251,13 +3283,7 @@ with st.sidebar:
         st.page_link(PAGINAS["backup"], label="Backup e atualizações", icon="💾")
         st.page_link(PAGINAS["ajuda"], label="Ajuda", icon="❓")
         st.caption(f"Versão {atualizar.versao_local()}")
-        if e_o_proprio_pc() and st.button("⏻ Fechar o app", width="stretch",
-                     help="O app roda escondido em segundo plano. Use este botão para desligá-lo de vez."):
-            import os
-            import threading
-            st.success("App fechado. Pode fechar esta aba do navegador.")
-            threading.Timer(1.0, lambda: os._exit(0)).start()
-            st.stop()
+    botao_fechar_app("fechar_lateral")
 @st.dialog("O que há de novo", width="large", on_dismiss=_tour_visto)
 def novidades():
     st.markdown(ajuda.NOVIDADES)

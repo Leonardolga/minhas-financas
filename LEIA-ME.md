@@ -14,7 +14,7 @@ App local para controlar entradas e saídas por categoria. Os dados ficam só no
    - Ele prepara o ambiente (leva alguns minutos) e cria o atalho **Minhas Finanças** na área de trabalho.
 2. Depois, abra sempre pelo atalho. O app abre no navegador em http://localhost:8501 e roda escondido, sem janela preta.
    - Se o app já estiver aberto, o atalho só abre o navegador nele.
-   - Para desligar de vez, use **⏻ Fechar o app** na barra lateral.
+   - Para desligar de vez, use **⏻ Fechar o app** na barra lateral. Se só fechar a aba, o app se desliga sozinho 10 minutos depois (menos com o acesso pelo celular ligado).
 
 ## O que já tem
 
@@ -47,6 +47,8 @@ App local para controlar entradas e saídas por categoria. Os dados ficam só no
 - **1.25.0:** Regras gerais novas (valem para lançamentos novos, não mudam os já importados): Credicard e Itaú Visa = Cartão de crédito; CPFL/luz e juros do limite = Contas e serviços; seguros = Seguro; Receita Federal/DARF = Impostos; saque = Saque em dinheiro; capitalização = Poupança; Mercadão = Mercado; Magalu = Compras. PIX pago com cartão de crédito (o crédito liberado e o PIX) fica fora dos totais, porque o gasto aparece na fatura. App Android 0.3.4 com as mesmas regras.
 - **1.25.1:** Lançamentos: o filtro "Categorias" mostra todas as categorias, não só as que já têm lançamento no período.
 - **1.26.0:** Categorias › Compartilhar / trazer: "Trazer regras de um arquivo" lê um arquivo de regras (de outra pessoa, do celular ou preparado para o perfil), cria as categorias que faltam, grava as regras e os nomes que não contam (entre contas) e recategoriza o que estava em Outras ou PIX. App Android 0.3.7 com o mesmo botão (Mais › Compartilhar ou trazer regras).
+- **1.27.1:** a aba "Compartilhar / trazer" de Categorias passou a se chamar "📤 Exportar / importar categorias" (mesmo nome no celular, em Mais). App Android 0.3.10.
+- **1.28.0:** encerramento (encerrar.py): botão **⏻ Fechar o app** à vista na barra lateral e na tela de perfis; tela de despedida no lugar do aviso de conexão perdida; sem nenhuma aba conectada por 10 minutos seguidos (20 verificações de 30 s, então suspensão do PC e recarregar a página não derrubam), o app se desliga sozinho, menos com o acesso pelo celular ligado. Na próxima abertura ele passa pela atualização.
 - **1.24.0:** Backup e atualizações › 📱 Levar para o celular: gera um arquivo .mfbk criptografado (senha da pessoa, PBKDF2 150 mil + AES-GCM) com os dados do perfil no formato do app Android, que restaura em Mais › Cópia de segurança. App Android 0.3.0: contas por banco, PIX por pessoa, transferências entre contas fora dos totais, gráficos, cobranças para conferir, marcar vários lançamentos, tour, ajuda e perfis.
 - **Previsão (1.13):** a previsão de gastos mistura o ritmo do mês com a média dos meses anteriores, conta as fixas pela média (inclui parcelas), não deixa compra grande isolada inflar o resto do mês e mostra a margem de erro (± %) medida nos seus próprios meses anteriores.
 - **Layout (1.12):** Resumo mais curto (previsão no topo, barra "Do que entrou, para onde foi", quadros que só aparecem quando têm conteúdo), avisos sem repetição, Categorias em abas com busca nas regras, Lançamentos com o valor ao lado da descrição, Orçamento com o gasto do mês e a barra de uso.

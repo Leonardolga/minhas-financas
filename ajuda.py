@@ -283,8 +283,9 @@ FAQ = [
      "Instale o app no outro computador. Depois, em **💾 Backup e atualizações**, use **Restaurar** com o "
      "arquivo .zip do backup (leve-o num pen drive, nunca por e-mail ou WhatsApp)."),
     ("Uso", "Como fecho o app?",
-     "O app roda escondido. Para desligar de vez, clique no seu nome no pé da barra da esquerda e depois em "
-     "**⏻ Fechar o app**. Fechar só a aba do navegador deixa o app ligado, pronto para abrir de novo."),
+     "Clique em **⏻ Fechar o app**, no pé da barra da esquerda (ou na tela de perfis). Tudo já fica salvo a "
+     "cada mudança. Se você só fechar a aba do navegador, o app se desliga sozinho uns 10 minutos depois "
+     "(menos quando o acesso pelo celular está ligado, para o celular poder entrar)."),
     ("Uso", "Como atualizo o app?",
      "Não precisa fazer nada: ao abrir pelo atalho, o app procura e instala a versão nova sozinho. "
      "Seus dados não são tocados."),

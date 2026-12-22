@@ -1,0 +1,122 @@
+// Texto de PDF com posição de cada letra, para ler faturas e extratos. Monta as linhas do mesmo
+// jeito que o app do computador (pdfplumber): letras na mesma altura (±3 pt) formam uma linha e um
+// espaço entra quando a distância entre duas letras passa de 3 pt.
+import 'dart:typed_data';
+
+import 'package:pdfrx_engine/pdfrx_engine.dart';
+
+class Letra {
+  final String c;
+  final double x0, x1, top, bottom;
+  bool espacoDepois; // o PDF tem um espaço logo depois desta letra
+  Letra(this.c, this.x0, this.x1, this.top, this.bottom, [this.espacoDepois = false]);
+}
+
+class PaginaPdf {
+  final double largura, altura;
+  final List<Letra> letras;
+  const PaginaPdf(this.largura, this.altura, this.letras);
+
+  /// Texto da faixa [x0, x1) da página (a página inteira se não informar).
+  String texto({double x0 = 0, double? x1}) {
+    final fim = x1 ?? largura;
+    return montarTexto(letras.where((l) {
+      final meio = (l.x0 + l.x1) / 2;
+      return meio >= x0 && meio < fim;
+    }).toList());
+  }
+
+  /// Palavras (texto e posição), para achar colunas.
+  List<Letra> palavras() {
+    final r = <Letra>[];
+    for (final linha in _linhas(letras)) {
+      Letra? atual;
+      for (final l in linha) {
+        if (atual != null && l.x0 - atual.x1 <= 3 && !atual.espacoDepois) {
+          atual = Letra(atual.c + l.c, atual.x0, l.x1, atual.top, atual.bottom, l.espacoDepois);
+        } else {
+          if (atual != null) r.add(atual);
+          atual = l;
+        }
+      }
+      if (atual != null) r.add(atual);
+    }
+    return r;
+  }
+}
+
+/// Agrupa as letras em linhas. As caixas das letras são justas (vírgula e hífen ficam mais baixos ou
+/// mais altos que as letras), então uma letra entra na linha quando sua caixa sobrepõe a faixa da linha.
+List<List<Letra>> _linhas(List<Letra> letras) {
+  double meio(Letra l) => (l.top + l.bottom) / 2;
+  final ordem = [...letras]..sort((a, b) => meio(a).compareTo(meio(b)));
+  final linhas = <List<Letra>>[];
+  double topo = 0, base = -1e9;
+  for (final l in ordem) {
+    if (linhas.isEmpty || l.top >= base - 0.3) {
+      linhas.add([l]);
+      topo = l.top;
+      base = l.bottom;
+    } else {
+      linhas.last.add(l);
+      if (l.top < topo) topo = l.top;
+      if (l.bottom > base) base = l.bottom;
+    }
+  }
+  for (final linha in linhas) {
+    linha.sort((a, b) => a.x0.compareTo(b.x0));
+  }
+  return linhas;
+}
+
+String montarTexto(List<Letra> letras) {
+  final saida = <String>[];
+  for (final linha in _linhas(letras)) {
+    final b = StringBuffer();
+    Letra? ant;
+    for (final l in linha) {
+      if (ant != null && (l.x0 - ant.x1 > 3 || (ant.espacoDepois && l.x0 >= ant.x1 - 0.5))) b.write(' ');
+      b.write(l.c);
+      ant = l;
+    }
+    saida.add(b.toString());
+  }
+  return saida.join('\n');
+}
+
+/// No app, main() inicia o pdfium que vem junto (pdfrxFlutterInitialize) e marca isto; nos testes, baixa.
+bool pdfIniciado = false;
+Future<void> Function() iniciarPdf = pdfrxInitialize;
+
+/// Lê as letras de cada página do PDF.
+Future<List<PaginaPdf>> lerPdf(Uint8List bytes) async {
+  if (!pdfIniciado) {
+    await iniciarPdf();
+    pdfIniciado = true;
+  }
+  final doc = await PdfDocument.openData(bytes);
+  try {
+    final paginas = <PaginaPdf>[];
+    for (final p in doc.pages) {
+      final t = await p.loadText();
+      final letras = <Letra>[];
+      if (t != null) {
+        for (var i = 0; i < t.fullText.length && i < t.charRects.length; i++) {
+          final c = t.fullText[i];
+          if (c.trim().isEmpty) {
+            // espaço de verdade (o pdfium também inventa espaços, com largura zero: esses não contam)
+            final r = t.charRects[i];
+            if (c == ' ' && letras.isNotEmpty && r.right - r.left > 0.01) letras.last.espacoDepois = true;
+            continue;
+          }
+          final r = t.charRects[i];
+          letras.add(Letra(c, r.left, r.right, p.height - r.top, p.height - r.bottom));
+        }
+      }
+      paginas.add(PaginaPdf(p.width, p.height, letras));
+    }
+    return paginas;
+  } finally {
+    await doc.dispose();
+  }
+}

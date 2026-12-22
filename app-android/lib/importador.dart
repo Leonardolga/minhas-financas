@@ -1,0 +1,413 @@
+// Leitura de extratos: OFX de qualquer banco, CSV (Nubank e qualquer banco) e PDF do Itaú.
+// Mesmo funcionamento do app do computador (importador.py).
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+
+import 'formato.dart';
+import 'pdf_texto.dart';
+
+class Transacao {
+  final DateTime data;
+  final String descricao;
+  final double valor; // positivo = entrada, negativo = saída
+  const Transacao(this.data, this.descricao, this.valor);
+  String get tipo => valor > 0 ? 'entrada' : 'saida';
+}
+
+class Extrato {
+  final String banco;
+  final List<Transacao> transacoes;
+  final DateTime? periodoFim;
+  final Set<double> valoresPoupanca;
+  const Extrato(this.banco, this.transacoes, {this.periodoFim, this.valoresPoupanca = const {}});
+}
+
+/// A pessoa precisa dizer quais colunas são data, descrição e valor (o formato fica salvo).
+class PrecisaColunas implements Exception {
+  final List<String> colunas;
+  final List<List<String>> amostra;
+  final String assinatura;
+  final Map<String, String> palpite;
+  PrecisaColunas(this.colunas, this.amostra, this.assinatura, this.palpite);
+  @override
+  String toString() => 'Não reconheci as colunas desta planilha.';
+}
+
+double _r2(double v) => (v * 100).roundToDouble() / 100;
+double _valorBr(String t) => double.parse(t.replaceAll('.', '').replaceAll(',', '.'));
+
+// ------------------------------------------------------------------ Itaú PDF
+final _reData = RegExp(r'^(\d{2})/(\d{2})/(\d{4})\s*(.*)$');
+final _reValorFinal = RegExp(r'\s(-?\d{1,3}(?:\.\d{3})*,\d{2})$');
+final _reSoValor = RegExp(r'^-?\d{1,3}(?:\.\d{3})*,\d{2}$');
+final reContaPoupanca = RegExp(r'\d{4}\.?\d{5}-\d\s*/\s*500\b');
+final _rePeriodo = RegExp(r'(\d{2}/\d{2}/\d{4})\s+at[ée]\s+(\d{2})/(\d{2})/(\d{4})', caseSensitive: false);
+
+bool eExtratoItau(String texto) =>
+    RegExp(r'ita[uú]', caseSensitive: false).hasMatch(texto) && texto.contains('Data Lançamentos');
+
+Extrato lerItauPdf(String texto) {
+  final transacoes = <Transacao>[];
+  DateTime? fim;
+  final mp = _rePeriodo.firstMatch(texto);
+  if (mp != null) fim = DateTime(int.parse(mp.group(4)!), int.parse(mp.group(3)!), int.parse(mp.group(2)!));
+  (DateTime, List<String>, double)? atual;
+  var dentro = false, futuros = false;
+  final poupanca = <double>{};
+  void fechar() {
+    final a = atual;
+    if (a != null) transacoes.add(Transacao(a.$1, a.$2.join(' ').trim(), a.$3));
+  }
+
+  for (var linha in texto.split('\n')) {
+    linha = linha.trim();
+    if (reContaPoupanca.hasMatch(linha)) {
+      final mv = _reValorFinal.firstMatch(' $linha');
+      if (mv != null && mv.group(1)!.startsWith('-')) poupanca.add(_r2(-_valorBr(mv.group(1)!)));
+    }
+    if (['Lançamentos futuros', 'Saídas futuras', 'Entradas futuras'].contains(linha)) {
+      fechar();
+      atual = null;
+      futuros = true;
+      dentro = false;
+      continue;
+    }
+    if (linha == 'Lançamentos') {
+      fechar();
+      atual = null;
+      futuros = false;
+      dentro = false;
+      continue;
+    }
+    if (linha.startsWith('Data Lançamentos')) {
+      dentro = !futuros;
+      continue;
+    }
+    if (!dentro || linha.isEmpty) continue;
+    if (linha.startsWith('Posição consolidada')) break;
+    final md = _reData.firstMatch(linha);
+    if (md != null) {
+      fechar();
+      atual = null;
+      final resto = md.group(4)!.trim();
+      if (resto.isEmpty || _reSoValor.hasMatch(resto)) continue;
+      final mv = _reValorFinal.firstMatch(' $resto');
+      if (mv == null) continue;
+      final desc = resto.substring(0, resto.length - mv.group(1)!.length).trim();
+      if (desc.toUpperCase().contains('SALDO') && desc.split(RegExp(r'\s+')).length <= 3) continue;
+      atual = (DateTime(int.parse(md.group(3)!), int.parse(md.group(2)!), int.parse(md.group(1)!)), [desc],
+          _valorBr(mv.group(1)!));
+    } else if (atual != null) {
+      atual.$2.add(linha);
+    }
+  }
+  fechar();
+  final lista = fim == null ? transacoes : transacoes.where((t) => !t.data.isAfter(fim!)).toList();
+  return Extrato('Itaú', lista, periodoFim: fim, valoresPoupanca: poupanca);
+}
+
+// ------------------------------------------------------------------ OFX
+const bancos = {
+  '001': 'Banco do Brasil', '033': 'Santander', '104': 'Caixa', '237': 'Bradesco', '341': 'Itaú', '260': 'Nubank',
+  '077': 'Inter', '336': 'C6 Bank', '212': 'Banco Original', '756': 'Sicoob', '748': 'Sicredi', '290': 'PagBank',
+  '323': 'Mercado Pago', '380': 'PicPay', '041': 'Banrisul', '070': 'BRB', '422': 'Safra', '208': 'BTG Pactual',
+  '655': 'Neon',
+};
+const _nomesBanco = [
+  [r'nu\s?pagamentos|nubank', 'Nubank'], [r'ita[uú]', 'Itaú'], [r'santander', 'Santander'],
+  [r'bradesco', 'Bradesco'], [r'banco do brasil|\bbb\b', 'Banco do Brasil'],
+  [r'caixa econ[oô]mica|\bcaixa\b|\bcef\b', 'Caixa'],
+];
+const _tiposSaida = {'DEBIT', 'PAYMENT', 'CHECK', 'FEE', 'SRVCHG', 'ATM', 'POS', 'CASH', 'DIRECTDEBIT'};
+
+String decodificar(Uint8List bytes) {
+  try {
+    var t = utf8.decode(bytes);
+    if (t.startsWith('\uFEFF')) t = t.substring(1);
+    return t;
+  } on FormatException {
+    return latin1.decode(bytes); // Windows-1252, comum em bancos brasileiros
+  }
+}
+
+String bancoDoOfx(String texto, [String padrao = 'OFX']) {
+  final m = RegExp(r'<BANKID>\s*0*(\d{1,3})\b', caseSensitive: false).firstMatch(texto);
+  if (m != null && bancos.containsKey(m.group(1)!.padLeft(3, '0'))) return bancos[m.group(1)!.padLeft(3, '0')]!;
+  final org = RegExp(r'<ORG>([^<\r\n]*)', caseSensitive: false).firstMatch(texto);
+  for (final alvo in [if (org != null) org.group(1)!, texto.substring(0, texto.length.clamp(0, 3000))]) {
+    for (final b in _nomesBanco) {
+      if (RegExp(b[0], caseSensitive: false).hasMatch(alvo)) return b[1];
+    }
+  }
+  return padrao;
+}
+
+DateTime _ymd(String s) => DateTime(int.parse(s.substring(0, 4)), int.parse(s.substring(4, 6)), int.parse(s.substring(6, 8)));
+
+Extrato lerOfx(String texto) {
+  final banco = bancoDoOfx(texto);
+  final transacoes = <Transacao>[];
+  final blocos = RegExp(r'<STMTTRN>([\s\S]*?)(?:</STMTTRN>|(?=<STMTTRN>)|</BANKTRANLIST>)', caseSensitive: false)
+      .allMatches(texto);
+  for (final b in blocos) {
+    final bloco = b.group(1)!;
+    String campo(String nome) {
+      final m = RegExp('<$nome>([^<\\r\\n]*)', caseSensitive: false).firstMatch(bloco);
+      return m == null ? '' : m.group(1)!.replaceAll(RegExp(r'\s+'), ' ').trim();
+    }
+
+    final dt = campo('DTPOSTED'), val = campo('TRNAMT');
+    if (dt.length < 8 || val.isEmpty) continue;
+    var valor = double.tryParse(val.replaceAll(' ', '').replaceAll(',', '.'));
+    if (valor == null) continue;
+    if (valor > 0 && _tiposSaida.contains(campo('TRNTYPE').toUpperCase())) valor = -valor;
+    final memo = campo('MEMO'), nome = campo('NAME');
+    String desc;
+    if (banco == 'Itaú' || banco == 'Nubank' || nome.isEmpty || memo.isEmpty) {
+      desc = memo.isNotEmpty ? memo : nome;
+    } else if (normalizar(memo).contains(normalizar(nome))) {
+      desc = memo;
+    } else if (normalizar(nome).contains(normalizar(memo))) {
+      desc = nome;
+    } else {
+      desc = '$memo $nome';
+    }
+    if (valor != 0) transacoes.add(Transacao(_ymd(dt), desc.isEmpty ? 'Sem descrição' : desc, valor));
+  }
+  final fim = RegExp(r'<DTEND>(\d{8})', caseSensitive: false).firstMatch(texto);
+  return Extrato(banco, transacoes, periodoFim: fim == null ? null : _ymd(fim.group(1)!));
+}
+
+// ------------------------------------------------------------------ CSV
+List<List<String>> lerCsv(String texto, String sep) {
+  final linhas = <List<String>>[];
+  var campo = StringBuffer(), linha = <String>[], aspas = false;
+  for (var i = 0; i < texto.length; i++) {
+    final c = texto[i];
+    if (aspas) {
+      if (c == '"') {
+        if (i + 1 < texto.length && texto[i + 1] == '"') {
+          campo.write('"');
+          i++;
+        } else {
+          aspas = false;
+        }
+      } else {
+        campo.write(c);
+      }
+    } else if (c == '"') {
+      aspas = true;
+    } else if (c == sep) {
+      linha.add(campo.toString().trim());
+      campo = StringBuffer();
+    } else if (c == '\n' || c == '\r') {
+      if (c == '\r' && i + 1 < texto.length && texto[i + 1] == '\n') i++;
+      linha.add(campo.toString().trim());
+      linhas.add(linha);
+      linha = [];
+      campo = StringBuffer();
+    } else {
+      campo.write(c);
+    }
+  }
+  if (campo.isNotEmpty || linha.isNotEmpty) {
+    linha.add(campo.toString().trim());
+    linhas.add(linha);
+  }
+  return linhas;
+}
+
+DateTime? dataFlex(String txt) {
+  final t = txt.trim();
+  var m = RegExp(r'^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})').firstMatch(t);
+  if (m != null) {
+    var a = int.parse(m.group(3)!);
+    if (a < 100) a += 2000;
+    final d = DateTime(a, int.parse(m.group(2)!), int.parse(m.group(1)!));
+    return d.month == int.parse(m.group(2)!) ? d : null;
+  }
+  m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(t);
+  if (m != null) return DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
+  return null;
+}
+
+/// Valor em qualquer formato comum: 1.234,56 · -1234.56 · R$ 1.234,56 D · (12,30) · 12,30-
+double? valorFlex(String txt) {
+  var t = txt.trim().toUpperCase().replaceAll('R\$', '').replaceAll(' ', '').replaceAll('\u00a0', '');
+  if (t.isEmpty) return null;
+  final neg = t.startsWith('-') || t.endsWith('-') || t.endsWith('D') || (t.startsWith('(') && t.endsWith(')'));
+  t = t.replaceAll(RegExp(r'[^\d.,]'), '');
+  if (!RegExp(r'\d').hasMatch(t)) return null;
+  if (t.contains(',') && t.contains('.')) {
+    t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replaceAll('.', '').replaceAll(',', '.') : t.replaceAll(',', '');
+  } else if (t.contains(',')) {
+    t = t.replaceAll('.', '').replaceAll(',', '.');
+  }
+  final v = double.tryParse(t);
+  if (v == null) return null;
+  return neg ? -v : v;
+}
+
+const _nomesColuna = {
+  'data': ['DATA LANCAMENTO', 'DATA DO LANCAMENTO', 'DATA MOVIMENTO', 'DATA', 'DT LANCAMENTO', 'DT', 'DATE'],
+  'descricao': ['DESCRICAO', 'HISTORICO', 'LANCAMENTO', 'DETALHAMENTO', 'DETALHES', 'DESCRICAO DO LANCAMENTO',
+    'ESTABELECIMENTO', 'FAVORECIDO', 'TITLE', 'MEMO'],
+  'valor': ['VALOR (R\$)', 'VALOR R\$', 'VALOR', 'MONTANTE', 'AMOUNT', 'QUANTIA'],
+  'credito': ['CREDITO (R\$)', 'CREDITO', 'ENTRADA', 'ENTRADAS', 'CREDITOS'],
+  'debito': ['DEBITO (R\$)', 'DEBITO', 'SAIDA', 'SAIDAS', 'DEBITOS'],
+  'dc': ['D/C', 'C/D', 'TIPO', 'NATUREZA'],
+};
+
+Map<String, String> adivinharColunas(List<String> colunas) {
+  final norm = colunas.map(normalizar).toList();
+  final mapa = <String, String>{};
+  _nomesColuna.forEach((papel, nomes) {
+    for (final nome in nomes) {
+      String? achou;
+      for (var i = 0; i < norm.length && achou == null; i++) {
+        if (norm[i] == nome && !mapa.values.contains(colunas[i])) achou = colunas[i];
+      }
+      for (var i = 0; i < norm.length && achou == null; i++) {
+        if (norm[i].startsWith(nome) && !mapa.values.contains(colunas[i])) achou = colunas[i];
+      }
+      if (achou != null) {
+        mapa[papel] = achou;
+        break;
+      }
+    }
+  });
+  if (mapa.containsKey('valor')) {
+    mapa.remove('credito');
+    mapa.remove('debito');
+  }
+  return mapa;
+}
+
+bool mapaCompleto(Map<String, String> m) =>
+    (m['data'] ?? '').isNotEmpty &&
+    (m['descricao'] ?? '').isNotEmpty &&
+    ((m['valor'] ?? '').isNotEmpty || ((m['credito'] ?? '').isNotEmpty && (m['debito'] ?? '').isNotEmpty));
+
+String assinaturaColunas(List<String> colunas) =>
+    sha1.convert(utf8.encode(colunas.map(normalizar).join('|'))).toString().substring(0, 12);
+
+Extrato lerPlanilha(String nome, String texto, [Map<String, Map<String, String>> formatos = const {}]) {
+  final amostra = texto.substring(0, texto.length.clamp(0, 5000));
+  var sep = ',';
+  var maior = -1;
+  for (final s in [';', ',', '\t', '|']) {
+    final n = s.allMatches(amostra).length;
+    if (n > maior) {
+      maior = n;
+      sep = s;
+    }
+  }
+  final linhas = lerCsv(texto, sep).where((l) => l.any((c) => c.isNotEmpty)).toList();
+  if (linhas.isEmpty) throw const FormatException('A planilha está vazia.');
+  var inicio = 0;
+  for (var i = 0; i < linhas.length && i < 40; i++) {
+    final n = linhas[i].where((c) => c.isNotEmpty).map(normalizar).toList();
+    if (n.length >= 2 && n.any((x) => x.startsWith('DATA') || x.startsWith('DT') || x.startsWith('DATE'))) {
+      inicio = i;
+      break;
+    }
+  }
+  final colunas = [for (var j = 0; j < linhas[inicio].length; j++) linhas[inicio][j].isEmpty ? 'Coluna ${j + 1}' : linhas[inicio][j]];
+  final corpo = [
+    for (final l in linhas.skip(inicio + 1)) [...l, ...List.filled((colunas.length - l.length).clamp(0, 999), '')]
+  ];
+  final assinatura = assinaturaColunas(colunas);
+  final mapa = formatos[assinatura] ?? adivinharColunas(colunas);
+  if (!mapaCompleto(mapa)) throw PrecisaColunas(colunas, corpo.take(5).toList(), assinatura, mapa);
+  final idx = {for (final e in mapa.entries) if (colunas.contains(e.value)) e.key: colunas.indexOf(e.value)};
+  final ts = <Transacao>[];
+  for (final l in corpo) {
+    final d = dataFlex(l[idx['data']!]);
+    final desc = l[idx['descricao']!].replaceAll(RegExp(r'\s+'), ' ').trim();
+    final nd = normalizar(desc);
+    if (d == null || desc.isEmpty || nd.startsWith('SALDO') || nd.startsWith('S A L D O') || nd.startsWith('TOTAL')) {
+      continue;
+    }
+    double? v;
+    if (idx.containsKey('valor')) {
+      v = valorFlex(l[idx['valor']!]);
+      if (v != null && idx.containsKey('dc') && normalizar(l[idx['dc']!]).startsWith('D')) v = -v.abs();
+    } else {
+      final c = valorFlex(l[idx['credito']!]), db = valorFlex(l[idx['debito']!]);
+      v = (c?.abs() ?? 0) - (db?.abs() ?? 0);
+    }
+    if (v != null && v != 0) ts.add(Transacao(d, desc, _r2(v)));
+  }
+  if (ts.isEmpty) throw PrecisaColunas(colunas, corpo.take(5).toList(), assinatura, mapa);
+  final busca = '$nome ${corpo.take(3).map((l) => l.join(' ')).join(' ')}';
+  var banco = 'Planilha';
+  for (final b in _nomesBanco) {
+    if (RegExp(b[0], caseSensitive: false).hasMatch(busca)) {
+      banco = b[1];
+      break;
+    }
+  }
+  return Extrato(banco, ts);
+}
+
+Extrato lerNubankCsv(String texto) {
+  final linhas = lerCsv(texto, ',').where((l) => l.any((c) => c.isNotEmpty)).toList();
+  final cab = linhas.first.map((c) => c.toLowerCase().trim()).toList();
+  final ts = <Transacao>[];
+  for (final l in linhas.skip(1)) {
+    final m = {for (var i = 0; i < cab.length && i < l.length; i++) cab[i]: l[i]};
+    if (m.containsKey('descrição') || m.containsKey('descricao')) {
+      final p = m['data']!.split('/');
+      final v = double.parse(m['valor']!);
+      if (v != 0) {
+        ts.add(Transacao(DateTime(int.parse(p[2]), int.parse(p[1]), int.parse(p[0])), m['descrição'] ?? m['descricao']!, v));
+      }
+    } else {
+      final v = -double.parse(m['amount']!);
+      if (v != 0) ts.add(Transacao(DateTime.parse(m['date']!), m['title']!, v));
+    }
+  }
+  return Extrato('Nubank', ts);
+}
+
+/// Lê o extrato pelo nome e conteúdo do arquivo.
+Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String, String>> formatos = const {}]) async {
+  final ext = nome.contains('.') ? nome.substring(nome.lastIndexOf('.')).toLowerCase() : '';
+  if (ext == '.pdf') {
+    final paginas = await lerPdf(bytes);
+    final texto = paginas.map((p) => p.texto()).join('\n');
+    if (eExtratoItau(texto)) return lerItauPdf(texto);
+    throw const FormatException('Ainda não sei ler o PDF de extrato deste banco. Baixe o extrato em OFX ou CSV '
+        '(funcionam com qualquer banco). Se for fatura de cartão, use "Fatura do cartão".');
+  }
+  if (ext == '.xlsx' || ext == '.xls') {
+    throw const FormatException('Planilha do Excel: no celular, baixe o extrato em CSV ou OFX.');
+  }
+  final texto = decodificar(bytes);
+  if (ext == '.ofx' || texto.toUpperCase().contains('<OFX>')) return lerOfx(texto);
+  final cabeca = normalizar(texto.substring(0, texto.length.clamp(0, 200)));
+  if (cabeca.startsWith('DATA,VALOR,IDENTIFICADOR') || cabeca.startsWith('DATE,TITLE,AMOUNT')) {
+    return lerNubankCsv(texto);
+  }
+  return lerPlanilha(nome, texto, formatos);
+}
+
+/// Identificador de cada transação, para não importar duas vezes.
+List<String> chavesImportacao(List<Transacao> ts) {
+  final vistos = <String, int>{};
+  return [
+    for (final t in ts)
+      () {
+        final base = '${t.data.toIso8601String().substring(0, 10)}|${normalizar(t.descricao).replaceAll(RegExp(r'\d+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim()}|${t.valor.toStringAsFixed(2)}';
+        final n = vistos[base] ?? 0;
+        vistos[base] = n + 1;
+        return sha1.convert(utf8.encode('$base|$n')).toString();
+      }()
+  ];
+}
+
+/// "PIX" quando a descrição é de PIX (vai para a categoria PIX se nenhuma regra casar).
+bool ehPix(String desc) => RegExp(r'\bPIX\b').hasMatch(normalizar(desc));
+bool ehPoupanca(String desc) => reContaPoupanca.hasMatch(desc);

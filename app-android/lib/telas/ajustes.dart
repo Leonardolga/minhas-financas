@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../bloqueio.dart';
 
-const versaoApp = '0.1.0';
+const versaoApp = '0.2.0';
 
 class TelaAjustes extends StatefulWidget {
   const TelaAjustes({super.key});
@@ -50,26 +50,6 @@ class _TelaAjustesState extends State<TelaAjustes> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return ListView(children: [
-      Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 4), child: Text('Onde salvar meus dados', style: t.titleMedium)),
-      RadioGroup<String>(
-        groupValue: 'local',
-        onChanged: (_) {},
-        child: const Column(children: [
-          RadioListTile<String>(
-            value: 'local',
-            title: Text('Só neste celular'),
-            subtitle: Text('Criptografado. Ninguém mais tem acesso, nem eu.'),
-          ),
-          RadioListTile<String>(
-            value: 'drive',
-            enabled: false,
-            title: Text('Neste celular + cópia no meu Google Drive (em breve)'),
-            subtitle: Text('Uma cópia criptografada numa pasta escondida do seu próprio Drive, '
-                'para não perder nada se trocar de celular.'),
-          ),
-        ]),
-      ),
-      const Divider(),
       Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text('Segurança', style: t.titleMedium)),
       ListTile(leading: const Icon(Icons.pin_outlined), title: const Text('Trocar o PIN'), onTap: _trocarPin),
       SwitchListTile(
@@ -89,8 +69,8 @@ class _TelaAjustesState extends State<TelaAjustes> {
       const ListTile(
         leading: Icon(Icons.info_outline),
         title: Text('Minhas Finanças para Android'),
-        subtitle: Text('Versão $versaoApp · primeira etapa: lançamentos, resumo e categorias. '
-            'Importar extratos, orçamento, metas e calculadora chegam nas próximas versões.'),
+        subtitle: Text('Versão $versaoApp. Seus dados ficam só neste celular, criptografados. '
+            'Para guardar uma cópia no seu Google Drive, use Mais › Cópia de segurança.'),
       ),
     ]);
   }

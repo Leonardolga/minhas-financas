@@ -1,12 +1,17 @@
-# Minhas Finanças para Android
+# minhas_financas
 
-O mesmo app do computador, feito em Flutter para Android. Os dados ficam só no celular, num banco
-criptografado (SQLCipher) cuja chave fica no cofre do Android. O app abre com PIN ou digital.
+Minhas Finanças
 
-Etapa 1 (esta): lançamentos com categoria automática, resumo do mês com rosca, categorias e regras.
-Próximas: importar extratos, orçamento, metas, calculadora e cópia criptografada no Google Drive da pessoa.
+## Getting Started
 
-O GitHub gera o APK assinado a cada versão nova (`version:` no `pubspec.yaml`), na release `android-vX.Y.Z`.
+This project is a starting point for a Flutter application.
 
-Testes: `flutter test test/formato_regras_test.dart test/banco_test.dart`.
-Fotos das telas com dados inventados: `flutter test --update-goldens test/fotos_test.dart` (ficam em `test/fotos/`).
+A few resources to get you started if this is your first Flutter project:
+
+- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
+- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
+- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+
+For help getting started with Flutter development, view the
+[online documentation](https://docs.flutter.dev/), which offers tutorials,
+samples, guidance on mobile development, and a full API reference.

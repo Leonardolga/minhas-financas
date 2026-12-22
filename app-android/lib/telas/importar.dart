@@ -1,0 +1,483 @@
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../banco.dart';
+import '../estado.dart';
+import '../faturas.dart';
+import '../formato.dart';
+import '../importador.dart';
+import '../regras.dart';
+
+/// Escolher o arquivo e o que ele é (extrato ou fatura).
+class TelaImportar extends StatelessWidget {
+  const TelaImportar({super.key, required this.estado});
+  final Estado estado;
+
+  Future<(String, List<int>)?> _escolher(BuildContext context, List<String> extensoes) async {
+    final r = await FilePicker.pickFiles(type: FileType.any);
+    if (r.isEmpty) return null;
+    final f = r.single;
+    final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
+    if (!extensoes.contains(ext)) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Escolha um arquivo ${extensoes.map((e) => e.toUpperCase()).join(', ')}.')));
+      }
+      return null;
+    }
+    return (f.name, await f.xFile.readAsBytes());
+  }
+
+  Future<void> _extrato(BuildContext context) async {
+    final a = await _escolher(context, ['ofx', 'csv', 'txt', 'pdf', 'xlsx', 'xls']);
+    if (a == null || !context.mounted) return;
+    await abrirExtrato(context, estado, a.$1, a.$2);
+  }
+
+  Future<void> _fatura(BuildContext context) async {
+    final a = await _escolher(context, ['pdf']);
+    if (a == null || !context.mounted) return;
+    final sair = await _carregando(context, () => lerFatura(Uint8List.fromList(a.$2)));
+    if (sair == null || !context.mounted) return;
+    final partes = dividirPorCartao(sair);
+    var ok = false;
+    for (final f in partes) {
+      if (!context.mounted) return;
+      final r = await Navigator.of(context).push<bool>(MaterialPageRoute(
+          builder: (_) => TelaConferirFatura(banco: estado.banco, fatura: f, parte: partes.length > 1
+              ? 'Cartão ${partes.indexOf(f) + 1} de ${partes.length}' : null)));
+      ok = ok || r == true;
+    }
+    if (ok) {
+      estado.irPara(sair.vencimento.year, sair.vencimento.month);
+      estado.mudou();
+      if (context.mounted) Navigator.pop(context);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Importar')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.all(16),
+            leading: const Icon(Icons.account_balance, size: 36),
+            title: const Text('Extrato da conta'),
+            subtitle: const Text('OFX ou CSV de qualquer banco, ou PDF do Itaú. '
+                'O que já foi importado antes não entra de novo.'),
+            onTap: () => _extrato(context),
+          ),
+        ),
+        const SizedBox(height: 8),
+        Card(
+          child: ListTile(
+            contentPadding: const EdgeInsets.all(16),
+            leading: const Icon(Icons.credit_card, size: 36),
+            title: const Text('Fatura do cartão'),
+            subtitle: const Text('PDF de qualquer banco. Os gastos aparecem por categoria no mês do vencimento, '
+                'no lugar do pagamento da fatura.'),
+            onTap: () => _fatura(context),
+          ),
+        ),
+        const SizedBox(height: 16),
+        const Text('Onde baixar: no app do banco, procure "Extrato" › "Exportar" ou "Compartilhar" e escolha OFX '
+            '(ou CSV). A fatura do cartão costuma estar em "Cartão" › "Fatura" › "Baixar PDF". '
+            'Os arquivos são lidos só aqui no celular.'),
+      ]),
+    );
+  }
+}
+
+Future<T?> _carregando<T>(BuildContext context, Future<T> Function() f) async {
+  showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const PopScope(
+          canPop: false, child: Center(child: Card(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())))));
+  try {
+    final r = await f();
+    if (context.mounted) Navigator.pop(context);
+    return r;
+  } catch (e) {
+    if (context.mounted) Navigator.pop(context);
+    if (e is PrecisaColunas) rethrow;
+    if (context.mounted) {
+      await showDialog(
+          context: context,
+          builder: (c) => AlertDialog(
+                title: const Text('Não consegui ler o arquivo'),
+                content: Text(e is FormatException ? e.message : '$e'),
+                actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
+              ));
+    }
+    return null;
+  }
+}
+
+Future<void> abrirExtrato(BuildContext context, Estado estado, String nome, List<int> bytes) async {
+  final dados = Uint8List.fromList(bytes);
+  final formatos = await estado.banco.formatosPlanilha();
+  if (!context.mounted) return;
+  Extrato? ext;
+  try {
+    ext = await _carregando(context, () => lerExtrato(nome, dados, formatos));
+  } on PrecisaColunas catch (p) {
+    if (!context.mounted) return;
+    final mapa = await _ensinarColunas(context, p);
+    if (mapa == null) return;
+    await estado.banco.salvarFormatoPlanilha(p.assinatura, mapa);
+    if (context.mounted) await abrirExtrato(context, estado, nome, bytes);
+    return;
+  }
+  if (ext == null) return;
+  if (ext.transacoes.isEmpty) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Não achei lançamentos neste arquivo.')));
+    }
+    return;
+  }
+  if (!context.mounted) return;
+  final ok = await Navigator.of(context)
+      .push<bool>(MaterialPageRoute(builder: (_) => TelaConferirExtrato(banco: estado.banco, extrato: ext!)));
+  if (ok == true) {
+    final ultima = ext.transacoes.map((t) => t.data).reduce((a, b) => a.isAfter(b) ? a : b);
+    estado.irPara(ultima.year, ultima.month);
+    estado.mudou();
+    if (context.mounted) Navigator.pop(context);
+  }
+}
+
+Future<Map<String, String>?> _ensinarColunas(BuildContext context, PrecisaColunas p) {
+  final mapa = Map<String, String>.from(p.palpite);
+  const papeis = {'data': 'Data', 'descricao': 'Descrição', 'valor': 'Valor'};
+  return showDialog<Map<String, String>>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => AlertDialog(
+        title: const Text('Quais são as colunas?'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Text('Não reconheci esta planilha. Diga uma vez quais colunas são data, descrição e valor; '
+                'da próxima vez o app já sabe.'),
+            const SizedBox(height: 12),
+            for (final e in papeis.entries)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: DropdownButtonFormField<String>(
+                  initialValue: p.colunas.contains(mapa[e.key]) ? mapa[e.key] : null,
+                  isExpanded: true,
+                  decoration: InputDecoration(labelText: e.value),
+                  items: [for (final col in p.colunas) DropdownMenuItem(value: col, child: Text(col))],
+                  onChanged: (v) => set(() => mapa[e.key] = v!),
+                ),
+              ),
+            const SizedBox(height: 8),
+            Text('Primeiras linhas:', style: Theme.of(c).textTheme.labelLarge),
+            for (final l in p.amostra.take(3)) Text(l.join(' | '), style: Theme.of(c).textTheme.bodySmall),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+          FilledButton(
+            onPressed: ['data', 'descricao', 'valor'].every((k) => (mapa[k] ?? '').isNotEmpty)
+                ? () => Navigator.pop(c, {for (final k in ['data', 'descricao', 'valor']) k: mapa[k]!})
+                : null,
+            child: const Text('Continuar'),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Lista o que vai entrar, com a categoria de cada um (dá para trocar e "lembrar").
+class TelaConferirExtrato extends StatefulWidget {
+  const TelaConferirExtrato({super.key, required this.banco, required this.extrato});
+  final Banco banco;
+  final Extrato extrato;
+  @override
+  State<TelaConferirExtrato> createState() => _TelaConferirExtratoState();
+}
+
+class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
+  List<String> _chaves = [];
+  Set<String> _ja = {};
+  List<int> _cats = [];
+  final Set<int> _mudou = {};
+  bool _lembrar = true;
+  Map<int, Categoria> _todas = {};
+  bool _pronto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _carregar();
+  }
+
+  Future<void> _carregar() async {
+    final ts = widget.extrato.transacoes;
+    _chaves = chavesImportacao(ts);
+    _ja = await widget.banco.chavesExistentes(_chaves);
+    _cats = [for (final t in ts) await widget.banco.categoriaPara(t.descricao, t.tipo)];
+    _todas = {for (final c in await widget.banco.categorias()) c.id: c};
+    setState(() => _pronto = true);
+  }
+
+  bool _outras(int i) => _todas[_cats[i]]?.nome.startsWith('Outras') ?? false;
+
+  Future<void> _trocar(int i) async {
+    final t = widget.extrato.transacoes[i];
+    final opcoes = _todas.values.where((c) => c.tipo == t.tipo).toList()..sort((a, b) => a.nome.compareTo(b.nome));
+    final escolhida = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: .6,
+        builder: (c, sc) => ListView(controller: sc, children: [
+          ListTile(title: Text(t.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
+          for (final o in opcoes)
+            ListTile(
+              leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
+              title: Text(o.nome),
+              selected: o.id == _cats[i],
+              onTap: () => Navigator.pop(c, o.id),
+            ),
+        ]),
+      ),
+    );
+    if (escolhida == null) return;
+    setState(() {
+      // a mesma descrição na lista inteira vai junto
+      final alvo = normalizar(t.descricao);
+      for (var j = 0; j < _cats.length; j++) {
+        final tj = widget.extrato.transacoes[j];
+        if (normalizar(tj.descricao) == alvo && tj.tipo == t.tipo) {
+          _cats[j] = escolhida;
+          _mudou.add(j);
+        }
+      }
+    });
+  }
+
+  Future<void> _importar() async {
+    final ts = widget.extrato.transacoes;
+    final itens = [
+      for (var i = 0; i < ts.length; i++)
+        if (!_ja.contains(_chaves[i])) (ts[i], _chaves[i], _cats[i])
+    ];
+    final n = await widget.banco.importar(itens, widget.extrato.banco);
+    if (_lembrar) {
+      final feitos = <String>{};
+      for (final i in _mudou) {
+        if (feitos.add(normalizar(ts[i].descricao))) await widget.banco.aprenderRegra(ts[i].descricao, _cats[i]);
+      }
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$n lançamento(s) importado(s).')));
+    Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ts = widget.extrato.transacoes;
+    if (!_pronto) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) i];
+    final emOutras = novos.where(_outras).length;
+    return Scaffold(
+      appBar: AppBar(title: Text('Extrato ${widget.extrato.banco}')),
+      body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Text('${ts.length} lançamento(s) no arquivo · ${novos.length} novo(s)'
+              '${_ja.isEmpty ? '' : ' · ${_ja.length} já importado(s) antes, ficam de fora'}.'),
+        ),
+        if (emOutras > 0)
+          Card(
+            margin: const EdgeInsets.symmetric(horizontal: 16),
+            color: Theme.of(context).colorScheme.tertiaryContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text('Ajude a categorizar: $emOutras lançamento(s) ficariam em "Outras". Toque num deles para '
+                  'escolher a categoria; os de mesma descrição mudam juntos.'),
+            ),
+          ),
+        SwitchListTile(
+          value: _lembrar,
+          onChanged: (v) => setState(() => _lembrar = v),
+          title: const Text('Lembrar as categorias que eu trocar'),
+          subtitle: const Text('Viram regras para as próximas importações.'),
+        ),
+        for (final i in novos)
+          ListTile(
+            leading: CircleAvatar(child: Text(iconeCategoria(_todas[_cats[i]]?.nome ?? ''))),
+            title: Text(ts[i].descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${dataCurta(ts[i].data)} · ${_todas[_cats[i]]?.nome ?? ''}',
+                style: TextStyle(
+                    color: _outras(i) ? Theme.of(context).colorScheme.tertiary : null,
+                    fontWeight: _outras(i) ? FontWeight.w600 : null)),
+            trailing: Text('${ts[i].valor > 0 ? '+' : '−'} ${brl(ts[i].valor.abs())}',
+                style: TextStyle(fontWeight: FontWeight.w600, color: ts[i].valor > 0 ? const Color(0xFF1F8A4C) : null)),
+            onTap: () => _trocar(i),
+          ),
+      ]),
+      floatingActionButton: novos.isEmpty
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: _importar, icon: const Icon(Icons.download_done), label: Text('Importar ${novos.length}')),
+    );
+  }
+}
+
+/// Conferência da fatura: soma x total, avisos, categoria de cada item.
+class TelaConferirFatura extends StatefulWidget {
+  const TelaConferirFatura({super.key, required this.banco, required this.fatura, this.parte});
+  final Banco banco;
+  final Fatura fatura;
+  final String? parte;
+  @override
+  State<TelaConferirFatura> createState() => _TelaConferirFaturaState();
+}
+
+class _TelaConferirFaturaState extends State<TelaConferirFatura> {
+  List<int> _cats = [];
+  Map<int, Categoria> _todas = {};
+  bool _conferi = false;
+  bool _existe = false;
+  final Set<int> _mudou = {};
+
+  @override
+  void initState() {
+    super.initState();
+    () async {
+      final f = widget.fatura;
+      final cats = [for (final i in f.itens) await widget.banco.categoriaPara(i.descricao, 'saida')];
+      final todas = {for (final c in await widget.banco.categorias('saida')) c.id: c};
+      final existe = await widget.banco.faturaExiste(f);
+      setState(() {
+        _cats = cats;
+        _todas = todas;
+        _existe = existe;
+      });
+    }();
+  }
+
+  Future<void> _trocar(int i) async {
+    final opcoes = _todas.values.toList()..sort((a, b) => a.nome.compareTo(b.nome));
+    final r = await showModalBottomSheet<int>(
+        context: context,
+        isScrollControlled: true,
+        builder: (c) => DraggableScrollableSheet(
+            expand: false,
+            initialChildSize: .6,
+            builder: (c, sc) => ListView(controller: sc, children: [
+                  for (final o in opcoes)
+                    ListTile(
+                        leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
+                        title: Text(o.nome),
+                        selected: o.id == _cats[i],
+                        onTap: () => Navigator.pop(c, o.id)),
+                ])));
+    if (r == null) return;
+    setState(() {
+      final alvo = normalizar(widget.fatura.itens[i].descricao);
+      for (var j = 0; j < _cats.length; j++) {
+        if (normalizar(widget.fatura.itens[j].descricao) == alvo) {
+          _cats[j] = r;
+          _mudou.add(j);
+        }
+      }
+    });
+  }
+
+  Future<void> _salvar() async {
+    final f = widget.fatura;
+    await widget.banco.salvarFatura(f, _cats);
+    final feitos = <String>{};
+    for (final i in _mudou) {
+      if (feitos.add(normalizar(f.itens[i].descricao))) await widget.banco.aprenderRegra(f.itens[i].descricao, _cats[i]);
+    }
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final f = widget.fatura;
+    final cores = Theme.of(context).colorScheme;
+    if (_cats.length != f.itens.length) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    final podeSalvar = !f.generica || _conferi;
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.parte ?? 'Fatura do cartão')),
+      body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+        ListTile(
+          title: Text('${f.banco}${f.cartao.isEmpty ? '' : ' · final ${f.cartao}'}',
+              style: Theme.of(context).textTheme.titleMedium),
+          subtitle: Text('Vence ${dataLonga(f.vencimento)} · ${f.itens.length} itens · soma ${brl(f.somaItens)}'
+              '${(f.totalFatura - f.somaItens).abs() >= 0.01 ? ' · boleto ${brl(f.totalFatura)}' : ''}'),
+          trailing: IconButton(
+            icon: const Icon(Icons.edit_calendar),
+            tooltip: 'Mudar o vencimento',
+            onPressed: () async {
+              final d = await showDatePicker(
+                  context: context, initialDate: f.vencimento, firstDate: DateTime(2000), lastDate: DateTime(2100));
+              if (d != null) setState(() => f.vencimento = d);
+            },
+          ),
+        ),
+        if (_existe)
+          const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 16),
+              child: Text('Esta fatura já foi importada. Ao salvar, ela é substituída por esta.')),
+        for (final a in f.avisos)
+          Card(
+              margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              color: cores.errorContainer,
+              child: Padding(padding: const EdgeInsets.all(12), child: Text(a))),
+        if (f.estranhas.isNotEmpty)
+          ExpansionTile(
+            title: Text('${f.estranhas.length} linha(s) com data e valor que não consegui ler'),
+            children: [for (final l in f.estranhas) ListTile(dense: true, title: Text(l))],
+          ),
+        if (f.generica)
+          CheckboxListTile(
+            value: _conferi,
+            onChanged: (v) => setState(() => _conferi = v ?? false),
+            title: const Text('Conferi os itens com a fatura'),
+            subtitle: const Text('Este banco é lido pelo leitor geral: confira se não faltou nem sobrou nada. '
+                'Deslize um item para o lado para tirá-lo.'),
+          ),
+        for (var i = 0; i < f.itens.length; i++)
+          Dismissible(
+            key: ObjectKey(f.itens[i]),
+            direction: f.generica ? DismissDirection.endToStart : DismissDirection.none,
+            background: Container(color: cores.errorContainer),
+            onDismissed: (_) => setState(() {
+              f.itens.removeAt(i);
+              _cats.removeAt(i);
+              _mudou.clear();
+              f.totalLancamentos = f.somaItens;
+            }),
+            child: ListTile(
+              leading: CircleAvatar(child: Text(iconeCategoria(_todas[_cats[i]]?.nome ?? ''))),
+              title: Text(f.itens[i].descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text('${dataCurta(f.itens[i].data)}'
+                  '${f.itens[i].parcela.isEmpty ? '' : ' · parcela ${f.itens[i].parcela}'} · ${_todas[_cats[i]]?.nome ?? ''}'),
+              trailing: Text(brl(f.itens[i].valor), style: const TextStyle(fontWeight: FontWeight.w600)),
+              onTap: () => _trocar(i),
+            ),
+          ),
+      ]),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: podeSalvar ? _salvar : null,
+        backgroundColor: podeSalvar ? null : cores.surfaceContainerHighest,
+        icon: const Icon(Icons.download_done),
+        label: Text(podeSalvar ? 'Importar fatura' : 'Confira os itens primeiro'),
+      ),
+    );
+  }
+}

@@ -27,3 +27,5 @@ instalador/embutido/
 
 # ícones do app Android (as outras imagens continuam fora)
 !app-android/android/app/src/main/res/**/*.png
+# arquivos INVENTADOS para os testes do app Android
+!app-android/test/amostras/*

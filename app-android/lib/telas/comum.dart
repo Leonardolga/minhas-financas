@@ -1,0 +1,65 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../formato.dart';
+
+/// Pede um valor em reais. Devolve null se cancelar; 0 se apagar.
+Future<double?> pedirValor(BuildContext context, String titulo, {double? inicial, String? ajuda}) {
+  final ctl = TextEditingController(text: inicial == null ? '' : brl(inicial).replaceAll('R\$', '').trim());
+  return showDialog<double>(
+    context: context,
+    builder: (c) => AlertDialog(
+      title: Text(titulo),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        if (ajuda != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(ajuda)),
+        TextField(
+          controller: ctl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(prefixText: 'R\$ '),
+          onSubmitted: (t) => Navigator.pop(c, lerValor(t) ?? 0),
+        ),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(c, lerValor(ctl.text) ?? 0), child: const Text('Salvar')),
+      ],
+    ),
+  );
+}
+
+void avisar(BuildContext context, Object erro) {
+  final msg = erro is ArgumentError ? '${erro.message}' : '$erro';
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+}
+
+class Vazio extends StatelessWidget {
+  const Vazio(this.emoji, this.titulo, this.texto, {super.key});
+  final String emoji, titulo, texto;
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 40, horizontal: 24),
+        child: Column(children: [
+          Text(emoji, style: const TextStyle(fontSize: 44)),
+          const SizedBox(height: 10),
+          Text(titulo, style: Theme.of(context).textTheme.titleMedium, textAlign: TextAlign.center),
+          const SizedBox(height: 6),
+          Text(texto, textAlign: TextAlign.center),
+        ]),
+      );
+}
+
+/// Barra de progresso com cor: verde até 80%, laranja até 100%, vermelho acima.
+class BarraUso extends StatelessWidget {
+  const BarraUso(this.fracao, {super.key});
+  final double fracao;
+  @override
+  Widget build(BuildContext context) {
+    final cor = fracao > 1 ? const Color(0xFFC62828) : fracao > .8 ? const Color(0xFFE8833A) : const Color(0xFF2E9E6B);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: LinearProgressIndicator(
+          value: fracao.clamp(0, 1).toDouble(), minHeight: 8, color: cor,
+          backgroundColor: Theme.of(context).colorScheme.surfaceContainerHighest),
+    );
+  }
+}

@@ -1,0 +1,71 @@
+// Cópia de segurança criptografada. O arquivo é cifrado com uma senha da pessoa (PBKDF2 + AES-256-GCM)
+// antes de sair do app; a pessoa escolhe onde guardar (Google Drive, pasta do celular, etc.).
+import 'dart:convert';
+import 'dart:io' show gzip;
+import 'dart:typed_data';
+
+import 'package:cryptography/cryptography.dart';
+import 'package:sqflite_common/sqlite_api.dart';
+
+const _magico = 'MFBK1';
+const iteracoes = 150000;
+const tabelasCopia = [
+  'categorias', 'regras', 'lancamentos', 'config', 'faturas', 'fatura_itens', 'orcamento', 'orcamento_historico',
+  'metas', 'calculadora',
+];
+
+class SenhaErrada implements Exception {
+  @override
+  String toString() => 'Senha errada (ou o arquivo não é uma cópia do Minhas Finanças).';
+}
+
+Future<SecretKey> _chave(String senha, List<int> sal) => Pbkdf2(
+      macAlgorithm: Hmac.sha256(),
+      iterations: iteracoes,
+      bits: 256,
+    ).deriveKeyFromPassword(password: senha, nonce: sal);
+
+/// Todas as tabelas do banco em JSON (para a cópia).
+Future<Map<String, dynamic>> exportar(Database db, {int versao = 2}) async {
+  final dados = <String, dynamic>{'versao': versao, 'criada': DateTime.now().toIso8601String()};
+  for (final t in tabelasCopia) {
+    dados[t] = await db.query(t);
+  }
+  return dados;
+}
+
+/// Troca tudo do banco pelo conteúdo da cópia.
+Future<void> restaurar(Database db, Map<String, dynamic> dados) async {
+  await db.transaction((tx) async {
+    for (final t in tabelasCopia.reversed) {
+      await tx.delete(t);
+    }
+    for (final t in tabelasCopia) {
+      for (final linha in (dados[t] as List? ?? [])) {
+        await tx.insert(t, Map<String, Object?>.from(linha as Map));
+      }
+    }
+  });
+}
+
+Future<Uint8List> cifrar(Map<String, dynamic> dados, String senha) async {
+  final sal = SecretKeyData.random(length: 16).bytes;
+  final aes = AesGcm.with256bits();
+  final caixa = await aes.encrypt(gzip.encode(utf8.encode(jsonEncode(dados))),
+      secretKey: await _chave(senha, sal));
+  return Uint8List.fromList([...ascii.encode(_magico), ...sal, ...caixa.concatenation()]);
+}
+
+Future<Map<String, dynamic>> decifrar(Uint8List arquivo, String senha) async {
+  if (arquivo.length < 50 || ascii.decode(arquivo.sublist(0, 5), allowInvalid: true) != _magico) {
+    throw const FormatException('Este arquivo não é uma cópia do Minhas Finanças.');
+  }
+  final sal = arquivo.sublist(5, 21);
+  final caixa = SecretBox.fromConcatenation(arquivo.sublist(21), nonceLength: 12, macLength: 16);
+  try {
+    final claro = await AesGcm.with256bits().decrypt(caixa, secretKey: await _chave(senha, sal));
+    return jsonDecode(utf8.decode(gzip.decode(claro))) as Map<String, dynamic>;
+  } on SecretBoxAuthenticationError {
+    throw SenhaErrada();
+  }
+}

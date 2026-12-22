@@ -1,0 +1,130 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../banco.dart';
+import '../estado.dart';
+import '../formato.dart';
+import '../regras.dart';
+import 'comum.dart';
+
+/// Faturas do cartão que vencem no mês escolhido, com os itens e a categoria de cada um.
+class TelaCartao extends StatelessWidget {
+  const TelaCartao({super.key});
+
+  Future<void> _trocar(BuildContext context, Estado e, ItemSalvo it) async {
+    final cats = await e.banco.categorias('saida');
+    if (!context.mounted) return;
+    var lembrar = true;
+    final r = await showModalBottomSheet<int>(
+      context: context,
+      isScrollControlled: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: .6,
+          builder: (c, sc) => ListView(controller: sc, children: [
+            ListTile(title: Text(it.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
+            CheckboxListTile(
+                value: lembrar,
+                onChanged: (v) => set(() => lembrar = v ?? false),
+                title: const Text('Lembrar para as próximas faturas')),
+            for (final o in cats)
+              ListTile(
+                  leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
+                  title: Text(o.nome),
+                  selected: o.id == it.categoriaId,
+                  onTap: () => Navigator.pop(c, o.id)),
+          ]),
+        ),
+      ),
+    );
+    if (r == null) return;
+    await e.banco.mudarCategoriaItem(it.id, r);
+    if (lembrar) await e.banco.aprenderRegra(it.descricao, r);
+    e.mudou();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = EstadoScope.of(context);
+    return Scaffold(
+      appBar: AppBar(title: Text('Cartão · ${mesAno(e.ano, e.mes)}'), actions: [
+        IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
+        IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
+      ]),
+      body: FutureBuilder<List<FaturaSalva>>(
+        future: e.banco.faturas(ano: e.ano, mes: e.mes),
+        builder: (c, s) {
+          if (!s.hasData) return const Center(child: CircularProgressIndicator());
+          if (s.data!.isEmpty) {
+            return const Vazio('💳', 'Nenhuma fatura vence neste mês',
+                'Importe o PDF da fatura em Importar › Fatura do cartão. Os gastos entram no Resumo por categoria, '
+                'no lugar do pagamento da fatura.');
+          }
+          return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+            for (final f in s.data!) _Fatura(f, (it) => _trocar(context, e, it)),
+          ]);
+        },
+      ),
+    );
+  }
+}
+
+class _Fatura extends StatelessWidget {
+  const _Fatura(this.f, this.trocar);
+  final FaturaSalva f;
+  final void Function(ItemSalvo) trocar;
+  @override
+  Widget build(BuildContext context) {
+    final e = EstadoScope.of(context);
+    return FutureBuilder<List<ItemSalvo>>(
+      future: e.banco.itensFatura(f.id),
+      builder: (c, s) {
+        final itens = s.data ?? [];
+        final porCat = <String, double>{};
+        for (final i in itens) {
+          porCat[i.categoria] = (porCat[i.categoria] ?? 0) + i.valor;
+        }
+        final top = porCat.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+        return Card(
+          margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: ExpansionTile(
+            shape: const Border(),
+            title: Text(f.nome, style: Theme.of(context).textTheme.titleMedium),
+            subtitle: Text('Vence ${dataLonga(f.vencimento)} · ${brl(f.total)} · ${itens.length} itens\n'
+                '${top.take(3).map((t) => '${iconeCategoria(t.key)} ${t.key} ${brl(t.value)}').join('  ')}'),
+            trailing: PopupMenuButton<String>(
+              onSelected: (_) async {
+                final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                          title: const Text('Excluir esta fatura?'),
+                          content: const Text('Os itens dela saem do Resumo. Dá para importar de novo depois.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+                            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Excluir')),
+                          ],
+                        ));
+                if (ok == true) {
+                  await e.banco.excluirFatura(f.id);
+                  e.mudou();
+                }
+              },
+              itemBuilder: (_) => const [PopupMenuItem(value: 'x', child: Text('Excluir fatura'))],
+            ),
+            children: [
+              for (final i in itens)
+                ListTile(
+                  dense: true,
+                  leading: Text(iconeCategoria(i.categoria), style: const TextStyle(fontSize: 20)),
+                  title: Text(i.descricao, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('${dataCurta(i.data)}${i.parcela.isEmpty ? '' : ' · ${i.parcela}'} · ${i.categoria}'),
+                  trailing: Text(brl(i.valor)),
+                  onTap: () => trocar(i),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}

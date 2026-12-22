@@ -1,5 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minhas_financas/banco.dart';
+import 'package:minhas_financas/faturas.dart';
+import 'package:minhas_financas/importador.dart';
+import 'package:minhas_financas/insights.dart';
+import 'package:minhas_financas/relatorio.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<Banco> novoBanco() async {
@@ -61,5 +65,103 @@ void main() {
     final b = await novoBanco();
     expect(() => b.criarCategoria('mercado', 'saida'), throwsArgumentError);
     await b.criarCategoria('Mercado', 'entrada'); // mesmo nome em outro tipo pode
+  });
+
+  test('importar extrato: categoria pelas regras, PIX, poupança e sem repetir', () async {
+    final b = await novoBanco();
+    final ts = [
+      Transacao(DateTime(2026, 12, 2), 'UBER *TRIP', -20),
+      Transacao(DateTime(2026, 12, 3), 'PIX ENVIADO FULANO', -50),
+      Transacao(DateTime(2026, 12, 4), 'TRANSFERENCIA 1234.56789-0/500', -300),
+      Transacao(DateTime(2026, 12, 5), 'Loja desconhecida', -10),
+      Transacao(DateTime(2026, 12, 5), 'SALARIO EMPRESA', 3000),
+    ];
+    final chaves = chavesImportacao(ts);
+    Future<String> nome(int id) async => (await b.categorias()).firstWhere((c) => c.id == id).nome;
+    final cats = [for (final t in ts) await b.categoriaPara(t.descricao, t.tipo)];
+    expect([for (final c in cats) await nome(c)],
+        ['Transporte', 'PIX', 'Poupança', 'Outras despesas', 'Salário']);
+    final itens = [for (var i = 0; i < ts.length; i++) (ts[i], chaves[i], cats[i])];
+    expect(await b.importar(itens, 'Teste'), 5);
+    expect(await b.importar(itens, 'Teste'), 0); // de novo: nada entra
+    expect((await b.chavesExistentes(chaves)).length, 5);
+    final r = await b.resumo(2026, 12);
+    expect(r.entradas, 3000);
+    expect(r.saidas, 380);
+  });
+
+  test('fatura do cartão entra no resumo no lugar do pagamento', () async {
+    final b = await novoBanco();
+    final s = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    await b.salvarLancamento(Lancamento(
+        data: DateTime(2027, 1, 10), descricao: 'Pagamento fatura', valor: 150, tipo: 'saida',
+        categoriaId: s['Cartão de crédito']!));
+    final f = Fatura('Caixa', '1111', DateTime(2027, 1, 10), DateTime(2027, 1, 2), 150, 150, itens: [
+      ItemFatura(DateTime(2026, 12, 15), 'MERCADO', 100),
+      ItemFatura(DateTime(2026, 12, 16), 'NETFLIX', 50),
+    ]);
+    expect(await b.faturaExiste(f), isFalse);
+    await b.salvarFatura(f, [s['Mercado']!, s['Assinaturas']!]);
+    await b.salvarFatura(f, [s['Mercado']!, s['Assinaturas']!]); // reimportar substitui
+    expect((await b.faturas()).length, 1);
+    final r = await b.resumo(2027, 1);
+    expect(r.saidas, 150);
+    expect(r.cartao, 150);
+    expect(r.saidasPorCategoria, {'Mercado': 100.0, 'Assinaturas': 50.0});
+  });
+
+  test('orçamento com histórico, metas e calculadora', () async {
+    final b = await novoBanco();
+    final s = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    await b.definirOrcamento(s['Mercado']!, 500);
+    await b.definirOrcamento(s['Mercado']!, 600);
+    await b.salvarLancamento(Lancamento(
+        data: DateTime(2026, 12, 3), descricao: 'Mercado', valor: 700, tipo: 'saida', categoriaId: s['Mercado']!));
+    final linha = (await b.orcamento(2026, 12)).firstWhere((l) => l.categoria.nome == 'Mercado');
+    expect((linha.orcado, linha.gasto), (600.0, 700.0));
+    expect((await b.historicoOrcamento(s['Mercado']!)).map((h) => h.$2).toList(), [600.0, 500.0]);
+
+    await b.salvarMeta(const Meta(nome: 'Viagem', alvo: 3000, guardado: 750));
+    final m = (await b.metas()).single;
+    expect((m.falta, m.progresso), (2250.0, .25));
+    expect(() => b.salvarMeta(const Meta(nome: '', alvo: 10)), throwsArgumentError);
+
+    await b.salvarItemCalculadora(const ItemCalculadora(tipo: 'saldo', nome: 'Salário', valor: 3000));
+    await b.salvarItemCalculadora(const ItemCalculadora(tipo: 'conta', nome: 'Aluguel', valor: 1200));
+    expect((await b.calculadora()).length, 2);
+  });
+
+  test('contas que se repetem nos últimos meses', () async {
+    final b = await novoBanco();
+    final s = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    for (final m in [9, 10, 11]) {
+      await b.salvarLancamento(Lancamento(
+          data: DateTime(2026, m, 10), descricao: 'VIVO $m', valor: 60.0 + m, tipo: 'saida', categoriaId: s['Internet/Celular']!));
+    }
+    await b.salvarLancamento(Lancamento(
+        data: DateTime(2026, 11, 12), descricao: 'Cinema', valor: 40, tipo: 'saida', categoriaId: s['Lazer']!));
+    final r = await b.contasQueSeRepetem(2026, 12);
+    expect(r.length, 1);
+    expect(r.single.$2, 70.0);
+  });
+
+  test('análises: fora do normal, previsão e relatório PDF', () async {
+    final b = await novoBanco();
+    final s = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    Future<void> l(int m, int d, String desc, double v, String cat) => b.salvarLancamento(
+        Lancamento(data: DateTime(2026, m, d), descricao: desc, valor: v, tipo: 'saida', categoriaId: s[cat]!));
+    for (final m in [9, 10, 11]) {
+      await l(m, 5, 'Restaurante', 200, 'Alimentação');
+      await l(m, 6, 'Netflix', 40, 'Assinaturas');
+    }
+    await l(12, 5, 'Restaurante', 450, 'Alimentação');
+    await l(12, 6, 'Netflix', 40, 'Assinaturas');
+    final i = await calcularInsights(b, 2026, 12, hoje: DateTime(2026, 12, 15));
+    expect(i.foraDoNormal.single.categoria, 'Alimentação');
+    expect(i.previsao!.jaGasto, 490);
+    expect(i.previsao!.previsto, greaterThan(490));
+    expect(i.dicas.map((d) => d.titulo), contains('Assinaturas'));
+    final pdf = await relatorioDoMes(b, 2026, 12);
+    expect(String.fromCharCodes(pdf.take(5)), '%PDF-');
   });
 }

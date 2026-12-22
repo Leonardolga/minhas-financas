@@ -1,20 +1,27 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:pdfrx/pdfrx.dart';
 
 import 'banco.dart';
 import 'bloqueio.dart';
 import 'estado.dart';
 import 'formato.dart';
-import 'telas/ajustes.dart';
-import 'telas/categorias.dart';
+import 'pdf_texto.dart';
 import 'telas/editar.dart';
+import 'telas/importar.dart';
 import 'telas/lancamentos.dart';
+import 'telas/mais.dart';
+import 'telas/planejar.dart';
 import 'telas/resumo.dart';
 
 const corPrincipal = Color(0xFF257DE0);
 const corEntrada = Color(0xFF1F8A4C);
 const corSaida = Color(0xFFD4591F);
 
-void main() => runApp(const AppFinancas());
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  iniciarPdf = pdfrxFlutterInitialize;
+  runApp(const AppFinancas());
+}
 
 class AppFinancas extends StatelessWidget {
   const AppFinancas({super.key});
@@ -74,13 +81,13 @@ class _CasaState extends State<Casa> {
 
   @override
   Widget build(BuildContext context) {
-    final telas = [const TelaResumo(), const TelaLancamentos(), const TelaCategorias(), const TelaAjustes()];
+    final telas = [const TelaResumo(), const TelaLancamentos(), const TelaPlanejar(), const TelaMais()];
     return EstadoScope(
       estado: widget.estado,
       child: Builder(builder: (context) {
         final e = EstadoScope.of(context);
         return Scaffold(
-          appBar: _aba <= 1
+          appBar: _aba <= 2
               ? AppBar(
                   centerTitle: true,
                   leading: IconButton(icon: const Icon(Icons.chevron_left), tooltip: 'Mês anterior',
@@ -89,17 +96,30 @@ class _CasaState extends State<Casa> {
                     onTap: () => _escolherMes(context, e),
                     child: Text(mesAno(e.ano, e.mes)),
                   ),
-                  actions: [IconButton(icon: const Icon(Icons.chevron_right), tooltip: 'Próximo mês',
-                      onPressed: () => e.mudarMes(1))],
+                  actions: [
+                    IconButton(icon: const Icon(Icons.chevron_right), tooltip: 'Próximo mês',
+                        onPressed: () => e.mudarMes(1)),
+                  ],
                 )
-              : AppBar(title: Text(_aba == 2 ? 'Categorias' : 'Ajustes')),
+              : AppBar(title: const Text('Mais')),
           body: telas[_aba],
           floatingActionButton: _aba <= 1
-              ? FloatingActionButton.extended(
-                  onPressed: () => abrirEditor(context, e),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Lançamento'),
-                )
+              ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [
+                  FloatingActionButton.small(
+                    heroTag: 'importar',
+                    tooltip: 'Importar extrato ou fatura',
+                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                        builder: (_) => EstadoScope(estado: e, child: TelaImportar(estado: e)))),
+                    child: const Icon(Icons.upload_file),
+                  ),
+                  const SizedBox(height: 12),
+                  FloatingActionButton.extended(
+                    heroTag: 'novo',
+                    onPressed: () => abrirEditor(context, e),
+                    icon: const Icon(Icons.add),
+                    label: const Text('Lançamento'),
+                  ),
+                ])
               : null,
           bottomNavigationBar: NavigationBar(
             selectedIndex: _aba,
@@ -108,9 +128,8 @@ class _CasaState extends State<Casa> {
               NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Resumo'),
               NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long),
                   label: 'Lançamentos'),
-              NavigationDestination(icon: Icon(Icons.sell_outlined), selectedIcon: Icon(Icons.sell), label: 'Categorias'),
-              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings),
-                  label: 'Ajustes'),
+              NavigationDestination(icon: Icon(Icons.flag_outlined), selectedIcon: Icon(Icons.flag), label: 'Planejar'),
+              NavigationDestination(icon: Icon(Icons.menu), label: 'Mais'),
             ],
           ),
         );

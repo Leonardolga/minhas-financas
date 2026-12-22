@@ -5,6 +5,9 @@ import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../regras.dart';
+import 'analises.dart';
+import 'cartao.dart';
+import 'copia.dart';
 
 /// Cores das fatias, sempre na mesma ordem (maior gasto = 1ª cor). O resto vira "Outras".
 const coresFatias = [
@@ -33,6 +36,32 @@ class TelaResumo extends StatelessWidget {
           const SizedBox(height: 8),
           _Cartao(r.saldo >= 0 ? 'Sobrou' : 'Faltou', brl(r.saldo.abs()),
               r.saldo >= 0 ? cores.primary : cores.error, Icons.account_balance_wallet_outlined, grande: true),
+          if (r.cartao != 0)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.credit_card),
+                title: Text('Fatura do cartão: ${brl(r.cartao)}'),
+                subtitle: const Text('Os gastos dela estão nas categorias abaixo. Toque para ver as compras.'),
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaCartao()))),
+              ),
+            ),
+          FutureBuilder<bool>(
+            future: lembrarCopia(e.banco),
+            builder: (c, s) => s.data == true
+                ? Card(
+                    child: ListTile(
+                      leading: const Icon(Icons.cloud_upload_outlined),
+                      title: const Text('Hora de guardar a cópia no Drive'),
+                      subtitle: const Text('Faz uma semana (ou mais) desde a última. Toque para fazer agora.'),
+                      onTap: () async {
+                        if (await fazerCopia(context, e.banco)) e.mudou();
+                      },
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          _AvisoOrcamento(e),
           const SizedBox(height: 20),
           if (r.quantidade == 0)
             _Vazio()
@@ -42,8 +71,42 @@ class TelaResumo extends StatelessWidget {
             Text('Para onde foi o dinheiro', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
             _Rosca(r),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaAnalises()))),
+              icon: const Icon(Icons.insights),
+              label: const Text('Ver análises e relatório PDF'),
+            ),
           ],
         ]);
+      },
+    );
+  }
+}
+
+class _AvisoOrcamento extends StatelessWidget {
+  const _AvisoOrcamento(this.e);
+  final Estado e;
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<List<LinhaOrcamento>>(
+      future: e.banco.orcamento(e.ano, e.mes),
+      builder: (c, s) {
+        final estouradas = (s.data ?? []).where((l) => l.orcado != null && l.gasto > l.orcado!).toList();
+        if (estouradas.isEmpty) return const SizedBox.shrink();
+        return Card(
+          color: Theme.of(context).colorScheme.errorContainer,
+          child: ListTile(
+            leading: const Text('⚠️', style: TextStyle(fontSize: 22)),
+            title: Text(estouradas.length == 1
+                ? '${estouradas.first.categoria.nome} passou do orçamento'
+                : '${estouradas.length} categorias passaram do orçamento'),
+            subtitle: Text(estouradas
+                .map((l) => '${l.categoria.nome}: +${brl(l.gasto - l.orcado!)}')
+                .join(' · ')),
+          ),
+        );
       },
     );
   }

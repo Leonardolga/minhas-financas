@@ -1,6 +1,8 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../cores.dart';
+
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -125,7 +127,7 @@ class TelaCalculadora extends StatelessWidget {
                         style: Theme.of(context).textTheme.labelLarge),
                     Text(brl(sobra.abs()),
                         style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            color: sobra >= 0 ? const Color(0xFF1F8A4C) : cores.error, fontWeight: FontWeight.w600)),
+                            color: sobra >= 0 ? corEntrada(context) : cores.error, fontWeight: FontWeight.w600)),
                     if (extras > 0) ...[
                       const SizedBox(height: 6),
                       Text(livre >= 0 ? 'Livre depois da sobra: ${brl(livre)}' : '⚠️ Os planos passam da sobra em ${brl(-livre)}',

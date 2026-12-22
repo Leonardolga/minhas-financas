@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../cores.dart';
+
 import '../bloqueio.dart';
 
-const versaoApp = '0.2.0';
+const versaoApp = '0.2.1';
 
 class TelaAjustes extends StatefulWidget {
   const TelaAjustes({super.key});
@@ -50,6 +52,24 @@ class _TelaAjustesState extends State<TelaAjustes> {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return ListView(children: [
+      Padding(padding: const EdgeInsets.fromLTRB(16, 16, 16, 8), child: Text('Aparência', style: t.titleMedium)),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: ValueListenableBuilder<ThemeMode>(
+          valueListenable: temaApp,
+          builder: (_, modo, _) => SegmentedButton<ThemeMode>(
+            segments: const [
+              ButtonSegment(value: ThemeMode.system, label: Text('Igual ao celular'), icon: Icon(Icons.phone_android)),
+              ButtonSegment(value: ThemeMode.light, label: Text('Claro'), icon: Icon(Icons.light_mode_outlined)),
+              ButtonSegment(value: ThemeMode.dark, label: Text('Escuro'), icon: Icon(Icons.dark_mode_outlined)),
+            ],
+            selected: {modo},
+            showSelectedIcon: false,
+            onSelectionChanged: (s) => definirTema(s.first),
+          ),
+        ),
+      ),
+      const Divider(height: 32),
       Padding(padding: const EdgeInsets.fromLTRB(16, 8, 16, 4), child: Text('Segurança', style: t.titleMedium)),
       ListTile(leading: const Icon(Icons.pin_outlined), title: const Text('Trocar o PIN'), onTap: _trocarPin),
       SwitchListTile(

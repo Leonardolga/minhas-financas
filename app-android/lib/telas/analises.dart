@@ -1,6 +1,8 @@
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../cores.dart';
+
 import '../estado.dart';
 import '../formato.dart';
 import '../insights.dart';
@@ -83,7 +85,7 @@ class TelaAnalises extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       Expanded(child: Text(d.titulo, style: const TextStyle(fontWeight: FontWeight.w600))),
-                      Text('~${brl(d.economia)}/mês', style: const TextStyle(color: Color(0xFF1F8A4C))),
+                      Text('~${brl(d.economia)}/mês', style: TextStyle(color: corEntrada(context))),
                     ]),
                     Text(d.texto, style: t.bodySmall),
                   ]),

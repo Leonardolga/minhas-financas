@@ -1,0 +1,28 @@
+// Cores com significado (entrou, saiu, alerta), com um tom para o tema claro e outro para o escuro,
+// para continuarem legíveis no fundo escuro.
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:material_ui/material_ui.dart';
+
+bool _escuro(BuildContext c) => Theme.of(c).brightness == Brightness.dark;
+
+Color corEntrada(BuildContext c) => _escuro(c) ? const Color(0xFF5CC98B) : const Color(0xFF1F8A4C);
+Color corSaida(BuildContext c) => _escuro(c) ? const Color(0xFFF0915F) : const Color(0xFFD4591F);
+Color corAlerta(BuildContext c) => _escuro(c) ? const Color(0xFFFF8A80) : const Color(0xFFC62828);
+Color corAtencao(BuildContext c) => _escuro(c) ? const Color(0xFFFFB067) : const Color(0xFFE8833A);
+Color corOk(BuildContext c) => _escuro(c) ? const Color(0xFF5CC98B) : const Color(0xFF2E9E6B);
+
+/// Tema escolhido em Ajustes: igual ao celular, claro ou escuro.
+final temaApp = ValueNotifier<ThemeMode>(ThemeMode.system);
+const _cofre = FlutterSecureStorage();
+
+Future<void> carregarTema() async {
+  try {
+    final v = await _cofre.read(key: 'tema');
+    temaApp.value = ThemeMode.values.firstWhere((m) => m.name == v, orElse: () => ThemeMode.system);
+  } catch (_) {}
+}
+
+Future<void> definirTema(ThemeMode m) async {
+  temaApp.value = m;
+  await _cofre.write(key: 'tema', value: m.name);
+}

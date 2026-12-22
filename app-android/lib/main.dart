@@ -1,4 +1,6 @@
 import 'package:material_ui/material_ui.dart';
+
+import 'cores.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import 'banco.dart';
@@ -14,13 +16,11 @@ import 'telas/planejar.dart';
 import 'telas/resumo.dart';
 
 const corPrincipal = Color(0xFF257DE0);
-const corEntrada = Color(0xFF1F8A4C);
-const corSaida = Color(0xFFD4591F);
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   iniciarPdf = pdfrxFlutterInitialize;
-  runApp(const AppFinancas());
+  carregarTema().whenComplete(() => runApp(const AppFinancas()));
 }
 
 class AppFinancas extends StatelessWidget {
@@ -31,12 +31,16 @@ class AppFinancas extends StatelessWidget {
           colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
           useMaterial3: true,
         );
-    return MaterialApp(
-      title: 'Minhas Finanças',
-      debugShowCheckedModeBanner: false,
-      theme: tema(Brightness.light),
-      darkTheme: tema(Brightness.dark),
-      home: const PortaoBloqueio(filho: Carregar()),
+    return ValueListenableBuilder<ThemeMode>(
+      valueListenable: temaApp,
+      builder: (_, modo, _) => MaterialApp(
+        title: 'Minhas Finanças',
+        debugShowCheckedModeBanner: false,
+        theme: tema(Brightness.light),
+        darkTheme: tema(Brightness.dark),
+        themeMode: modo,
+        home: const PortaoBloqueio(filho: Carregar()),
+      ),
     );
   }
 }

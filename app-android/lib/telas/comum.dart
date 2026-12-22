@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../cores.dart';
+
 import '../formato.dart';
 
 /// Pede um valor em reais. Devolve null se cancelar; 0 se apagar.
@@ -54,7 +56,7 @@ class BarraUso extends StatelessWidget {
   final double fracao;
   @override
   Widget build(BuildContext context) {
-    final cor = fracao > 1 ? const Color(0xFFC62828) : fracao > .8 ? const Color(0xFFE8833A) : const Color(0xFF2E9E6B);
+    final cor = fracao > 1 ? corAlerta(context) : fracao > .8 ? corAtencao(context) : corOk(context);
     return ClipRRect(
       borderRadius: BorderRadius.circular(4),
       child: LinearProgressIndicator(

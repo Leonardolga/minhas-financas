@@ -1,6 +1,8 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../cores.dart';
+
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -29,9 +31,9 @@ class TelaResumo extends StatelessWidget {
         final cores = Theme.of(context).colorScheme;
         return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: [
           Row(children: [
-            Expanded(child: _Cartao('Entrou', brl(r.entradas), const Color(0xFF1F8A4C), Icons.arrow_downward)),
+            Expanded(child: _Cartao('Entrou', brl(r.entradas), corEntrada(context), Icons.arrow_downward)),
             const SizedBox(width: 8),
-            Expanded(child: _Cartao('Saiu', brl(r.saidas), const Color(0xFFD4591F), Icons.arrow_upward)),
+            Expanded(child: _Cartao('Saiu', brl(r.saidas), corSaida(context), Icons.arrow_upward)),
           ]),
           const SizedBox(height: 8),
           _Cartao(r.saldo >= 0 ? 'Sobrou' : 'Faltou', brl(r.saldo.abs()),

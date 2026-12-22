@@ -3,6 +3,8 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../cores.dart';
+
 import '../banco.dart';
 import '../estado.dart';
 import '../faturas.dart';
@@ -322,7 +324,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
                     color: _outras(i) ? Theme.of(context).colorScheme.tertiary : null,
                     fontWeight: _outras(i) ? FontWeight.w600 : null)),
             trailing: Text('${ts[i].valor > 0 ? '+' : '−'} ${brl(ts[i].valor.abs())}',
-                style: TextStyle(fontWeight: FontWeight.w600, color: ts[i].valor > 0 ? const Color(0xFF1F8A4C) : null)),
+                style: TextStyle(fontWeight: FontWeight.w600, color: ts[i].valor > 0 ? corEntrada(context) : null)),
             onTap: () => _trocar(i),
           ),
       ]),

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../cores.dart';
+
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -101,7 +103,7 @@ class _Linha extends StatelessWidget {
         subtitle: Text(l.categoria),
         trailing: Text('${entrada ? '+' : '−'} ${brl(l.valor)}',
             style: TextStyle(fontSize: 15,
-                fontWeight: FontWeight.w600, color: entrada ? const Color(0xFF1F8A4C) : null)),
+                fontWeight: FontWeight.w600, color: entrada ? corEntrada(context) : null)),
         onTap: () => abrirEditor(context, e, l),
       ),
     );

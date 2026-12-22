@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../cores.dart';
+
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -87,7 +89,7 @@ class TelaOrcamento extends StatelessWidget {
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Text('⚠️ Estourou ${brl(l.gasto - l.orcado!)}',
-                            style: const TextStyle(color: Color(0xFFC62828))),
+                            style: TextStyle(color: corAlerta(context))),
                       ),
                   ]),
                 ),

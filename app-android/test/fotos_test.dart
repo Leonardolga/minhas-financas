@@ -22,6 +22,9 @@ Future<void> fonte(String familia, List<String> arquivos) async {
   await l.load();
 }
 
+// flutter test --update-goldens --dart-define=ESCURO=true test/fotos_test.dart → fotos do tema escuro
+const escuro = bool.fromEnvironment('ESCURO');
+
 void main() {
   const f = '/opt/flutter/bin/cache/artifacts/material_fonts';
   late Banco banco;
@@ -86,7 +89,7 @@ void main() {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await t.pump(const Duration(milliseconds: 300));
     }
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('fotos/$nome.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile(escuro ? 'fotos-escuro/$nome.png' : 'fotos/$nome.png'));
   }
 
   testWidgets('fotos das telas', (t) async {
@@ -94,7 +97,7 @@ void main() {
     t.view.devicePixelRatio = 2.75;
     await preparar(t);
     ThemeData tema() => ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal),
+        colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal, brightness: escuro ? Brightness.dark : Brightness.light),
         fontFamily: 'Roboto',
         fontFamilyFallback: const ['NotoColorEmoji']);
     final estado = Estado(banco);

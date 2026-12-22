@@ -30,7 +30,7 @@ TEMPO_LIMITE = 8  # segundos
 
 # nomes (primeira parte do caminho) que a atualização nunca toca
 PROTEGIDOS = {"perfis", "config.json", "regras_pessoais.json", ".venv", ".versoes", "atualizacao.log", "app.log", "preparar.log", "ferramentas",
-              "Financas Backups", ".git"}
+              "Financas Backups", ".git", "app-android"}
 
 
 def _protegido(rel: Path) -> bool:

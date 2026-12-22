@@ -24,3 +24,6 @@ app.log
 preparar.log
 instalador/saida/
 instalador/embutido/
+
+# ícones do app Android (as outras imagens continuam fora)
+!app-android/android/app/src/main/res/**/*.png

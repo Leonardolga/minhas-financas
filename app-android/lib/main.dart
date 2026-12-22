@@ -1,0 +1,160 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'banco.dart';
+import 'bloqueio.dart';
+import 'estado.dart';
+import 'formato.dart';
+import 'telas/ajustes.dart';
+import 'telas/categorias.dart';
+import 'telas/editar.dart';
+import 'telas/lancamentos.dart';
+import 'telas/resumo.dart';
+
+const corPrincipal = Color(0xFF257DE0);
+const corEntrada = Color(0xFF1F8A4C);
+const corSaida = Color(0xFFD4591F);
+
+void main() => runApp(const AppFinancas());
+
+class AppFinancas extends StatelessWidget {
+  const AppFinancas({super.key});
+  @override
+  Widget build(BuildContext context) {
+    ThemeData tema(Brightness b) => ThemeData(
+          colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
+          useMaterial3: true,
+        );
+    return MaterialApp(
+      title: 'Minhas Finanças',
+      debugShowCheckedModeBanner: false,
+      theme: tema(Brightness.light),
+      darkTheme: tema(Brightness.dark),
+      home: const PortaoBloqueio(filho: Carregar()),
+    );
+  }
+}
+
+/// Abre o banco (criptografado) e mostra o app.
+class Carregar extends StatelessWidget {
+  const Carregar({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Banco>(
+      future: Banco.abrir(),
+      builder: (c, s) {
+        if (s.hasError) {
+          return Scaffold(body: Center(child: Padding(
+              padding: const EdgeInsets.all(24), child: Text('Não consegui abrir os dados: ${s.error}'))));
+        }
+        if (!s.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        return Casa(estado: Estado(s.data!));
+      },
+    );
+  }
+}
+
+class Casa extends StatefulWidget {
+  const Casa({super.key, required this.estado});
+  final Estado estado;
+  @override
+  State<Casa> createState() => _CasaState();
+}
+
+class _CasaState extends State<Casa> {
+  int _aba = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.estado.banco.ultimoMesComDados().then((u) {
+      final h = DateTime.now();
+      if (u != null && (u.$1 * 12 + u.$2) < (h.year * 12 + h.month)) widget.estado.irPara(u.$1, u.$2);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final telas = [const TelaResumo(), const TelaLancamentos(), const TelaCategorias(), const TelaAjustes()];
+    return EstadoScope(
+      estado: widget.estado,
+      child: Builder(builder: (context) {
+        final e = EstadoScope.of(context);
+        return Scaffold(
+          appBar: _aba <= 1
+              ? AppBar(
+                  centerTitle: true,
+                  leading: IconButton(icon: const Icon(Icons.chevron_left), tooltip: 'Mês anterior',
+                      onPressed: () => e.mudarMes(-1)),
+                  title: GestureDetector(
+                    onTap: () => _escolherMes(context, e),
+                    child: Text(mesAno(e.ano, e.mes)),
+                  ),
+                  actions: [IconButton(icon: const Icon(Icons.chevron_right), tooltip: 'Próximo mês',
+                      onPressed: () => e.mudarMes(1))],
+                )
+              : AppBar(title: Text(_aba == 2 ? 'Categorias' : 'Ajustes')),
+          body: telas[_aba],
+          floatingActionButton: _aba <= 1
+              ? FloatingActionButton.extended(
+                  onPressed: () => abrirEditor(context, e),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Lançamento'),
+                )
+              : null,
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _aba,
+            onDestinationSelected: (i) => setState(() => _aba = i),
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Resumo'),
+              NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long),
+                  label: 'Lançamentos'),
+              NavigationDestination(icon: Icon(Icons.sell_outlined), selectedIcon: Icon(Icons.sell), label: 'Categorias'),
+              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings),
+                  label: 'Ajustes'),
+            ],
+          ),
+        );
+      }),
+    );
+  }
+
+  Future<void> _escolherMes(BuildContext context, Estado e) async {
+    var ano = e.ano;
+    await showModalBottomSheet(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                IconButton(onPressed: () => set(() => ano--), icon: const Icon(Icons.chevron_left)),
+                Text('$ano', style: Theme.of(c).textTheme.titleLarge),
+                IconButton(onPressed: () => set(() => ano++), icon: const Icon(Icons.chevron_right)),
+              ]),
+              GridView.count(
+                crossAxisCount: 4,
+                shrinkWrap: true,
+                childAspectRatio: 1.8,
+                children: [
+                  for (var m = 1; m <= 12; m++)
+                    Padding(
+                      padding: const EdgeInsets.all(4),
+                      child: (ano == e.ano && m == e.mes)
+                          ? FilledButton(onPressed: () => Navigator.pop(c), child: Text(meses[m - 1].substring(0, 3)))
+                          : OutlinedButton(
+                              onPressed: () {
+                                e.irPara(ano, m);
+                                Navigator.pop(c);
+                              },
+                              child: Text(meses[m - 1].substring(0, 3))),
+                    ),
+                ],
+              ),
+            ]),
+          ),
+        );
+      }),
+    );
+  }
+}

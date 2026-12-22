@@ -1,0 +1,215 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../banco.dart';
+import '../estado.dart';
+
+class TelaCategorias extends StatelessWidget {
+  const TelaCategorias({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return const DefaultTabController(
+      length: 2,
+      child: Column(children: [
+        TabBar(tabs: [Tab(text: 'Categorias'), Tab(text: 'Regras automáticas')]),
+        Expanded(child: TabBarView(children: [_Categorias(), _Regras()])),
+      ]),
+    );
+  }
+}
+
+Future<String?> _pedirTexto(BuildContext context, String titulo, {String inicial = '', String? dica}) {
+  final ctl = TextEditingController(text: inicial);
+  return showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+            title: Text(titulo),
+            content: TextField(
+              controller: ctl,
+              autofocus: true,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: InputDecoration(hintText: dica),
+              onSubmitted: (t) => Navigator.pop(c, t),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.pop(c, ctl.text), child: const Text('Salvar')),
+            ],
+          ));
+}
+
+void _aviso(BuildContext context, Object erro) {
+  final msg = erro is ArgumentError ? erro.message.toString() : '$erro';
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+}
+
+class _Categorias extends StatelessWidget {
+  const _Categorias();
+  @override
+  Widget build(BuildContext context) {
+    final e = EstadoScope.of(context);
+    return FutureBuilder<List<Categoria>>(
+      future: e.banco.categorias(),
+      builder: (c, s) {
+        if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        Widget grupo(String tipo, String titulo) {
+          final cats = s.data!.where((c) => c.tipo == tipo).toList();
+          return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            ListTile(
+              title: Text(titulo, style: Theme.of(context).textTheme.titleMedium),
+              trailing: TextButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('Nova'),
+                onPressed: () async {
+                  final nome = await _pedirTexto(context, 'Nova categoria de $titulo'.toLowerCase().replaceFirst('n', 'N'));
+                  if (nome == null || nome.trim().isEmpty) return;
+                  try {
+                    await e.banco.criarCategoria(nome, tipo);
+                    e.mudou();
+                  } catch (erro) {
+                    if (context.mounted) _aviso(context, erro);
+                  }
+                },
+              ),
+            ),
+            for (final cat in cats)
+              ListTile(
+                leading: Text(cat.icone, style: const TextStyle(fontSize: 22)),
+                title: Text(cat.nome),
+                trailing: PopupMenuButton<String>(
+                  onSelected: (acao) async {
+                    try {
+                      if (acao == 'renomear') {
+                        final nome = await _pedirTexto(context, 'Renomear', inicial: cat.nome);
+                        if (nome == null) return;
+                        await e.banco.renomearCategoria(cat.id, nome);
+                      } else {
+                        await e.banco.excluirCategoria(cat.id);
+                      }
+                      e.mudou();
+                    } catch (erro) {
+                      if (context.mounted) _aviso(context, erro);
+                    }
+                  },
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'renomear', child: Text('Renomear')),
+                    PopupMenuItem(value: 'excluir', child: Text('Excluir')),
+                  ],
+                ),
+              ),
+          ]);
+        }
+
+        return ListView(children: [grupo('saida', 'Saídas'), const Divider(), grupo('entrada', 'Entradas')]);
+      },
+    );
+  }
+}
+
+class _Regras extends StatefulWidget {
+  const _Regras();
+  @override
+  State<_Regras> createState() => _RegrasState();
+}
+
+class _RegrasState extends State<_Regras> {
+  String _busca = '';
+
+  Future<void> _nova(Estado e) async {
+    final cats = await e.banco.categorias();
+    if (!mounted) return;
+    final ctl = TextEditingController();
+    int? cat;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          title: const Text('Nova regra'),
+          content: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: ctl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                  labelText: 'Quando a descrição tiver', hintText: 'Ex.: UBER, PADARIA'),
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<int>(
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Usar a categoria'),
+              items: [
+                for (final k in cats)
+                  DropdownMenuItem(value: k.id, child: Text('${k.icone} ${k.nome}${k.tipo == 'entrada' ? ' (entrada)' : ''}'))
+              ],
+              onChanged: (v) => set(() => cat = v),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Salvar')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true || cat == null) return;
+    try {
+      await e.banco.criarRegra(ctl.text, cat!);
+      e.mudou();
+    } catch (erro) {
+      if (mounted) _aviso(context, erro);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final e = EstadoScope.of(context);
+    return Scaffold(
+      floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _nova(e), icon: const Icon(Icons.add), label: const Text('Regra')),
+      body: Column(children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Text('Quando a descrição de um lançamento novo tem o texto da regra, '
+              'a categoria já vem escolhida. A regra mais específica (texto mais longo) ganha.'),
+        ),
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: SearchBar(
+            hintText: 'Buscar regra',
+            leading: const Icon(Icons.search),
+            elevation: const WidgetStatePropertyAll(0),
+            onChanged: (t) => setState(() => _busca = t.toUpperCase()),
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<Regra>>(
+            future: e.banco.regras(),
+            builder: (c, s) {
+              if (!s.hasData) return const Center(child: CircularProgressIndicator());
+              final lista = s.data!
+                  .where((r) => _busca.isEmpty || r.padrao.contains(_busca) || r.categoria.toUpperCase().contains(_busca))
+                  .toList();
+              return ListView.builder(
+                padding: const EdgeInsets.only(bottom: 96),
+                itemCount: lista.length,
+                itemBuilder: (c, i) {
+                  final r = lista[i];
+                  return ListTile(
+                    title: Text(r.padrao),
+                    subtitle: Text('→ ${r.categoria}'),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline),
+                      tooltip: 'Excluir regra',
+                      onPressed: () async {
+                        await e.banco.excluirRegra(r.id);
+                        e.mudou();
+                      },
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ]),
+    );
+  }
+}

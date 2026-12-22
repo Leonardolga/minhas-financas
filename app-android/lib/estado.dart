@@ -1,0 +1,34 @@
+import 'package:material_ui/material_ui.dart';
+
+import 'banco.dart';
+
+/// Mês escolhido (o mesmo em todas as telas) e aviso para as telas recarregarem quando algo muda.
+class Estado extends ChangeNotifier {
+  Estado(this.banco) {
+    final h = DateTime.now();
+    ano = h.year;
+    mes = h.month;
+  }
+  final Banco banco;
+  late int ano, mes;
+
+  void mudarMes(int passo) {
+    final d = DateTime(ano, mes + passo, 1);
+    ano = d.year;
+    mes = d.month;
+    notifyListeners();
+  }
+
+  void irPara(int a, int m) {
+    ano = a;
+    mes = m;
+    notifyListeners();
+  }
+
+  void mudou() => notifyListeners();
+}
+
+class EstadoScope extends InheritedNotifier<Estado> {
+  const EstadoScope({super.key, required Estado estado, required super.child}) : super(notifier: estado);
+  static Estado of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<EstadoScope>()!.notifier!;
+}

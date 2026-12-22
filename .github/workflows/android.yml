@@ -1,0 +1,72 @@
+name: App Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["app-android/**", ".github/workflows/android.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: app-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Testes
+        run: |
+          sudo apt-get install -y libsqlite3-dev >/dev/null
+          flutter pub get
+          flutter analyze
+          flutter test test/formato_regras_test.dart test/banco_test.dart
+      - name: Chave de assinatura
+        id: chave
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::warning::Faltam os segredos ANDROID_KEYSTORE_B64 / ANDROID_KEYSTORE_SENHA / ANDROID_KEY_ALIAS. O APK sai só como artefato de teste, sem release."
+            echo "tem=nao" >> "$GITHUB_OUTPUT"
+          else
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/chave.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/chave.jks" >> "$GITHUB_ENV"
+            echo "tem=sim" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Gerar APK
+        env:
+          ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          flutter build apk --release
+          cp build/app/outputs/flutter-apk/app-release.apk ../Minhas-Financas.apk
+          ls -la ../Minhas-Financas.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Minhas-Financas-apk
+          path: Minhas-Financas.apk
+      - name: Publicar release
+        if: steps.chave.outputs.tem == 'sim'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
+          TAG="android-v$V"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" ../Minhas-Financas.apk --clobber
+          else
+            gh release create "$TAG" ../Minhas-Financas.apk --latest=false \
+              --title "App Android $V" \
+              --notes "Baixe o Minhas-Financas.apk no celular Android e abra. Se pedir, permita instalar apps desta fonte."
+          fi

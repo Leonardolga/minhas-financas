@@ -51,7 +51,7 @@ pt.FinishedLabel=O [name] foi instalado. Use o atalho "Minhas Finanças" na áre
 Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos:"
 
 [Files]
-Source: "..\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "\.git\*,\.github\*,\instalador\*,\tests\*,\perfis\*,\.venv\*,\ferramentas\*,\.versoes\*,__pycache__,*.png,\config.json,\regras_pessoais.json,\analises\*,\capturas\*,.gitignore,atualizacao.log,app.log,preparar.log"
+Source: "..\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion; Excludes: "\.git\*,\app-android\*,\.github\*,\instalador\*,\tests\*,\perfis\*,\.venv\*,\ferramentas\*,\.versoes\*,__pycache__,*.png,\config.json,\regras_pessoais.json,\analises\*,\capturas\*,.gitignore,atualizacao.log,app.log,preparar.log"
 
 #ifdef Embutido
 Source: "embutido\*"; DestDir: "{app}\ferramentas\embutido"; Flags: recursesubdirs createallsubdirs ignoreversion

@@ -33,19 +33,22 @@ class _TourState extends State<_Tour> {
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(
-            height: 260,
+            height: (MediaQuery.sizeOf(context).height * .5).clamp(260, 420).toDouble(),
             child: PageView(
               controller: _pag,
               onPageChanged: (i) => setState(() => _i = i),
               children: [
                 for (final (emoji, titulo, texto) in passosTour)
-                  Column(children: [
-                    Text(emoji, style: const TextStyle(fontSize: 52)),
+                  SingleChildScrollView(
+                      child: Column(children: [
+                    Text(emoji, style: const TextStyle(fontSize: 44)),
                     const SizedBox(height: 12),
-                    Text(titulo, style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+                    Text(titulo,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+                        textAlign: TextAlign.center),
                     const SizedBox(height: 10),
                     Text(texto, textAlign: TextAlign.center),
-                  ]),
+                  ])),
               ],
             ),
           ),

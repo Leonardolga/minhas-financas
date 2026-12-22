@@ -92,7 +92,10 @@ class _Var extends StatelessWidget {
   final bool gasto;
   @override
   Widget build(BuildContext context) {
-    if (v == null) return Text('$rotulo: sem dados para comparar', style: Theme.of(context).textTheme.bodySmall);
+    if (v == null) {
+      return Text(rotulo.isEmpty ? 'sem comparação' : '$rotulo: sem dados para comparar',
+          style: Theme.of(context).textTheme.bodySmall);
+    }
     final subiu = v! > 0;
     final bom = gasto ? !subiu : subiu;
     final pct = '${subiu ? '+' : '−'}${(v!.abs() * 100).round()}%';
@@ -120,10 +123,15 @@ FlTitlesData _titulos(BuildContext c, List<String> rotulos, {int passo = 1}) => 
       leftTitles: AxisTitles(
           sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 44,
+              reservedSize: 48,
               getTitlesWidget: (v, m) => v == m.max
                   ? const SizedBox.shrink()
-                  : Text(_curto(v), style: Theme.of(c).textTheme.labelSmall))),
+                  : SizedBox(
+                      width: 44,
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerRight,
+                          child: Text(_curto(v), maxLines: 1, style: Theme.of(c).textTheme.labelSmall))))),
       bottomTitles: AxisTitles(
           sideTitles: SideTitles(
               showTitles: true,
@@ -201,13 +209,13 @@ class _AnoAAno extends StatelessWidget {
     final t = Theme.of(context).textTheme;
     Widget linha(String a, double atual, double antes, {bool gasto = true}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 6),
-          child: Row(children: [
-            Expanded(
-                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(a),
-              Text('$ano: ${brl(atual)} · ${ano - 1}: ${brl(antes)}', style: t.bodySmall),
-            ])),
-            _Var('', variacao(atual, antes), gasto: gasto),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Row(children: [
+              Expanded(child: Text(a, style: const TextStyle(fontWeight: FontWeight.w600))),
+              _Var('', variacao(atual, antes), gasto: gasto),
+            ]),
+            Text('$ano: ${brl(atual)}', style: t.bodySmall),
+            Text('${ano - 1}: ${antes > 0 ? brl(antes) : 'sem lançamentos'}', style: t.bodySmall),
           ]),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -346,7 +354,8 @@ class _Mapa extends StatelessWidget {
       Row(children: [
         const SizedBox(width: 96),
         for (final (_, mes) in m.meses)
-          Expanded(child: Center(child: Text(_abrev(mes), style: t.labelSmall))),
+          Expanded(
+              child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Text(_abrev(mes), style: t.labelSmall)))),
       ]),
       for (final cat in m.categorias)
         Padding(
@@ -367,8 +376,18 @@ class _Mapa extends StatelessWidget {
                     decoration: BoxDecoration(
                         color: m.valores[cat]![i] <= 0 ? Colors.transparent : _cor(context, m.faixa(cat, i)),
                         borderRadius: BorderRadius.circular(4)),
-                    child: Text(m.valores[cat]![i] <= 0 ? '–' : _curto(m.valores[cat]![i]),
-                        style: TextStyle(fontSize: 10, color: texto(m.faixa(cat, i)))),
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                          m.valores[cat]![i] <= 0
+                              ? '–'
+                              : m.valores[cat]![i] < 1
+                                  ? '<1'
+                                  : _curto(m.valores[cat]![i]),
+                          maxLines: 1,
+                          style: TextStyle(fontSize: 10, color: texto(m.faixa(cat, i)))),
+                    ),
                   ),
                 ),
               ),

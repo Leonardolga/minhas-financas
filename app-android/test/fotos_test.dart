@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:minhas_financas/banco.dart';
+import 'package:minhas_financas/cores.dart';
 import 'package:minhas_financas/estado.dart';
 import 'package:minhas_financas/faturas.dart';
 import 'package:minhas_financas/importador.dart';
@@ -29,6 +30,7 @@ Future<void> fonte(String familia, List<String> arquivos) async {
 
 // flutter test --update-goldens --dart-define=ESCURO=true test/fotos_test.dart → fotos do tema escuro
 const escuro = bool.fromEnvironment('ESCURO');
+const grande = bool.fromEnvironment('GRANDE');
 
 void main() {
   const f = '/opt/flutter/bin/cache/artifacts/material_fonts';
@@ -123,19 +125,19 @@ void main() {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await t.pump(const Duration(milliseconds: 300));
     }
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile(escuro ? 'fotos-escuro/$nome.png' : 'fotos/$nome.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile(grande ? 'fotos-grande/$nome.png' : escuro ? 'fotos-escuro/$nome.png' : 'fotos/$nome.png'));
   }
 
   testWidgets('fotos das telas', (t) async {
-    t.view.physicalSize = const Size(1080, 2340);
-    t.view.devicePixelRatio = 2.75;
+    // GRANDE: celular pequeno (360 dp) com letra grande nas configurações do Android
+    t.view.physicalSize = grande ? const Size(720, 1560) : const Size(1080, 2340);
+    t.view.devicePixelRatio = grande ? 2.0 : 2.75;
+    if (grande) t.platformDispatcher.textScaleFactorTestValue = 1.5;
     await preparar(t);
-    ThemeData tema() => ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal, brightness: escuro ? Brightness.dark : Brightness.light),
-        fontFamily: 'Roboto',
-        fontFamilyFallback: const ['NotoColorEmoji']);
+    ThemeData tema() => temaDoApp(escuro ? Brightness.dark : Brightness.light,
+        fonte: 'Roboto', reserva: const ['NotoColorEmoji']);
     final estado = Estado(banco);
-    await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, theme: tema(), home: Casa(estado: estado)));
+    await t.pumpWidget(MaterialApp(debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(), home: Casa(estado: estado)));
     await foto(t, '1-resumo');
     await t.tap(find.text('Lançamentos').last);
     await foto(t, '2-lancamentos');
@@ -168,23 +170,23 @@ void main() {
       Transacao(DateTime(h.year, h.month, 22), 'Supermercado Bom Preço', -230.15),
       Transacao(DateTime(h.year, h.month, 23), 'PIX RECEBIDO JOAO LIMA', 120),
     ]);
-    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: TelaConferirExtrato(banco: banco, extrato: ext)));
     await foto(t, '10-conferir-extrato');
     late Fatura fat;
     await t.runAsync(() async => fat = await lerFatura(File('test/amostras/caixa-1col.pdf').readAsBytesSync()));
-    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: TelaConferirFatura(banco: banco, fatura: dividirPorCartao(fat).first, parte: 'Cartão 1 de 3')));
     await foto(t, '11-conferir-fatura');
     final est = Estado(banco);
-    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: EstadoScope(estado: est, child: const TelaAnalises())));
     await foto(t, '12-analises');
-    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: EstadoScope(estado: est, child: const TelaCopia())));
     await foto(t, '13-copia');
     Future<void> tela(Widget w, String nome) async {
-      await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+      await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
           home: EstadoScope(estado: est, child: w)));
       await foto(t, nome);
     }
@@ -196,14 +198,14 @@ void main() {
     await tela(const TelaPix(), '17-pix');
     await tela(const TelaAjuda(), '18-ajuda');
     await tela(const TelaPerfis(), '19-perfis');
-    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: Casa(estado: est)));
     await t.tap(find.text('Lançamentos').last);
     await foto(t, '20-lancamentos-filtros');
     await t.longPress(find.text('Ana Costa'));
     await t.tap(find.text('Joao Lima'));
     await foto(t, '21-lancamentos-marcados');
-    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: Builder(builder: (c) => Scaffold(body: Center(
             child: FilledButton(onPressed: () => mostrarTour(c), child: const Text('tour')))))));
     await t.tap(find.text('tour'));

@@ -16,7 +16,7 @@ class TelaMetas extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
+        builder: (c, set) => AlertDialog(scrollable: true, 
           title: Text(m == null ? 'Nova meta' : 'Editar meta'),
           content: SingleChildScrollView(
             child: Column(mainAxisSize: MainAxisSize.min, children: [

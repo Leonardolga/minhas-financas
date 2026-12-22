@@ -110,7 +110,7 @@ Future<T?> _carregando<T>(BuildContext context, Future<T> Function() f) async {
     if (context.mounted) {
       await showDialog(
           context: context,
-          builder: (c) => AlertDialog(
+          builder: (c) => AlertDialog(scrollable: true, 
                 title: const Text('Não consegui ler o arquivo'),
                 content: Text(e is FormatException ? e.message : '$e'),
                 actions: [FilledButton(onPressed: () => Navigator.pop(c), child: const Text('OK'))],
@@ -160,7 +160,7 @@ Future<Map<String, String>?> _ensinarColunas(BuildContext context, PrecisaColuna
   return showDialog<Map<String, String>>(
     context: context,
     builder: (c) => StatefulBuilder(
-      builder: (c, set) => AlertDialog(
+      builder: (c, set) => AlertDialog(scrollable: true, 
         title: const Text('Quais são as colunas?'),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [

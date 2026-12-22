@@ -21,7 +21,7 @@ class _TelaPerfisState extends State<TelaPerfis> {
     final t = TextEditingController(text: inicial);
     return showDialog<String>(
         context: context,
-        builder: (d) => AlertDialog(
+        builder: (d) => AlertDialog(scrollable: true, 
               title: Text(titulo),
               content: TextField(
                   controller: t,
@@ -44,7 +44,7 @@ class _TelaPerfisState extends State<TelaPerfis> {
       if (!mounted) return;
       final abrir = await showDialog<bool>(
           context: context,
-          builder: (d) => AlertDialog(
+          builder: (d) => AlertDialog(scrollable: true, 
                 title: Text('Perfil ${p.nome} criado'),
                 content: const Text('Ele começa vazio, com as categorias e regras do app.'),
                 actions: [
@@ -66,7 +66,7 @@ class _TelaPerfisState extends State<TelaPerfis> {
   Future<void> _excluir(Perfil p) async {
     final ok = await showDialog<bool>(
         context: context,
-        builder: (d) => AlertDialog(
+        builder: (d) => AlertDialog(scrollable: true, 
               title: Text('Apagar o perfil ${p.nome}?'),
               content: const Text('Todos os lançamentos, contas, faturas e metas dele são apagados deste celular. '
                   'Se quiser guardar, faça antes uma cópia de segurança abrindo o perfil.'),

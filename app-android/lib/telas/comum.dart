@@ -9,7 +9,7 @@ Future<double?> pedirValor(BuildContext context, String titulo, {double? inicial
   final ctl = TextEditingController(text: inicial == null ? '' : brl(inicial).replaceAll('R\$', '').trim());
   return showDialog<double>(
     context: context,
-    builder: (c) => AlertDialog(
+    builder: (c) => AlertDialog(scrollable: true, 
       title: Text(titulo),
       content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
         if (ajuda != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(ajuda)),

@@ -18,7 +18,7 @@ class _TelaContasState extends State<TelaContas> {
     final banco = TextEditingController(text: c?.banco ?? '');
     final ok = await showDialog<bool>(
         context: context,
-        builder: (d) => AlertDialog(
+        builder: (d) => AlertDialog(scrollable: true, 
               title: Text(c == null ? 'Nova conta' : 'Editar conta'),
               content: Column(mainAxisSize: MainAxisSize.min, children: [
                 TextField(
@@ -51,7 +51,7 @@ class _TelaContasState extends State<TelaContas> {
   Future<void> _excluirConta(Estado e, Conta c) async {
     final ok = await showDialog<bool>(
         context: context,
-        builder: (d) => AlertDialog(
+        builder: (d) => AlertDialog(scrollable: true, 
               title: Text('Excluir a conta ${c.nome}?'),
               content: const Text('Os lançamentos dela continuam no app, só ficam sem conta.'),
               actions: [
@@ -70,7 +70,7 @@ class _TelaContasState extends State<TelaContas> {
     final t = TextEditingController();
     final nome = await showDialog<String>(
         context: context,
-        builder: (d) => AlertDialog(
+        builder: (d) => AlertDialog(scrollable: true, 
               title: const Text('Nome do titular'),
               content: TextField(
                   controller: t,

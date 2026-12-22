@@ -105,7 +105,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     final n = _marcados.length;
     final ok = await showDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
+        builder: (c) => AlertDialog(scrollable: true, 
               title: Text('Excluir ${qtd(n, 'lançamento')}?'),
               content: const Text('Isso não pode ser desfeito.'),
               actions: [
@@ -318,7 +318,7 @@ class _Linha extends StatelessWidget {
       ),
       confirmDismiss: (_) async => await showDialog<bool>(
           context: context,
-          builder: (c) => AlertDialog(
+          builder: (c) => AlertDialog(scrollable: true, 
                 title: const Text('Excluir este lançamento?'),
                 content: Text('${l.descricao} · ${brl(l.valor)}'),
                 actions: [

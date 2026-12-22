@@ -21,7 +21,7 @@ Future<String?> _pedirTexto(BuildContext context, String titulo, {String inicial
   final ctl = TextEditingController(text: inicial);
   return showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AlertDialog(scrollable: true, 
             title: Text(titulo),
             content: TextField(
               controller: ctl,
@@ -122,7 +122,7 @@ class _RegrasState extends State<_Regras> {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
+        builder: (c, set) => AlertDialog(scrollable: true, 
           title: const Text('Nova regra'),
           content: Column(mainAxisSize: MainAxisSize.min, children: [
             TextField(

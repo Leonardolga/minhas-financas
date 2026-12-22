@@ -86,9 +86,13 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
-    if (s == AppLifecycleState.paused) _saiuEm = DateTime.now();
-    if (s == AppLifecycleState.resumed && _saiuEm != null &&
-        DateTime.now().difference(_saiuEm!) > const Duration(minutes: 1) && _liberado) {
+    // Só conta o tempo em que o app ficou de fato em segundo plano. Tirar print ou puxar a barra de
+    // notificações deixa o app "inativo" por um instante e não deve pedir o PIN de novo.
+    if (s == AppLifecycleState.paused) _saiuEm ??= DateTime.now();
+    if (s != AppLifecycleState.resumed) return;
+    final saiu = _saiuEm;
+    _saiuEm = null;
+    if (saiu != null && DateTime.now().difference(saiu) > const Duration(minutes: 1) && _liberado) {
       setState(() => _liberado = false);
       _tentarDigital();
     }
@@ -114,7 +118,7 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
           if (await Seguranca.aparelhoTemDigital() && context.mounted) {
             final usar = await showDialog<bool>(
                 context: context,
-                builder: (c) => AlertDialog(
+                builder: (c) => AlertDialog(scrollable: true, 
                       title: const Text('Usar a digital?'),
                       content: const Text('Dá para abrir o app com a digital (ou o rosto). O PIN continua valendo.'),
                       actions: [

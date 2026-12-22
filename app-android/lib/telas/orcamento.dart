@@ -78,8 +78,15 @@ class TelaOrcamento extends StatelessWidget {
               ListTile(
                 leading: Text(l.categoria.icone, style: const TextStyle(fontSize: 24)),
                 title: Row(children: [
-                  Expanded(child: Text(l.categoria.nome)),
-                  Text('${brl(l.gasto)} / ${brl(l.orcado!)}', style: Theme.of(context).textTheme.bodySmall),
+                  Expanded(child: Text(l.categoria.nome, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerRight,
+                      child: Text('${brl(l.gasto)} / ${brl(l.orcado!)}', style: Theme.of(context).textTheme.bodySmall),
+                    ),
+                  ),
                 ]),
                 subtitle: Padding(
                   padding: const EdgeInsets.only(top: 6),

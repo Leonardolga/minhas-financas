@@ -33,7 +33,7 @@ class TelaResumo extends StatelessWidget {
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final r = s.data!;
         final cores = Theme.of(context).colorScheme;
-        return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: [
+        return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
           Align(alignment: Alignment.centerLeft, child: FiltroConta(e)),
           Row(children: [
             Expanded(child: _Cartao('Entrou', brl(r.entradas), corEntrada(context), Icons.arrow_downward)),
@@ -228,13 +228,16 @@ class _Cartao extends StatelessWidget {
   Widget build(BuildContext context) {
     return Card(
       child: Padding(
-        padding: const EdgeInsets.all(14),
+        padding: EdgeInsets.all(grande ? 14 : 10),
         child: Row(children: [
-          CircleAvatar(backgroundColor: cor.withValues(alpha: .15), child: Icon(icone, color: cor)),
-          const SizedBox(width: 12),
+          CircleAvatar(
+              radius: grande ? 20 : 16,
+              backgroundColor: cor.withValues(alpha: .15),
+              child: Icon(icone, color: cor, size: grande ? 24 : 18)),
+          SizedBox(width: grande ? 12 : 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(titulo, style: Theme.of(context).textTheme.labelLarge),
+              Text(titulo, style: Theme.of(context).textTheme.labelLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
               FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: Alignment.centerLeft,
@@ -315,11 +318,17 @@ class _RoscaState extends State<_Rosca> {
                 ),
             ],
           )),
-          Column(mainAxisSize: MainAxisSize.min, children: [
-            Text(sel?.$1 ?? 'Total', style: Theme.of(context).textTheme.labelMedium),
-            Text(brl(sel?.$2 ?? total), style: Theme.of(context).textTheme.titleMedium),
-            if (sel != null) Text('${(sel.$2 / total * 100).round()}%'),
-          ]),
+          SizedBox(
+            width: 110,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(sel?.$1 ?? 'Total', style: Theme.of(context).textTheme.labelMedium),
+                Text(brl(sel?.$2 ?? total), style: Theme.of(context).textTheme.titleMedium),
+                if (sel != null) Text('${(sel.$2 / total * 100).round()}%'),
+              ]),
+            ),
+          ),
         ]),
       ),
       const SizedBox(height: 12),

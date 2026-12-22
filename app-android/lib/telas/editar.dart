@@ -105,7 +105,7 @@ class _TelaEditarState extends State<TelaEditar> {
   Future<void> _excluir() async {
     final ok = await showDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
+        builder: (c) => AlertDialog(scrollable: true, 
               title: const Text('Excluir este lançamento?'),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),

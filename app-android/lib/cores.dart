@@ -26,3 +26,7 @@ Future<void> definirTema(ThemeMode m) async {
   temaApp.value = m;
   await _cofre.write(key: 'tema', value: m.name);
 }
+
+/// Letra grande do celular: respeita até 1,3x (acima disso as telas não cabem).
+Widget limitarLetra(BuildContext c, Widget? filho) =>
+    MediaQuery.withClampedTextScaling(maxScaleFactor: 1.3, child: filho ?? const SizedBox.shrink());

@@ -34,6 +34,7 @@ Future<String?> _pedirSenha(BuildContext context, {required bool nova}) {
     builder: (c) => StatefulBuilder(
       builder: (c, set) => AlertDialog(
         title: Text(nova ? 'Crie a senha da cópia' : 'Senha da cópia'),
+        scrollable: true,
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(nova
               ? 'A cópia sai do celular trancada com esta senha. Anote num lugar seguro: sem ela, '
@@ -65,7 +66,7 @@ Future<T?> _esperando<T>(BuildContext context, String texto, Future<T> Function(
       barrierDismissible: false,
       builder: (_) => PopScope(
           canPop: false,
-          child: AlertDialog(content: Row(children: [
+          child: AlertDialog(scrollable: true, content: Row(children: [
             const CircularProgressIndicator(),
             const SizedBox(width: 16),
             Expanded(child: Text(texto)),
@@ -129,7 +130,7 @@ class _TelaCopiaState extends State<TelaCopia> {
     final criada = DateTime.tryParse(dados['criada'] as String? ?? '');
     final ok = await showDialog<bool>(
         context: context,
-        builder: (c) => AlertDialog(
+        builder: (c) => AlertDialog(scrollable: true, 
               title: const Text('Trocar os dados deste celular pela cópia?'),
               content: Text('${dados!['origem'] == 'computador' ? 'O arquivo do computador' : 'A cópia'}'
                   '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem ${qtd(n, 'lançamento')}. '

@@ -24,7 +24,7 @@ class TelaCalculadora extends StatelessWidget {
     final valor = TextEditingController(text: i == null ? '' : brl(i.valor).replaceAll('R\$', '').trim());
     final r = await showDialog<String>(
       context: context,
-      builder: (c) => AlertDialog(
+      builder: (c) => AlertDialog(scrollable: true, 
         title: Text(_titulos[tipo]!.$1),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
@@ -70,7 +70,7 @@ class TelaCalculadora extends StatelessWidget {
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
-        builder: (c, set) => AlertDialog(
+        builder: (c, set) => AlertDialog(scrollable: true, 
           title: const Text('Contas que se repetem'),
           content: SizedBox(
             width: double.maxFinite,

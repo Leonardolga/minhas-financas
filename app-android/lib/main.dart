@@ -29,10 +29,7 @@ class AppFinancas extends StatelessWidget {
   const AppFinancas({super.key});
   @override
   Widget build(BuildContext context) {
-    ThemeData tema(Brightness b) => ThemeData(
-          colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
-          useMaterial3: true,
-        );
+    ThemeData tema(Brightness b) => temaDoApp(b);
     return ValueListenableBuilder<ThemeMode>(
       valueListenable: temaApp,
       builder: (_, modo, _) => MaterialApp(
@@ -41,6 +38,7 @@ class AppFinancas extends StatelessWidget {
         theme: tema(Brightness.light),
         darkTheme: tema(Brightness.dark),
         themeMode: modo,
+        builder: limitarLetra,
         home: const PortaoBloqueio(filho: Carregar()),
       ),
     );
@@ -116,7 +114,7 @@ class _CasaState extends State<Casa> {
                       onPressed: () => e.mudarMes(-1)),
                   title: GestureDetector(
                     onTap: () => _escolherMes(context, e),
-                    child: Text(mesAno(e.ano, e.mes)),
+                    child: FittedBox(fit: BoxFit.scaleDown, child: Text(mesAno(e.ano, e.mes))),
                   ),
                   actions: [
                     IconButton(icon: const Icon(Icons.chevron_right), tooltip: 'Próximo mês',
@@ -197,19 +195,23 @@ class _CasaState extends State<Casa> {
               GridView.count(
                 crossAxisCount: 4,
                 shrinkWrap: true,
-                childAspectRatio: 1.8,
+                childAspectRatio: 1.6,
                 children: [
                   for (var m = 1; m <= 12; m++)
                     Padding(
                       padding: const EdgeInsets.all(4),
                       child: (ano == e.ano && m == e.mes)
-                          ? FilledButton(onPressed: () => Navigator.pop(c), child: Text(meses[m - 1].substring(0, 3)))
+                          ? FilledButton(
+                              style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+                              onPressed: () => Navigator.pop(c),
+                              child: _Mes(meses[m - 1]))
                           : OutlinedButton(
                               onPressed: () {
                                 e.irPara(ano, m);
                                 Navigator.pop(c);
                               },
-                              child: Text(meses[m - 1].substring(0, 3))),
+                              style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                              child: _Mes(meses[m - 1])),
                     ),
                 ],
               ),
@@ -220,3 +222,22 @@ class _CasaState extends State<Casa> {
     );
   }
 }
+
+/// "Jan", "Fev"... sempre inteiro dentro do botão, mesmo com letra grande.
+class _Mes extends StatelessWidget {
+  const _Mes(this.nome);
+  final String nome;
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(nome.substring(0, 3), maxLines: 1));
+}
+
+/// Tema do app. A barra de baixo usa letra um pouco menor para "Lançamentos" caber com letra grande.
+ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) => ThemeData(
+      colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
+      useMaterial3: true,
+      fontFamily: fonte,
+      fontFamilyFallback: reserva,
+      navigationBarTheme: const NavigationBarThemeData(
+          labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 11, fontWeight: FontWeight.w500))),
+    );

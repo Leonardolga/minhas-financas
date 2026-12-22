@@ -96,7 +96,7 @@ class _Fatura extends StatelessWidget {
               onSelected: (_) async {
                 final ok = await showDialog<bool>(
                     context: context,
-                    builder: (c) => AlertDialog(
+                    builder: (c) => AlertDialog(scrollable: true, 
                           title: const Text('Excluir esta fatura?'),
                           content: const Text('Os itens dela saem do Resumo. Dá para importar de novo depois.'),
                           actions: [

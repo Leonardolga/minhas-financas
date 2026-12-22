@@ -22,6 +22,12 @@ jobs:
           if "${{ matrix.modo }}"=="portatil-32bits" (C:\Windows\SysWOW64\cmd.exe /c preparar.bat) else (call preparar.bat)
           if errorlevel 1 (type preparar.log & exit /b 1)
           .venv\Scripts\python -c "import streamlit, pandas, altair, struct; print('ok', streamlit.__version__, struct.calcsize('P') * 8, 'bits')"
+          type preparar.log
+      - name: Segunda vez nao reinstala nada (abre rapido)
+        shell: cmd
+        run: |
+          call preparar.bat || (type preparar.log & exit /b 1)
+          findstr /c:"Bibliotecas em dia" preparar.log || (type preparar.log & exit /b 1)
       - name: Ambiente pela metade (sem pyvenv.cfg) se conserta
         shell: cmd
         run: |

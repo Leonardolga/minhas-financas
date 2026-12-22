@@ -23,14 +23,14 @@ If Rodando() Then
 End If
 
 ' 0 = janela escondida. Antes de abrir: busca atualizacao no GitHub (nunca mexe em perfis/),
-' instala o que faltar e abre o Streamlit (sem abrir o navegador: quem abre e este script, pelo Windows,
+' instala o que faltar (preparar.bat: so quando requirements.txt muda) e abre o Streamlit (sem abrir o navegador: quem abre e este script, pelo Windows,
 ' porque em alguns PCs o Streamlit escondido nao conseguia abrir o navegador)
 ' A saida vai para app.log, para dar para ver o erro se o app nao abrir.
 ' app.log antigo fora, para o plano B (LogDizQueSubiu) nao achar a URL de uma vez anterior
 On Error Resume Next
 If fso.FileExists(pasta & "\app.log") Then fso.DeleteFile pasta & "\app.log", True
 On Error GoTo 0
-sh.Run "cmd /c "".venv\Scripts\python atualizar.py & .venv\Scripts\python -m pip install -q -r requirements.txt & .venv\Scripts\python -m streamlit run app.py --server.port 8501 --server.address 127.0.0.1 --server.headless true --server.showEmailPrompt false --browser.gatherUsageStats false > app.log 2>&1""", 0, False
+sh.Run "cmd /c "".venv\Scripts\python atualizar.py & call preparar.bat & .venv\Scripts\python -m streamlit run app.py --server.port 8501 --server.address 127.0.0.1 --server.headless true --server.showEmailPrompt false --browser.gatherUsageStats false > app.log 2>&1""", 0, False
 
 ' Espera o app responder (ate ~3 minutos, por causa da atualizacao e das bibliotecas).
 ' Se nao abrir, avisa e oferece abrir a preparacao com a janela visivel.

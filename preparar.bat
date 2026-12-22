@@ -36,13 +36,32 @@ echo Nao foi possivel criar o ambiente. >> "%LOG%"
 exit /b 1
 
 :bibliotecas
+rem Bibliotecas ja instaladas com este mesmo requirements.txt: nada a fazer (abre mais rapido)
+if not exist .venv\requisitos-instalados.txt goto instalar_bibliotecas
+fc /b requirements.txt .venv\requisitos-instalados.txt >nul 2>&1
+if errorlevel 1 goto instalar_bibliotecas
+echo Bibliotecas em dia. >> "%LOG%"
+exit /b 0
+:instalar_bibliotecas
 echo Instalando bibliotecas... >> "%LOG%"
+echo Instalando as bibliotecas do app...
+rem uv instala muito mais rapido que o pip (baixa em paralelo); se nao der, usa o pip
+call :pegar_uv
+if not exist ferramentas\uv.exe goto bibliotecas_pip
+set "UV_CACHE_DIR=%~dp0ferramentas\cache"
+set "UV_LINK_MODE=copy"
+ferramentas\uv.exe pip install --python .venv\Scripts\python.exe -r requirements.txt >> "%LOG%" 2>&1
+if not errorlevel 1 goto bibliotecas_ok
+echo uv nao conseguiu, tentando com o pip. >> "%LOG%"
+:bibliotecas_pip
 .venv\Scripts\python.exe -m pip install -q --disable-pip-version-check -r requirements.txt >> "%LOG%" 2>&1
 if errorlevel 1 (
     echo Falhou a instalacao das bibliotecas. >> "%LOG%"
     exit /b 1
 )
-echo OK >> "%LOG%"
+:bibliotecas_ok
+copy /y requirements.txt .venv\requisitos-instalados.txt >nul
+echo OK %time% >> "%LOG%"
 exit /b 0
 
 :valido
@@ -64,15 +83,16 @@ py -3 -c "import sys; print(sys.executable, sys.version)" >> "%LOG%" 2>&1
 py -3 -m venv .venv >> "%LOG%" 2>&1
 exit /b
 
+:pegar_uv
+if exist ferramentas\uv.exe exit /b 0
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; New-Item -ItemType Directory -Force ferramentas | Out-Null; Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile 'ferramentas\uv.zip'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path 'ferramentas\uv.zip').Path, (Resolve-Path 'ferramentas').Path); Remove-Item 'ferramentas\uv.zip'" >> "%LOG%" 2>&1
+if not exist ferramentas\uv.exe echo Nao foi possivel baixar o uv. >> "%LOG%"
+exit /b 0
+
 :criar_com_uv
 echo Baixando um Python portatil so para o app...
-if not exist ferramentas\uv.exe (
-    powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; New-Item -ItemType Directory -Force ferramentas | Out-Null; Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile 'ferramentas\uv.zip'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path 'ferramentas\uv.zip').Path, (Resolve-Path 'ferramentas').Path); Remove-Item 'ferramentas\uv.zip'" >> "%LOG%" 2>&1
-)
-if not exist ferramentas\uv.exe (
-    echo Nao foi possivel baixar o uv. >> "%LOG%"
-    exit /b 1
-)
+call :pegar_uv
+if not exist ferramentas\uv.exe exit /b 1
 set "UV_PYTHON_INSTALL_DIR=%~dp0ferramentas\python"
 set "UV_CACHE_DIR=%~dp0ferramentas\cache"
 ferramentas\uv.exe venv .venv --seed --python cpython-3.13-windows-x86_64-none --managed-python >> "%LOG%" 2>&1

@@ -71,6 +71,16 @@ class TelaAnalises extends StatelessWidget {
                 if (i.previsao!.media > 0 && i.previsao!.previsto > i.previsao!.media * 1.1)
                   const Padding(padding: EdgeInsets.only(top: 6), child: Text('⚠️ No ritmo atual, este mês vai passar da média.')),
               ]),
+            FutureBuilder<List<Cobranca>>(
+              future: cobrancasParaConferir(e.banco, e.ano, e.mes),
+              builder: (c, s) => secao('🔍 Cobranças para conferir', [
+                if (!s.hasData) const LinearProgressIndicator(),
+                if (s.hasData && s.data!.isEmpty) const Text('Nada estranho nas cobranças deste mês. 👍'),
+                for (final cb in s.data ?? const <Cobranca>[])
+                  linha('${cb.tipo == 'dobro' ? '⚠️' : cb.tipo == 'acima' ? '📈' : '🆕'} ${cb.nome}', brl(cb.valor),
+                      sub: '${cb.texto} · ${cb.categoria}'),
+              ]),
+            ),
             secao('📈 Fora do normal', [
               if (i.foraDoNormal.isEmpty) const Text('Nenhuma categoria bem acima da média dos últimos 3 meses. 👍'),
               for (final f in i.foraDoNormal)

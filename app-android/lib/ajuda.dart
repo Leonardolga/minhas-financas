@@ -1,0 +1,90 @@
+// Textos do tour de boas-vindas e das perguntas frequentes. Ao mudar uma tela, atualizar aqui.
+
+/// (emoji, título, texto) de cada passo do tour.
+const passosTour = [
+  ('👋', 'Bem-vindo ao Minhas Finanças',
+      'Aqui você anota o que entra e o que sai e vê para onde vai o dinheiro. Tudo fica só neste celular, '
+          'criptografado, protegido pelo seu PIN.'),
+  ('📥', 'Traga o extrato do banco',
+      'Toque no botão de importar (acima do "+ Lançamento") e escolha o arquivo OFX, CSV ou PDF que o app do seu '
+          'banco gera. O app separa tudo por categoria sozinho e não importa nada duas vezes.'),
+  ('💳', 'Fatura do cartão',
+      'Importe também o PDF da fatura: cada compra entra na categoria certa, no mês do vencimento, sem contar '
+          'em dobro com o pagamento da fatura.'),
+  ('🏠', 'Resumo do mês',
+      'Mostra quanto entrou, saiu e sobrou, para onde foi o dinheiro e avisos (orçamento estourando, cobrança '
+          'em dobro, transferência entre suas contas). Troque o mês nas setas do topo.'),
+  ('🎯', 'Planeje',
+      'Em Planejar você define um orçamento por categoria, cria metas (viagem, reserva) e usa a calculadora '
+          'para ver se o dinheiro do mês cobre as contas.'),
+  ('☁️', 'Não perca seus dados',
+      'Em Mais › Cópia de segurança você guarda uma cópia criptografada no seu Google Drive. Se já usa o app no '
+          'computador, gere lá o arquivo "Levar para o celular" e restaure aqui.'),
+];
+
+/// (pergunta, resposta).
+const perguntas = [
+  ('Como importo o extrato do banco?',
+      'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú). Aqui, toque no botão de importar, '
+          'escolha o arquivo, confira as categorias e toque em Importar. Pode importar o mesmo período de novo: o '
+          'que já existe fica de fora.'),
+  ('Meu banco não aparece / o CSV não foi reconhecido',
+      'Na primeira vez com um CSV diferente o app pergunta qual coluna é a data, a descrição e o valor. Ele '
+          'lembra a resposta para as próximas vezes.'),
+  ('Como importo a fatura do cartão?',
+      'Importe o PDF da fatura pelo mesmo botão. A do Itaú é lida direto. De outros bancos, confira a soma com '
+          'o total da fatura e marque "Conferi" antes de importar.'),
+  ('Por que um lançamento caiu em "Outras"?',
+      'Nenhuma regra reconheceu a descrição. Toque nele, escolha a categoria e ligue "Lembrar": da próxima vez '
+          'já vem certo. Na importação, mudar um muda todos com a mesma descrição.'),
+  ('Como mudo a categoria de vários de uma vez?',
+      'Em Lançamentos, segure o dedo num lançamento para marcar, toque nos outros e use "Categoria" no topo. '
+          'Também dá para excluir vários juntos.'),
+  ('Como vejo só uma categoria ou o ano todo?',
+      'Em Lançamentos, use os botões "Ano inteiro" e "Categoria" abaixo da busca.'),
+  ('O que é "Transferência entre contas"?',
+      'Dinheiro passando de uma conta sua para outra (PIX para você mesmo, de um banco para outro). Não é gasto '
+          'nem renda, então fica fora dos totais. O nome do titular do extrato entra sozinho; outros nomes você '
+          'acrescenta em Mais › Contas.'),
+  ('O app achou uma transferência entre minhas contas que não é',
+      'No aviso, toque em "Não é". Se já confirmou, abra o lançamento e toque em "Não é" no quadro da '
+          'transferência.'),
+  ('O que é "Provável poupança"?',
+      'Transferência enviada sem nome, que costuma ser para a sua poupança. Continua contando como saída; troque '
+          'a categoria se não for.'),
+  ('Onde vejo os PIX de cada pessoa?',
+      'Em Resumo › Gráficos › PIX por pessoa (ou Mais › PIX por pessoa): quanto recebeu e enviou para cada um, '
+          'no mês ou no ano.'),
+  ('O que são as "cobranças para conferir"?',
+      'Avisos de algo estranho no mês: a mesma cobrança duas vezes em poucos dias, uma conta que veio bem acima '
+          'do normal ou uma assinatura nova.'),
+  ('Como funciona o orçamento?',
+      'Em Planejar › Orçamento, defina quanto quer gastar em cada categoria. O Resumo avisa quando uma passa de '
+          '80% e quando estoura. Cada mudança fica guardada no histórico.'),
+  ('Como funciona a previsão de gastos?',
+      'Em Análises, junta o que já foi gasto, as contas fixas que ainda faltam e o ritmo do dia a dia. No começo '
+          'do mês pesa mais a média dos meses anteriores; no fim, o ritmo do próprio mês.'),
+  ('Como faço a cópia de segurança no Google Drive?',
+      'Mais › Cópia de segurança › Fazer cópia agora, e escolha o Google Drive na tela que abrir. O arquivo vai '
+          'criptografado com a sua senha da cópia. Sem essa senha ninguém abre, nem você.'),
+  ('Como passo os dados do computador para o celular?',
+      'No computador: Backup e atualizações › Levar para o celular, crie uma senha e baixe o arquivo. Passe o '
+          'arquivo para o celular (cabo USB ou Google Drive) e aqui use Mais › Cópia de segurança › Restaurar. '
+          'Restaurar troca tudo o que estava no perfil aberto.'),
+  ('Troquei de celular. Como levo meus dados?',
+      'No celular antigo faça a cópia no Google Drive. No novo, instale o app e use Mais › Cópia de segurança › '
+          'Restaurar com a mesma senha.'),
+  ('Dá para separar os dados de cada pessoa da casa?',
+      'Sim: Mais › Perfis › Perfil. Cada perfil tem os próprios lançamentos, contas e orçamento.'),
+  ('Como compartilho as lojas que ensinei ao app?',
+      'Mais › Compartilhar minhas regras. O arquivo leva só "loja → categoria", sem '
+          'valores, datas ou nomes de pessoas.'),
+  ('Esqueci o PIN',
+      'Se a digital estiver ligada, entre com ela e troque o PIN em Ajustes. Sem PIN e sem digital, só '
+          'reinstalando o app (os dados se perdem); por isso mantenha a cópia de segurança em dia.'),
+  ('Meus dados vão para a internet?',
+      'Não. Ficam só neste celular, criptografados. A cópia de segurança só sai quando você escolhe onde salvar, '
+          'e vai trancada com a sua senha.'),
+  ('Como mudo para o tema escuro?',
+      'Mais › Ajustes › Aparência: Igual ao celular, Claro ou Escuro.'),
+];

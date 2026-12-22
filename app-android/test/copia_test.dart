@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minhas_financas/banco.dart';
 import 'package:minhas_financas/copia.dart';
@@ -26,5 +28,19 @@ void main() {
     expect((await b.lancamentos(2026, 12)).single.descricao, 'Mercado');
     expect((await b.metas()).single.nome, 'Viagem');
     expect((await b.regras()).length, (await a.regras()).length);
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  // do_computador.mfbk: arquivo "Levar para o celular" gerado pelo app do PC (perfil inventado Bia).
+  test('restaura o arquivo vindo do computador', () async {
+    final b = await novo();
+    final dados = await decifrar(File('test/amostras/do_computador.mfbk').readAsBytesSync(), 'senha-teste');
+    await restaurar(b.db, dados);
+    final ls = await b.lancamentos(2026, 1, anoTodo: true);
+    expect(ls, isNotEmpty);
+    expect(ls.every((l) => l.categoria.isNotEmpty), isTrue);
+    expect((await b.faturas()).length, 16);
+    expect((await b.metas()).length, 2);
+    expect((await b.categorias()).where((c) => c.interna).length, 2);
+    expect((await b.contas()).length, 1);
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

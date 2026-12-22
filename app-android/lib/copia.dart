@@ -7,11 +7,13 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
+import 'formas.dart';
+
 const _magico = 'MFBK1';
 const iteracoes = 150000;
 const tabelasCopia = [
   'categorias', 'regras', 'lancamentos', 'config', 'faturas', 'fatura_itens', 'orcamento', 'orcamento_historico',
-  'metas', 'calculadora',
+  'metas', 'calculadora', 'contas',
 ];
 
 class SenhaErrada implements Exception {
@@ -26,7 +28,7 @@ Future<SecretKey> _chave(String senha, List<int> sal) => Pbkdf2(
     ).deriveKeyFromPassword(password: senha, nonce: sal);
 
 /// Todas as tabelas do banco em JSON (para a cópia).
-Future<Map<String, dynamic>> exportar(Database db, {int versao = 2}) async {
+Future<Map<String, dynamic>> exportar(Database db, {int versao = 3}) async {
   final dados = <String, dynamic>{'versao': versao, 'criada': DateTime.now().toIso8601String()};
   for (final t in tabelasCopia) {
     dados[t] = await db.query(t);
@@ -35,15 +37,28 @@ Future<Map<String, dynamic>> exportar(Database db, {int versao = 2}) async {
 }
 
 /// Troca tudo do banco pelo conteúdo da cópia.
+/// Também serve para o arquivo "Levar para o celular" do computador e para cópias de versões
+/// antigas: colunas que o banco não tem são ignoradas.
 Future<void> restaurar(Database db, Map<String, dynamic> dados) async {
   await db.transaction((tx) async {
     for (final t in tabelasCopia.reversed) {
       await tx.delete(t);
     }
     for (final t in tabelasCopia) {
+      final colunas = {for (final c in await tx.rawQuery('PRAGMA table_info($t)')) c['name'] as String};
       for (final linha in (dados[t] as List? ?? [])) {
-        await tx.insert(t, Map<String, Object?>.from(linha as Map));
+        final m = Map<String, Object?>.from(linha as Map)..removeWhere((k, _) => !colunas.contains(k));
+        await tx.insert(t, m, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
+    }
+    // cópias antigas não têm as categorias de transferência entre contas
+    for (final tipo in ['entrada', 'saida']) {
+      await tx.insert('categorias', {'nome': categoriaInterna, 'tipo': tipo, 'interna': 1},
+          conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    await tx.update('categorias', {'interna': 1}, where: 'nome = ?', whereArgs: [categoriaInterna]);
+    for (final nome in [poupanca, provavelPoupanca]) {
+      await tx.insert('categorias', {'nome': nome, 'tipo': 'saida'}, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
   });
 }

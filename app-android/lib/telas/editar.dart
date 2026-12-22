@@ -4,17 +4,20 @@ import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
 import '../estado.dart';
+import '../formas.dart';
 import '../formato.dart';
 
 /// Abre a tela de novo lançamento (ou de edição, se [l] vier).
 Future<void> abrirEditor(BuildContext context, Estado e, [Lancamento? l]) async {
   final salvou = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => TelaEditar(banco: e.banco, lancamento: l, ano: e.ano, mes: e.mes)));
+      MaterialPageRoute(builder: (_) => TelaEditar(banco: e.banco, lancamento: l, ano: e.ano, mes: e.mes, contaPadrao: e.contaId)));
   if (salvou == true) e.mudou();
 }
 
 class TelaEditar extends StatefulWidget {
-  const TelaEditar({super.key, required this.banco, this.lancamento, required this.ano, required this.mes});
+  const TelaEditar(
+      {super.key, required this.banco, this.lancamento, required this.ano, required this.mes, this.contaPadrao});
+  final int? contaPadrao;
   final Banco banco;
   final Lancamento? lancamento;
   final int ano, mes;
@@ -31,6 +34,9 @@ class _TelaEditarState extends State<TelaEditar> {
   bool _categoriaManual = false;
   bool _lembrar = false;
   List<Categoria> _cats = [];
+  List<Conta> _contas = [];
+  int? _conta;
+  final _pessoa = TextEditingController();
   String? _erro;
   Timer? _espera;
 
@@ -48,7 +54,12 @@ class _TelaEditarState extends State<TelaEditar> {
       _desc.text = l.descricao;
       _categoria = l.categoriaId;
       _categoriaManual = true;
+      _conta = l.contaId;
+      _pessoa.text = l.pessoa ?? '';
+    } else {
+      _conta = widget.contaPadrao;
     }
+    widget.banco.contas().then((c) => mounted ? setState(() => _contas = c) : null);
     _carregarCategorias();
   }
 
@@ -83,7 +94,7 @@ class _TelaEditarState extends State<TelaEditar> {
     try {
       await widget.banco.salvarLancamento(Lancamento(
           id: widget.lancamento?.id, data: _data, descricao: _desc.text, valor: v, tipo: _tipo,
-          categoriaId: _categoria!));
+          categoriaId: _categoria!, pessoa: _pessoa.text, contaId: _conta));
       if (_lembrar) await widget.banco.aprenderRegra(_desc.text, _categoria!);
       if (mounted) Navigator.pop(context, true);
     } on ArgumentError catch (e) {
@@ -105,6 +116,11 @@ class _TelaEditarState extends State<TelaEditar> {
       await widget.banco.excluirLancamento(widget.lancamento!.id!);
       if (mounted) Navigator.pop(context, true);
     }
+  }
+
+  bool get _ehPix {
+    final f = classificarForma(_desc.text).$1;
+    return f == 'PIX' || f == 'Transferência' || _pessoa.text.isNotEmpty;
   }
 
   @override
@@ -167,6 +183,44 @@ class _TelaEditarState extends State<TelaEditar> {
           title: const Text('Lembrar esta categoria'),
           subtitle: const Text('Da próxima vez que a descrição for igual, ela já vem escolhida.'),
         ),
+        if (_ehPix) ...[
+          const SizedBox(height: 4),
+          TextField(
+            controller: _pessoa,
+            textCapitalization: TextCapitalization.words,
+            decoration: const InputDecoration(
+                labelText: 'Pessoa', helperText: 'De quem recebeu ou para quem enviou (PIX/transferência)',
+                border: OutlineInputBorder()),
+          ),
+        ],
+        if (_contas.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int?>(
+            initialValue: _contas.any((c) => c.id == _conta) ? _conta : null,
+            isExpanded: true,
+            decoration: const InputDecoration(labelText: 'Conta', border: OutlineInputBorder()),
+            items: [
+              const DropdownMenuItem<int?>(value: null, child: Text('Sem conta')),
+              for (final c in _contas) DropdownMenuItem<int?>(value: c.id, child: Text(c.nome)),
+            ],
+            onChanged: (v) => setState(() => _conta = v),
+          ),
+        ],
+        if (widget.lancamento?.parId != null)
+          Card(
+            margin: const EdgeInsets.only(top: 12),
+            child: ListTile(
+              leading: const Icon(Icons.swap_horiz),
+              title: const Text('Transferência entre suas contas'),
+              subtitle: const Text('Não conta como gasto nem como entrada.'),
+              trailing: TextButton(
+                  onPressed: () async {
+                    await widget.banco.desfazerTransferencia(widget.lancamento!.id!);
+                    if (context.mounted) Navigator.pop(context, true);
+                  },
+                  child: const Text('Não é')),
+            ),
+          ),
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const Icon(Icons.event),
@@ -192,6 +246,7 @@ class _TelaEditarState extends State<TelaEditar> {
     _espera?.cancel();
     _valor.dispose();
     _desc.dispose();
+    _pessoa.dispose();
     super.dispose();
   }
 }

@@ -11,6 +11,12 @@ class Estado extends ChangeNotifier {
   }
   final Banco banco;
   late int ano, mes;
+  int? contaId; // filtro "Conta" (null = todas)
+
+  void filtrarConta(int? id) {
+    contaId = id;
+    notifyListeners();
+  }
 
   void mudarMes(int passo) {
     final d = DateTime(ano, mes + passo, 1);
@@ -31,4 +37,5 @@ class Estado extends ChangeNotifier {
 class EstadoScope extends InheritedNotifier<Estado> {
   const EstadoScope({super.key, required Estado estado, required super.child}) : super(notifier: estado);
   static Estado of(BuildContext c) => c.dependOnInheritedWidgetOfExactType<EstadoScope>()!.notifier!;
+  static Estado? maybeOf(BuildContext c) => c.getInheritedWidgetOfExactType<EstadoScope>()?.notifier;
 }

@@ -1,11 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../cores.dart';
-
 import '../banco.dart';
+import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../regras.dart';
+import 'comum.dart';
 import 'editar.dart';
 
 class TelaLancamentos extends StatefulWidget {
@@ -16,64 +16,281 @@ class TelaLancamentos extends StatefulWidget {
 
 class _TelaLancamentosState extends State<TelaLancamentos> {
   String _busca = '';
+  bool _anoTodo = false;
+  Categoria? _categoria;
+  final _marcados = <int>{};
+
+  bool get _marcando => _marcados.isNotEmpty;
+
+  Future<void> _escolherCategoriaFiltro(Estado e) async {
+    final cats = await e.banco.categorias();
+    if (!mounted) return;
+    final r = await showModalBottomSheet<Object>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (c) => DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.7,
+              builder: (c, sc) => ListView(controller: sc, children: [
+                ListTile(
+                    leading: const Icon(Icons.clear_all),
+                    title: const Text('Todas as categorias'),
+                    onTap: () => Navigator.pop(c, 'todas')),
+                for (final cat in cats)
+                  ListTile(
+                    leading: Text(cat.icone, style: const TextStyle(fontSize: 22)),
+                    title: Text(cat.nome),
+                    subtitle: Text(cat.tipo == 'entrada' ? 'Entrada' : 'Saída'),
+                    onTap: () => Navigator.pop(c, cat),
+                  ),
+              ]),
+            ));
+    if (r == null) return;
+    setState(() => _categoria = r is Categoria ? r : null);
+  }
+
+  Future<void> _trocarCategoria(Estado e, List<Lancamento> lista) async {
+    final sel = lista.where((l) => _marcados.contains(l.id)).toList();
+    final tipos = sel.map((l) => l.tipo).toSet();
+    if (tipos.length > 1) {
+      return avisar(context, 'Marque só saídas ou só entradas para trocar a categoria juntas.');
+    }
+    final cats = await e.banco.categorias(tipos.single);
+    if (!mounted) return;
+    var lembrar = false;
+    final escolhida = await showModalBottomSheet<Categoria>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (c) => StatefulBuilder(
+              builder: (c, set) => DraggableScrollableSheet(
+                expand: false,
+                initialChildSize: 0.75,
+                builder: (c, sc) => ListView(controller: sc, children: [
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text('Nova categoria para ${sel.length} lançamento(s)',
+                        style: Theme.of(c).textTheme.titleMedium),
+                  ),
+                  SwitchListTile(
+                    value: lembrar,
+                    onChanged: (v) => set(() => lembrar = v),
+                    title: const Text('Lembrar para as próximas importações'),
+                    subtitle: const Text('As mesmas descrições já vêm nesta categoria.'),
+                  ),
+                  const Divider(),
+                  for (final cat in cats)
+                    ListTile(
+                      leading: Text(cat.icone, style: const TextStyle(fontSize: 22)),
+                      title: Text(cat.nome),
+                      onTap: () => Navigator.pop(c, cat),
+                    ),
+                ]),
+              ),
+            ));
+    if (escolhida == null) return;
+    await e.banco.mudarCategoria(sel.map((l) => l.id!).toList(), escolhida.id);
+    if (lembrar) {
+      for (final d in sel.map((l) => l.descricao).toSet()) {
+        await e.banco.aprenderRegra(d, escolhida.id);
+      }
+    }
+    setState(_marcados.clear);
+    e.mudou();
+    if (mounted) avisar(context, '${sel.length} lançamento(s) agora em ${escolhida.nome}.');
+  }
+
+  Future<void> _excluirMarcados(Estado e) async {
+    final n = _marcados.length;
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+              title: Text('Excluir $n lançamento(s)?'),
+              content: const Text('Isso não pode ser desfeito.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Excluir')),
+              ],
+            ));
+    if (ok != true) return;
+    await e.banco.excluirLancamentos(_marcados.toList());
+    setState(_marcados.clear);
+    e.mudou();
+  }
 
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
-    return Column(children: [
-      Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-        child: SearchBar(
-          hintText: 'Buscar descrição ou categoria',
-          leading: const Icon(Icons.search),
-          elevation: const WidgetStatePropertyAll(0),
-          onChanged: (t) => setState(() => _busca = t),
-        ),
-      ),
-      Expanded(
-        child: FutureBuilder<List<Lancamento>>(
-          future: e.banco.lancamentos(e.ano, e.mes, busca: _busca),
-          builder: (c, s) {
-            if (!s.hasData) return const Center(child: CircularProgressIndicator());
-            final lista = s.data!;
-            if (lista.isEmpty) {
-              return Center(child: Text(_busca.isEmpty ? 'Nenhum lançamento neste mês.' : 'Nada encontrado.'));
-            }
-            final saldo = lista.fold<double>(0, (a, l) => a + l.comSinal);
-            final itens = <Widget>[
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-                child: Text('${lista.length} lançamento(s) · saldo ${brl(saldo)}',
-                    style: Theme.of(context).textTheme.bodySmall),
+    final futuro = e.banco
+        .lancamentos(e.ano, e.mes, busca: _busca, anoTodo: _anoTodo, contaId: e.contaId, categoriaId: _categoria?.id);
+    return FutureBuilder<List<Lancamento>>(
+      future: futuro,
+      builder: (c, s) {
+        final lista = s.data ?? const <Lancamento>[];
+        return Column(children: [
+          if (_marcando)
+            Material(
+              color: Theme.of(context).colorScheme.secondaryContainer,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+                child: Row(children: [
+                  IconButton(
+                      tooltip: 'Cancelar', icon: const Icon(Icons.close), onPressed: () => setState(_marcados.clear)),
+                  Expanded(child: Text('${_marcados.length} marcado(s)')),
+                  IconButton(
+                      tooltip: 'Marcar todos',
+                      icon: const Icon(Icons.select_all),
+                      onPressed: () => setState(() => _marcados.addAll(lista.map((l) => l.id!)))),
+                  TextButton.icon(
+                      onPressed: () => _trocarCategoria(e, lista),
+                      icon: const Icon(Icons.label_outline),
+                      label: const Text('Categoria')),
+                  IconButton(
+                      tooltip: 'Excluir', icon: const Icon(Icons.delete_outline), onPressed: () => _excluirMarcados(e)),
+                ]),
               ),
-            ];
-            DateTime? dia;
-            for (final l in lista) {
-              if (dia != l.data) {
-                dia = l.data;
-                itens.add(Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
-                  child: Text(dataCurta(l.data), style: Theme.of(context).textTheme.labelLarge),
-                ));
-              }
-              itens.add(_Linha(l));
-            }
-            itens.add(const SizedBox(height: 96));
-            return ListView(children: itens);
-          },
-        ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: SearchBar(
+                hintText: 'Buscar descrição, categoria ou pessoa',
+                leading: const Icon(Icons.search),
+                elevation: const WidgetStatePropertyAll(0),
+                onChanged: (t) => setState(() => _busca = t),
+              ),
+            ),
+          SizedBox(
+            height: 52,
+            child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+                children: [
+                  FilterChip(
+                    label: Text(_anoTodo ? 'Ano de ${e.ano}' : 'Ano inteiro'),
+                    selected: _anoTodo,
+                    onSelected: (v) => setState(() => _anoTodo = v),
+                  ),
+                  const SizedBox(width: 8),
+                  InputChip(
+                    label: Text(_categoria == null ? 'Categoria' : '${_categoria!.icone} ${_categoria!.nome}'),
+                    selected: _categoria != null,
+                    onPressed: () => _escolherCategoriaFiltro(e),
+                    onDeleted: _categoria == null ? null : () => setState(() => _categoria = null),
+                  ),
+                  const SizedBox(width: 8),
+                  FiltroConta(e),
+                ]),
+          ),
+          Expanded(child: _lista(context, e, s.hasData, lista)),
+        ]);
+      },
+    );
+  }
+
+  Widget _lista(BuildContext context, Estado e, bool carregou, List<Lancamento> lista) {
+    if (!carregou) return const Center(child: CircularProgressIndicator());
+    if (lista.isEmpty) {
+      final filtrado = _busca.isNotEmpty || _categoria != null || e.contaId != null;
+      return ListView(children: [
+        filtrado
+            ? const Vazio('🔎', 'Nada encontrado', 'Tente outra busca ou tire os filtros.')
+            : Vazio('🧾', 'Nenhum lançamento ${_anoTodo ? 'neste ano' : 'neste mês'}',
+                'Toque em "+ Lançamento" ou importe o extrato do banco (botão acima dele).'),
+      ]);
+    }
+    final soma = lista.where((l) => !l.interna).fold<double>(0, (a, l) => a + l.comSinal);
+    final itens = <Widget>[
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+        child: Text(
+            '${lista.length} lançamento(s) · saldo ${brl(soma)}'
+            '${_marcando ? '' : ' · segure um para marcar vários'}',
+            style: Theme.of(context).textTheme.bodySmall),
       ),
-    ]);
+    ];
+    DateTime? dia;
+    for (final l in lista) {
+      if (dia != l.data) {
+        dia = l.data;
+        itens.add(Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 2),
+          child: Text(dataCurta(l.data), style: Theme.of(context).textTheme.labelLarge),
+        ));
+      }
+      itens.add(_Linha(
+        l,
+        marcado: _marcados.contains(l.id),
+        marcando: _marcando,
+        alternar: () => setState(() => _marcados.contains(l.id) ? _marcados.remove(l.id) : _marcados.add(l.id!)),
+      ));
+    }
+    itens.add(const SizedBox(height: 96));
+    return ListView(children: itens);
   }
 }
 
+/// Chip "Conta" (só aparece com 2 ou mais contas). Filtra Resumo e Lançamentos.
+class FiltroConta extends StatelessWidget {
+  const FiltroConta(this.e, {super.key});
+  final Estado e;
+  @override
+  Widget build(BuildContext context) => FutureBuilder<List<Conta>>(
+        future: e.banco.contas(),
+        builder: (c, s) {
+          final contas = s.data ?? const <Conta>[];
+          if (contas.length < 2) return const SizedBox.shrink();
+          final atual = contas.where((x) => x.id == e.contaId).firstOrNull;
+          return PopupMenuButton<int>(
+            onSelected: (id) => e.filtrarConta(id == 0 ? null : id),
+            itemBuilder: (_) => [
+              const PopupMenuItem(value: 0, child: Text('Todas as contas')),
+              for (final x in contas) PopupMenuItem(value: x.id, child: Text(x.nome)),
+            ],
+            child: IgnorePointer(
+              child: FilterChip(
+                avatar: const Icon(Icons.account_balance_outlined, size: 18),
+                label: Text(atual?.nome ?? 'Conta'),
+                selected: atual != null,
+                onSelected: (_) {},
+              ),
+            ),
+          );
+        },
+      );
+}
+
 class _Linha extends StatelessWidget {
-  const _Linha(this.l);
+  const _Linha(this.l, {required this.marcado, required this.marcando, required this.alternar});
   final Lancamento l;
+  final bool marcado, marcando;
+  final VoidCallback alternar;
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     final entrada = l.tipo == 'entrada';
+    final detalhes = [
+      l.categoria,
+      if (l.pessoa != null && l.pessoa!.isNotEmpty && !l.categoria.contains(l.pessoa!)) l.pessoa!,
+      if (l.conta.isNotEmpty) l.conta,
+    ].join(' · ');
+    final tile = ListTile(
+      selected: marcado,
+      leading: marcando
+          ? Checkbox(value: marcado, onChanged: (_) => alternar())
+          : CircleAvatar(child: Text(iconeCategoria(l.categoria))),
+      title: Text(l.descricao, overflow: TextOverflow.ellipsis),
+      subtitle: Text(detalhes, overflow: TextOverflow.ellipsis),
+      trailing: Text(l.interna ? '⇄ ${brl(l.valor)}' : '${entrada ? '+' : '−'} ${brl(l.valor)}',
+          style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: l.interna ? Theme.of(context).hintColor : (entrada ? corEntrada(context) : null))),
+      onTap: marcando ? alternar : () => abrirEditor(context, e, l),
+      onLongPress: alternar,
+    );
+    if (marcando) return tile;
     return Dismissible(
       key: ValueKey(l.id),
       direction: DismissDirection.endToStart,
@@ -97,15 +314,7 @@ class _Linha extends StatelessWidget {
         await e.banco.excluirLancamento(l.id!);
         e.mudou();
       },
-      child: ListTile(
-        leading: CircleAvatar(child: Text(iconeCategoria(l.categoria))),
-        title: Text(l.descricao, overflow: TextOverflow.ellipsis),
-        subtitle: Text(l.categoria),
-        trailing: Text('${entrada ? '+' : '−'} ${brl(l.valor)}',
-            style: TextStyle(fontSize: 15,
-                fontWeight: FontWeight.w600, color: entrada ? corEntrada(context) : null)),
-        onTap: () => abrirEditor(context, e, l),
-      ),
+      child: tile,
     );
   }
 }

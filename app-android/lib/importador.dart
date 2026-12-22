@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'formas.dart';
 import 'formato.dart';
 import 'pdf_texto.dart';
 
@@ -21,7 +22,18 @@ class Extrato {
   final List<Transacao> transacoes;
   final DateTime? periodoFim;
   final Set<double> valoresPoupanca;
-  const Extrato(this.banco, this.transacoes, {this.periodoFim, this.valoresPoupanca = const {}});
+  final String? titular; // dono da conta, quando o extrato informa
+  final String numero; // agência/conta (OFX)
+  final double? saldo;
+  final DateTime? saldoData;
+  const Extrato(this.banco, this.transacoes,
+      {this.periodoFim, this.valoresPoupanca = const {}, this.titular, this.numero = '', this.saldo, this.saldoData});
+
+  /// Transferência enviada sem nome com o mesmo valor da agendada para a poupança (Itaú, "/500").
+  bool ehPoupanca(Transacao t) =>
+      t.valor < 0 &&
+      valoresPoupanca.contains((-t.valor * 100).roundToDouble() / 100) &&
+      classificarForma(t.descricao).$2 == provavelPoupanca;
 }
 
 /// A pessoa precisa dizer quais colunas são data, descrição e valor (o formato fica salvo).
@@ -42,7 +54,6 @@ double _valorBr(String t) => double.parse(t.replaceAll('.', '').replaceAll(',', 
 final _reData = RegExp(r'^(\d{2})/(\d{2})/(\d{4})\s*(.*)$');
 final _reValorFinal = RegExp(r'\s(-?\d{1,3}(?:\.\d{3})*,\d{2})$');
 final _reSoValor = RegExp(r'^-?\d{1,3}(?:\.\d{3})*,\d{2}$');
-final reContaPoupanca = RegExp(r'\d{4}\.?\d{5}-\d\s*/\s*500\b');
 final _rePeriodo = RegExp(r'(\d{2}/\d{2}/\d{4})\s+at[ée]\s+(\d{2})/(\d{2})/(\d{4})', caseSensitive: false);
 
 bool eExtratoItau(String texto) =>
@@ -105,7 +116,16 @@ Extrato lerItauPdf(String texto) {
   }
   fechar();
   final lista = fim == null ? transacoes : transacoes.where((t) => !t.data.isAfter(fim!)).toList();
-  return Extrato('Itaú', lista, periodoFim: fim, valoresPoupanca: poupanca);
+  return Extrato('Itaú', lista, periodoFim: fim, valoresPoupanca: poupanca, titular: titularItau(texto));
+}
+
+/// No Itaú o nome do titular vem na linha logo antes de "CPF: ...".
+String? titularItau(String texto) {
+  final ls = texto.split('\n').map((l) => l.trim()).toList();
+  for (var i = 1; i < ls.length && i < 15; i++) {
+    if (ls[i].startsWith('CPF:') && ls[i - 1].isNotEmpty) return formatarPessoa(ls[i - 1]);
+  }
+  return null;
 }
 
 // ------------------------------------------------------------------ OFX
@@ -177,7 +197,22 @@ Extrato lerOfx(String texto) {
     if (valor != 0) transacoes.add(Transacao(_ymd(dt), desc.isEmpty ? 'Sem descrição' : desc, valor));
   }
   final fim = RegExp(r'<DTEND>(\d{8})', caseSensitive: false).firstMatch(texto);
-  return Extrato(banco, transacoes, periodoFim: fim == null ? null : _ymd(fim.group(1)!));
+  final periodoFim = fim == null ? null : _ymd(fim.group(1)!);
+  String? campoGeral(String nome) =>
+      RegExp('<$nome>\\s*([^<\\r\\n]+)', caseSensitive: false).firstMatch(texto)?.group(1)?.trim();
+  final numero = [campoGeral('BRANCHID'), campoGeral('ACCTID')].where((x) => x != null && x.isNotEmpty).join('/');
+  double? saldo;
+  DateTime? saldoData;
+  final bal = RegExp(r'<LEDGERBAL>([\s\S]*?)(?:</LEDGERBAL>|<AVAILBAL>|</STMTRS>|$)', caseSensitive: false).firstMatch(texto);
+  if (bal != null) {
+    final v = RegExp(r'<BALAMT>\s*([-\d.,]+)', caseSensitive: false).firstMatch(bal.group(1)!);
+    final d = RegExp(r'<DTASOF>\s*(\d{8})', caseSensitive: false).firstMatch(bal.group(1)!);
+    if (v != null) {
+      saldo = double.tryParse(v.group(1)!.replaceAll(',', '.'));
+      saldoData = d != null ? _ymd(d.group(1)!) : periodoFim;
+    }
+  }
+  return Extrato(banco, transacoes, periodoFim: periodoFim, numero: numero, saldo: saldo, saldoData: saldoData);
 }
 
 // ------------------------------------------------------------------ CSV
@@ -395,12 +430,13 @@ Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String
 }
 
 /// Identificador de cada transação, para não importar duas vezes.
-List<String> chavesImportacao(List<Transacao> ts) {
+List<String> chavesImportacao(List<Transacao> ts, [int? contaId]) {
   final vistos = <String, int>{};
+  final prefixo = contaId == null ? '' : 'conta$contaId|';
   return [
     for (final t in ts)
       () {
-        final base = '${t.data.toIso8601String().substring(0, 10)}|${normalizar(t.descricao).replaceAll(RegExp(r'\d+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim()}|${t.valor.toStringAsFixed(2)}';
+        final base = '$prefixo${t.data.toIso8601String().substring(0, 10)}|${normalizar(t.descricao).replaceAll(RegExp(r'\d+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim()}|${t.valor.toStringAsFixed(2)}';
         final n = vistos[base] ?? 0;
         vistos[base] = n + 1;
         return sha1.convert(utf8.encode('$base|$n')).toString();
@@ -408,6 +444,4 @@ List<String> chavesImportacao(List<Transacao> ts) {
   ];
 }
 
-/// "PIX" quando a descrição é de PIX (vai para a categoria PIX se nenhuma regra casar).
-bool ehPix(String desc) => RegExp(r'\bPIX\b').hasMatch(normalizar(desc));
-bool ehPoupanca(String desc) => reContaPoupanca.hasMatch(desc);
+

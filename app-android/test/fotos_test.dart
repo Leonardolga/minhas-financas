@@ -9,7 +9,12 @@ import 'package:minhas_financas/estado.dart';
 import 'package:minhas_financas/faturas.dart';
 import 'package:minhas_financas/importador.dart';
 import 'package:minhas_financas/main.dart';
+import 'package:minhas_financas/telas/ajuda.dart';
 import 'package:minhas_financas/telas/analises.dart';
+import 'package:minhas_financas/telas/contas.dart';
+import 'package:minhas_financas/telas/graficos.dart';
+import 'package:minhas_financas/telas/perfis.dart';
+import 'package:minhas_financas/telas/pix.dart';
 import 'package:minhas_financas/telas/copia.dart';
 import 'package:minhas_financas/telas/importar.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -81,6 +86,35 @@ void main() {
       await banco.salvarItemCalculadora(const ItemCalculadora(tipo: 'conta', nome: 'Fatura do cartão', valor: 498.30));
       await banco.salvarItemCalculadora(const ItemCalculadora(tipo: 'conta', nome: 'Internet e celular', valor: 159.99));
       await banco.salvarItemCalculadora(const ItemCalculadora(tipo: 'extra', nome: 'Guardar para a viagem', valor: 600));
+      // meses anteriores (gráficos), contas e PIX
+      for (var i = 1; i <= 13; i++) {
+        final d = DateTime(h.year, h.month - i, 1);
+        Future<void> a(int dia, String desc, double v, String cat, [String tipo = 'saida']) => banco.salvarLancamento(
+            Lancamento(data: DateTime(d.year, d.month, dia), descricao: desc, valor: v, tipo: tipo,
+                categoriaId: (tipo == 'saida' ? s : e)[cat]!));
+        await a(5, 'Salário', 4200, 'Salário', 'entrada');
+        await a(5, 'Aluguel', 1350, 'Moradia');
+        await a(10, 'Netflix', 44.90, 'Assinaturas');
+        await a(15, 'Vivo', 59.99, 'Internet/Celular');
+        await a(7, 'Supermercado Bom Preço', 520 + (i * 37 % 140), 'Mercado');
+        await a(12, 'Posto Avenida', 150 + (i * 53 % 90), 'Transporte');
+        await a(16, 'Restaurante Sabor', 80 + (i * 71 % 160), 'Alimentação');
+        await a(20, 'Cinema', i.isEven ? 60 : 25, 'Lazer');
+      }
+      final itau = await banco.salvarConta(const Conta(nome: 'Itaú', banco: 'Itaú'));
+      final nu = await banco.salvarConta(const Conta(nome: 'Nubank', banco: 'Nubank'));
+      Future<void> imp(int dia, String desc, double v, int conta, String chave) async {
+        final t = Transacao(DateTime(h.year, h.month, dia), desc, v);
+        await banco.importar([(t, chave, await banco.categoriaPara(desc, t.tipo))], 'teste', contaId: conta);
+      }
+      await imp(21, 'PIX ENVIADO MARIA SOUZA', -80, itau, 'p1');
+      await imp(22, 'PIX ENVIADO MARIA SOUZA', -45, itau, 'p2');
+      await imp(23, 'PIX RECEBIDO JOAO LIMA', 120, itau, 'p3');
+      await imp(24, 'PIX ENVIADO ANA COSTA', -60, nu, 'p4');
+      await imp(25, 'PIX ENVIADO BIA S TESTE', -500, itau, 't1');
+      await imp(25, 'PIX RECEBIDO BIA S TESTE', 500, nu, 't2');
+      await banco.adicionarNomeInterno('Bia Teste');
+      await banco.definirConfig('tour_visto', '1');
     });
   }
 
@@ -147,5 +181,30 @@ void main() {
     await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
         home: EstadoScope(estado: est, child: const TelaCopia())));
     await foto(t, '13-copia');
+    Future<void> tela(Widget w, String nome) async {
+      await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+          home: EstadoScope(estado: est, child: w)));
+      await foto(t, nome);
+    }
+
+    await tela(const TelaGraficos(), '14-graficos');
+    await t.drag(find.byType(ListView).first, const Offset(0, -1500));
+    await foto(t, '15-graficos-mapa');
+    await tela(const TelaContas(), '16-contas');
+    await tela(const TelaPix(), '17-pix');
+    await tela(const TelaAjuda(), '18-ajuda');
+    await tela(const TelaPerfis(), '19-perfis');
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+        home: Casa(estado: est)));
+    await t.tap(find.text('Lançamentos').last);
+    await foto(t, '20-lancamentos-filtros');
+    await t.longPress(find.text('PIX ENVIADO ANA COSTA'));
+    await t.tap(find.text('PIX RECEBIDO JOAO LIMA'));
+    await foto(t, '21-lancamentos-marcados');
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, theme: tema(),
+        home: Builder(builder: (c) => Scaffold(body: Center(
+            child: FilledButton(onPressed: () => mostrarTour(c), child: const Text('tour')))))));
+    await t.tap(find.text('tour'));
+    await foto(t, '22-tour');
   });
 }

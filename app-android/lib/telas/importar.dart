@@ -214,6 +214,9 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   bool _lembrar = true;
   Map<int, Categoria> _todas = {};
   bool _pronto = false;
+  List<Conta> _contas = [];
+  int? _conta; // null = criar conta nova para este banco
+  String? _titularNovo;
 
   @override
   void initState() {
@@ -222,12 +225,38 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   }
 
   Future<void> _carregar() async {
-    final ts = widget.extrato.transacoes;
-    _chaves = chavesImportacao(ts);
-    _ja = await widget.banco.chavesExistentes(_chaves);
-    _cats = [for (final t in ts) await widget.banco.categoriaPara(t.descricao, t.tipo)];
+    final ext = widget.extrato;
+    final ts = ext.transacoes;
+    // o nome do titular faz os PIX para as outras contas dele saírem dos totais
+    if (ext.titular != null && await widget.banco.adicionarNomeInterno(ext.titular!)) _titularNovo = ext.titular;
+    _contas = await widget.banco.contas();
+    _conta = await widget.banco.contaSugerida(ext.banco, ext.numero);
+    await _calcularChaves();
+    final poup = await widget.banco.categorias('saida').then((l) => l.where((c) => c.nome == 'Poupança').firstOrNull);
+    _cats = [
+      for (final t in ts)
+        (ext.ehPoupanca(t) && poup != null) ? poup.id : await widget.banco.categoriaPara(t.descricao, t.tipo)
+    ];
     _todas = {for (final c in await widget.banco.categorias()) c.id: c};
     setState(() => _pronto = true);
+  }
+
+  /// Chaves para não importar de novo. Vale também a chave sem conta (importações antigas).
+  Future<void> _calcularChaves() async {
+    final ts = widget.extrato.transacoes;
+    _chaves = chavesImportacao(ts, _conta);
+    final semConta = chavesImportacao(ts);
+    final ja = await widget.banco.chavesExistentes([..._chaves, ...semConta]);
+    _ja = {for (var i = 0; i < ts.length; i++) if (ja.contains(_chaves[i]) || ja.contains(semConta[i])) _chaves[i]};
+  }
+
+  String get _nomeContaNova {
+    final base = widget.extrato.banco;
+    var nome = base;
+    for (var n = 2; _contas.any((c) => c.nome == nome); n++) {
+      nome = '$base $n';
+    }
+    return nome;
   }
 
   bool _outras(int i) => _todas[_cats[i]]?.nome.startsWith('Outras') ?? false;
@@ -268,12 +297,21 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   }
 
   Future<void> _importar() async {
-    final ts = widget.extrato.transacoes;
-    final itens = [
-      for (var i = 0; i < ts.length; i++)
-        if (!_ja.contains(_chaves[i])) (ts[i], _chaves[i], _cats[i])
-    ];
-    final n = await widget.banco.importar(itens, widget.extrato.banco);
+    final ext = widget.extrato;
+    final ts = ext.transacoes;
+    final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) i];
+    final contaId = _conta ??
+        await widget.banco.salvarConta(Conta(nome: _nomeContaNova, banco: ext.banco, numero: ext.numero));
+    final chaves = chavesImportacao(ts, contaId);
+    final n = await widget.banco.importar([for (final i in novos) (ts[i], chaves[i], _cats[i])], ext.banco,
+        contaId: contaId);
+    if (ext.saldo != null) {
+      final c = (await widget.banco.contas()).firstWhere((c) => c.id == contaId);
+      if (c.saldoData == null || !ext.saldoData!.isBefore(c.saldoData!)) {
+        await widget.banco.salvarConta(Conta(
+            id: c.id, nome: c.nome, banco: c.banco, numero: c.numero, saldo: ext.saldo, saldoData: ext.saldoData));
+      }
+    }
     if (_lembrar) {
       final feitos = <String>{};
       for (final i in _mudou) {
@@ -299,6 +337,34 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
           child: Text('${ts.length} lançamento(s) no arquivo · ${novos.length} novo(s)'
               '${_ja.isEmpty ? '' : ' · ${_ja.length} já importado(s) antes, ficam de fora'}.'),
         ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: DropdownButtonFormField<int?>(
+            initialValue: _conta,
+            isExpanded: true,
+            decoration: const InputDecoration(
+                labelText: 'Conta', helperText: 'De qual conta é este extrato', border: OutlineInputBorder()),
+            items: [
+              for (final c in _contas) DropdownMenuItem<int?>(value: c.id, child: Text(c.nome)),
+              DropdownMenuItem<int?>(value: null, child: Text('Nova conta: $_nomeContaNova')),
+            ],
+            onChanged: (v) async {
+              _conta = v;
+              await _calcularChaves();
+              setState(() {});
+            },
+          ),
+        ),
+        if (_titularNovo != null)
+          Card(
+            margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: ListTile(
+              leading: const Icon(Icons.person_outline),
+              title: Text('$_titularNovo é o titular'),
+              subtitle: const Text('PIX e transferências para outras contas suas não contam como gasto. '
+                  'Dá para mudar em Mais › Contas.'),
+            ),
+          ),
         if (emOutras > 0)
           Card(
             margin: const EdgeInsets.symmetric(horizontal: 16),

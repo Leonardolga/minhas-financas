@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import 'faturas.dart';
+import 'formas.dart';
 import 'formato.dart';
 import 'importador.dart';
 import 'regras.dart';
@@ -16,7 +17,8 @@ class Categoria {
   final int id;
   final String nome;
   final String tipo;
-  const Categoria(this.id, this.nome, this.tipo);
+  final bool interna; // transferência entre as próprias contas: fora dos totais
+  const Categoria(this.id, this.nome, this.tipo, [this.interna = false]);
   String get icone => iconeCategoria(nome);
 }
 
@@ -28,8 +30,15 @@ class Lancamento {
   final String tipo;
   final int categoriaId;
   final String categoria;
+  final String? forma; // PIX, Boleto, Cartão de débito... (null = descobrir pela descrição)
+  final String? pessoa; // de quem recebeu / para quem enviou (PIX e transferências)
+  final int? contaId;
+  final String conta;
+  final int? parId; // a outra metade de uma transferência entre as próprias contas
+  final bool interna;
   const Lancamento({this.id, required this.data, required this.descricao, required this.valor,
-      required this.tipo, required this.categoriaId, this.categoria = ''});
+      required this.tipo, required this.categoriaId, this.categoria = '', this.forma, this.pessoa,
+      this.contaId, this.conta = '', this.parId, this.interna = false});
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 
@@ -38,7 +47,23 @@ class Regra {
   final String padrao;
   final int categoriaId;
   final String categoria;
-  const Regra(this.id, this.padrao, this.categoriaId, this.categoria);
+  final int automatica; // 0 criada pela pessoa, 1 aprendida na importação, 2 regra compartilhada
+  const Regra(this.id, this.padrao, this.categoriaId, this.categoria, [this.automatica = 0]);
+}
+
+class Conta {
+  final int? id;
+  final String nome, banco, numero;
+  final double? saldo;
+  final DateTime? saldoData;
+  const Conta({this.id, required this.nome, this.banco = '', this.numero = '', this.saldo, this.saldoData});
+}
+
+/// Saída e entrada de mesmo valor em contas diferentes, perto no tempo: provavelmente a pessoa
+/// passou dinheiro de uma conta sua para outra.
+class ParTransferencia {
+  final Lancamento saida, entrada;
+  const ParTransferencia(this.saida, this.entrada);
 }
 
 class FaturaSalva {
@@ -105,26 +130,35 @@ class Banco {
     return Banco._(db);
   }
   final Database db;
-  static Banco? _instancia;
+
+  /// Fecha e apaga o banco de um perfil (não o que está aberto na tela).
+  static Future<void> apagar(String arquivo) async {
+    await _abertos.remove(arquivo)?.db.close();
+    await deleteDatabase(p.join(await getDatabasesPath(), arquivo));
+  }
   static const _cofre = FlutterSecureStorage();
 
-  static Future<Banco> abrir() async {
-    if (_instancia != null) return _instancia!;
+  static final _abertos = <String, Banco>{};
+
+  /// Abre o banco de um perfil ([arquivo] = financas.db no primeiro perfil).
+  static Future<Banco> abrir([String arquivo = 'financas.db']) async {
+    if (_abertos[arquivo] != null) return _abertos[arquivo]!;
     var chave = await _cofre.read(key: 'chave_banco');
     if (chave == null) {
       final r = Random.secure();
       chave = base64Url.encode(List<int>.generate(32, (_) => r.nextInt(256)));
       await _cofre.write(key: 'chave_banco', value: chave);
     }
-    final caminho = p.join(await getDatabasesPath(), 'financas.db');
+    final caminho = p.join(await getDatabasesPath(), arquivo);
     final db = await openDatabase(caminho, password: chave, version: versaoBanco, onCreate: _criar,
         onUpgrade: (db, de, para) async {
       if (de < 2) await _v2(db);
+      if (de < 3) await _v3(db);
     });
-    return _instancia = Banco._(db);
+    return _abertos[arquivo] = Banco._(db);
   }
 
-  static const versaoBanco = 2;
+  static const versaoBanco = 3;
 
   /// Versão 2: importação (chave para não repetir), faturas do cartão, orçamento, metas e calculadora.
   static Future<void> _v2(Database db) async {
@@ -148,6 +182,34 @@ class Banco {
     await db.insert('categorias', {'nome': 'Poupança', 'tipo': 'saida'}, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
+  /// Versão 3: contas por banco, tipo da transação e pessoa do PIX, transferências entre as
+  /// próprias contas (fora dos totais), regras aprendidas e o que vem do computador.
+  static Future<void> _v3(Database db) async {
+    await db.execute('ALTER TABLE categorias ADD COLUMN interna INTEGER NOT NULL DEFAULT 0');
+    for (final c in ['forma TEXT', 'pessoa TEXT', 'conta_id INTEGER', 'par_id INTEGER']) {
+      await db.execute('ALTER TABLE lancamentos ADD COLUMN $c');
+    }
+    await db.execute('ALTER TABLE regras ADD COLUMN automatica INTEGER NOT NULL DEFAULT 0');
+    await db.execute('CREATE TABLE contas (id INTEGER PRIMARY KEY, nome TEXT NOT NULL UNIQUE, '
+        "banco TEXT NOT NULL DEFAULT '', numero TEXT NOT NULL DEFAULT '', saldo REAL, saldo_data TEXT)");
+    for (final tipo in ['entrada', 'saida']) {
+      await db.insert('categorias', {'nome': categoriaInterna, 'tipo': tipo, 'interna': 1},
+          conflictAlgorithm: ConflictAlgorithm.ignore);
+    }
+    await db.insert('categorias', {'nome': provavelPoupanca, 'tipo': 'saida'},
+        conflictAlgorithm: ConflictAlgorithm.ignore);
+    // contas a partir do banco de origem dos extratos já importados
+    for (final l in await db.rawQuery('SELECT DISTINCT origem FROM lancamentos WHERE origem IS NOT NULL')) {
+      final o = l['origem'] as String;
+      final id = await db.insert('contas', {'nome': o, 'banco': o}, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (id > 0) await db.update('lancamentos', {'conta_id': id}, where: 'origem = ?', whereArgs: [o]);
+    }
+    for (final l in await db.query('lancamentos', columns: ['id', 'descricao'])) {
+      final (forma, pessoa) = classificarForma(l['descricao'] as String);
+      await db.update('lancamentos', {'forma': forma, 'pessoa': pessoa}, where: 'id = ?', whereArgs: [l['id']]);
+    }
+  }
+
   static Future<void> _criar(Database db, int versao) async {
     await db.execute('CREATE TABLE categorias (id INTEGER PRIMARY KEY, nome TEXT NOT NULL, '
         "tipo TEXT NOT NULL CHECK (tipo IN ('entrada','saida')), UNIQUE (nome, tipo))");
@@ -167,13 +229,17 @@ class Banco {
       if (cid != null) await db.insert('regras', {'padrao': r[0], 'categoria_id': cid});
     }
     await _v2(db);
+    await _v3(db);
   }
 
   // ---------------------------------------------------------------- categorias
   Future<List<Categoria>> categorias([String? tipo]) async {
     final linhas = await db.query('categorias',
         where: tipo == null ? null : 'tipo = ?', whereArgs: tipo == null ? null : [tipo], orderBy: 'nome');
-    return [for (final l in linhas) Categoria(l['id'] as int, l['nome'] as String, l['tipo'] as String)];
+    return [
+      for (final l in linhas)
+        Categoria(l['id'] as int, l['nome'] as String, l['tipo'] as String, (l['interna'] as int? ?? 0) == 1)
+    ];
   }
 
   Future<int> criarCategoria(String nome, String tipo) async {
@@ -210,11 +276,12 @@ class Banco {
 
   // ---------------------------------------------------------------- regras
   Future<List<Regra>> regras() async {
-    final linhas = await db.rawQuery('SELECT r.id, r.padrao, r.categoria_id, c.nome FROM regras r '
+    final linhas = await db.rawQuery('SELECT r.id, r.padrao, r.categoria_id, r.automatica, c.nome FROM regras r '
         'JOIN categorias c ON c.id = r.categoria_id ORDER BY r.padrao');
     return [
       for (final l in linhas)
-        Regra(l['id'] as int, l['padrao'] as String, l['categoria_id'] as int, l['nome'] as String)
+        Regra(l['id'] as int, l['padrao'] as String, l['categoria_id'] as int, l['nome'] as String,
+            l['automatica'] as int? ?? 0)
     ];
   }
 
@@ -229,52 +296,92 @@ class Banco {
 
   /// Categoria sugerida pela descrição (null se nenhuma regra casa).
   Future<int?> sugerirCategoria(String descricao, String tipo) async {
-    final linhas = await db.rawQuery('SELECT r.padrao, r.categoria_id FROM regras r '
+    final linhas = await db.rawQuery('SELECT r.padrao, r.categoria_id, r.automatica FROM regras r '
         'JOIN categorias c ON c.id = r.categoria_id WHERE c.tipo = ?', [tipo]);
-    final r = melhorRegra(descricao, linhas, (l) => l['padrao'] as String);
-    return r == null ? null : r['categoria_id'] as int;
+    // regras aprendidas no computador (automatica = 1) casam como trecho do texto sem números
+    final semNumeros = normalizar(descricao.replaceAll(RegExp(r'\d+'), ' '));
+    Map<String, Object?>? melhor;
+    var tamanho = -1;
+    for (final l in linhas) {
+      final p = (l['padrao'] as String).replaceAll('*', '');
+      if (p.length <= tamanho) continue;
+      final casa = l['automatica'] == 1
+          ? semNumeros.contains(p)
+          : regraCasa(l['padrao'] as String, normalizar(descricao));
+      if (casa) {
+        melhor = l;
+        tamanho = p.length;
+      }
+    }
+    return melhor?['categoria_id'] as int?;
   }
 
   /// "Lembrar": a descrição vira regra para a categoria (troca a regra antiga do mesmo texto).
   Future<void> aprenderRegra(String descricao, int categoriaId) async {
-    final p = normalizar(descricao);
+    final p = normalizar(descricao.replaceAll(RegExp(r'\d+'), ' '));
     if (p.length < 2) return;
     final tipo = (await db.query('categorias', where: 'id = ?', whereArgs: [categoriaId])).first['tipo'];
     await db.rawDelete('DELETE FROM regras WHERE padrao = ? AND categoria_id IN '
         '(SELECT id FROM categorias WHERE tipo = ?)', [p, tipo]);
-    await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId});
+    await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId, 'automatica': 1});
   }
 
   // ---------------------------------------------------------------- lançamentos
-  Future<List<Lancamento>> lancamentos(int ano, int mes, {String busca = ''}) async {
-    final ini = DateTime(ano, mes, 1), fim = DateTime(ano, mes + 1, 1);
-    final linhas = await db.rawQuery('SELECT l.*, c.nome AS categoria FROM lancamentos l '
-        'JOIN categorias c ON c.id = l.categoria_id WHERE l.data >= ? AND l.data < ? '
-        'ORDER BY l.data DESC, l.id DESC', [_iso(ini), _iso(fim)]);
+  /// Lançamentos do mês (ou do ano inteiro, com [anoTodo]). [contaId] e [categoriaId] filtram.
+  Future<List<Lancamento>> lancamentos(int ano, int mes,
+      {String busca = '', bool anoTodo = false, int? contaId, int? categoriaId}) async {
+    final ini = anoTodo ? DateTime(ano, 1, 1) : DateTime(ano, mes, 1);
+    final fim = anoTodo ? DateTime(ano + 1, 1, 1) : DateTime(ano, mes + 1, 1);
+    final onde = ['l.data >= ?', 'l.data < ?'];
+    final args = <Object>[_iso(ini), _iso(fim)];
+    if (contaId != null) {
+      onde.add('l.conta_id = ?');
+      args.add(contaId);
+    }
+    if (categoriaId != null) {
+      onde.add('l.categoria_id = ?');
+      args.add(categoriaId);
+    }
+    final linhas = await db.rawQuery('SELECT l.*, c.nome AS categoria, c.interna, ct.nome AS conta '
+        'FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id '
+        'LEFT JOIN contas ct ON ct.id = l.conta_id WHERE ${onde.join(' AND ')} '
+        'ORDER BY l.data DESC, l.id DESC', args);
     final termo = normalizar(busca);
     return [
       for (final l in linhas)
-        if (termo.isEmpty || normalizar('${l['descricao']} ${l['categoria']}').contains(termo))
-          Lancamento(
-              id: l['id'] as int,
-              data: DateTime.parse(l['data'] as String),
-              descricao: l['descricao'] as String,
-              valor: (l['valor'] as num).toDouble(),
-              tipo: l['tipo'] as String,
-              categoriaId: l['categoria_id'] as int,
-              categoria: l['categoria'] as String)
+        if (termo.isEmpty || normalizar('${l['descricao']} ${l['categoria']} ${l['pessoa'] ?? ''}').contains(termo))
+          _lanc(l)
     ];
   }
+
+  Lancamento _lanc(Map<String, Object?> l) => Lancamento(
+      id: l['id'] as int,
+      data: DateTime.parse(l['data'] as String),
+      descricao: l['descricao'] as String,
+      valor: (l['valor'] as num).toDouble(),
+      tipo: l['tipo'] as String,
+      categoriaId: l['categoria_id'] as int,
+      categoria: l['categoria'] as String? ?? '',
+      forma: l['forma'] as String?,
+      pessoa: l['pessoa'] as String?,
+      contaId: l['conta_id'] as int?,
+      conta: l['conta'] as String? ?? '',
+      parId: l['par_id'] as int?,
+      interna: (l['interna'] as int? ?? 0) == 1);
 
   Future<void> salvarLancamento(Lancamento l) async {
     if (l.descricao.trim().isEmpty) throw ArgumentError('Escreva uma descrição.');
     if (l.valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
-    final dados = {
+    final (forma, pessoa) = classificarForma(l.descricao);
+    final dados = <String, Object?>{
       'data': _iso(l.data),
       'descricao': l.descricao.trim(),
       'valor': double.parse(l.valor.toStringAsFixed(2)),
       'tipo': l.tipo,
       'categoria_id': l.categoriaId,
+      'forma': l.forma ?? forma,
+      'pessoa': (l.pessoa == null || l.pessoa!.trim().isEmpty) ? pessoa : l.pessoa!.trim(),
+      if (l.contaId != null) 'conta_id': l.contaId,
     };
     if (l.id == null) {
       await db.insert('lancamentos', dados);
@@ -283,13 +390,21 @@ class Banco {
     }
   }
 
+  /// Muda a categoria de vários lançamentos de uma vez.
+  Future<void> mudarCategoria(List<int> ids, int categoriaId) => db.rawUpdate(
+      'UPDATE lancamentos SET categoria_id = ? WHERE id IN (${List.filled(ids.length, '?').join(',')})',
+      [categoriaId, ...ids]);
+
+  Future<void> excluirLancamentos(List<int> ids) =>
+      db.rawDelete('DELETE FROM lancamentos WHERE id IN (${List.filled(ids.length, '?').join(',')})', ids);
+
   Future<void> excluirLancamento(int id) => db.delete('lancamentos', where: 'id = ?', whereArgs: [id]);
 
   /// Resumo do mês. Quando há fatura do cartão vencendo no mês, os itens dela entram no lugar do
   /// pagamento "Cartão de crédito" do extrato (assim o gasto aparece por categoria e não conta duas vezes).
-  Future<ResumoMes> resumo(int ano, int mes) async {
-    final lancs = await lancamentos(ano, mes);
-    final itens = await itensFaturasDoMes(ano, mes);
+  Future<ResumoMes> resumo(int ano, int mes, {int? contaId}) async {
+    final lancs = (await lancamentos(ano, mes, contaId: contaId)).where((l) => !l.interna).toList();
+    final itens = contaId != null ? <ItemSalvo>[] : await itensFaturasDoMes(ano, mes);
     var ent = 0.0, sai = 0.0;
     final porCat = <String, double>{};
     void somar(String cat, double v) {
@@ -333,19 +448,237 @@ class Banco {
   }
 
   // ---------------------------------------------------------------- importação
-  /// Categoria para uma transação importada: regra, senão Poupança (/500), PIX ou Outras.
-  Future<int> categoriaPara(String descricao, String tipo) async {
+  /// Categoria para uma transação importada (igual ao computador): PIX/transferência para o
+  /// próprio titular = Transferência entre contas; poupança; regra; senão PIX ou Outras.
+  Future<int> categoriaPara(String descricao, String tipo, {Set<String>? internos}) async {
+    final (forma, pessoa) = classificarForma(descricao);
+    internos ??= await _internosNorm();
+    Future<int?> porNome(String nome) async {
+      final l = await db.query('categorias', where: 'nome = ? AND tipo = ?', whereArgs: [nome, tipo]);
+      return l.isEmpty ? null : l.first['id'] as int;
+    }
+
+    if ((forma == 'PIX' || forma == 'Transferência') && pessoa != null && internos.contains(normalizar(pessoa))) {
+      final l = await db.query('categorias', where: 'interna = 1 AND tipo = ?', whereArgs: [tipo]);
+      if (l.isNotEmpty) return l.first['id'] as int;
+    }
+    if (tipo == 'saida' && (pessoa == poupanca || pessoa == provavelPoupanca)) {
+      final id = await porNome(pessoa!);
+      if (id != null) return id;
+    }
     final r = await sugerirCategoria(descricao, tipo);
     if (r != null) return r;
-    String nome = tipo == 'entrada' ? 'Outras receitas' : 'Outras despesas';
-    if (tipo == 'saida' && ehPoupanca(descricao)) {
-      nome = 'Poupança';
-    } else if (ehPix(descricao)) {
-      nome = 'PIX';
-    }
-    final l = await db.query('categorias', where: 'nome = ? AND tipo = ?', whereArgs: [nome, tipo]);
-    if (l.isNotEmpty) return l.first['id'] as int;
+    final id = await porNome(forma == 'PIX' ? 'PIX' : (tipo == 'entrada' ? 'Outras receitas' : 'Outras despesas'));
+    if (id != null) return id;
     return (await db.query('categorias', where: 'tipo = ?', whereArgs: [tipo], limit: 1)).first['id'] as int;
+  }
+
+  // ---------------------------------------------------------------- titular (nomes internos)
+  Future<List<String>> nomesInternos() async =>
+      List<String>.from(jsonDecode(await config('nomes_internos') ?? '[]') as List);
+
+  Future<Set<String>> _internosNorm() async => {for (final n in await nomesInternos()) normalizar(n)};
+
+  /// Acrescenta um nome do titular. Devolve true se era novo.
+  Future<bool> adicionarNomeInterno(String nome) async {
+    nome = nome.trim();
+    final nomes = await nomesInternos();
+    if (nome.isEmpty || nomes.map(normalizar).contains(normalizar(nome))) return false;
+    await definirConfig('nomes_internos', jsonEncode([...nomes, nome]));
+    await aplicarTransferenciasInternas();
+    return true;
+  }
+
+  Future<void> removerNomeInterno(String nome) async {
+    await definirConfig('nomes_internos', jsonEncode([...await nomesInternos()]..remove(nome)));
+    await aplicarTransferenciasInternas();
+  }
+
+  /// PIX/transferências para os nomes do titular vão para "Transferência entre contas"; os que
+  /// deixaram de ser do titular voltam para a categoria sugerida. Devolve quantos mudaram.
+  Future<int> aplicarTransferenciasInternas() async {
+    final internos = await _internosNorm();
+    final catInt = {
+      for (final r in await db.query('categorias', where: 'interna = 1')) r['tipo'] as String: r['id'] as int
+    };
+    var mudou = 0;
+    for (final l in await db.rawQuery("SELECT id, descricao, tipo, categoria_id, pessoa FROM lancamentos "
+        "WHERE forma IN ('PIX', 'Transferência') AND par_id IS NULL")) {
+      final pessoa = l['pessoa'] as String?;
+      final tipo = l['tipo'] as String;
+      int? novo;
+      if (pessoa != null && internos.contains(normalizar(pessoa))) {
+        novo = catInt[tipo];
+      } else if (catInt.values.contains(l['categoria_id'])) {
+        novo = await categoriaPara(l['descricao'] as String, tipo, internos: internos);
+      }
+      if (novo != null && novo != l['categoria_id']) {
+        await db.update('lancamentos', {'categoria_id': novo}, where: 'id = ?', whereArgs: [l['id']]);
+        mudou++;
+      }
+    }
+    return mudou;
+  }
+
+  // ---------------------------------------------------------------- contas
+  Future<List<Conta>> contas() async => [
+        for (final l in await db.query('contas', orderBy: 'nome'))
+          Conta(
+              id: l['id'] as int,
+              nome: l['nome'] as String,
+              banco: l['banco'] as String,
+              numero: l['numero'] as String,
+              saldo: (l['saldo'] as num?)?.toDouble(),
+              saldoData: l['saldo_data'] == null ? null : DateTime.parse(l['saldo_data'] as String))
+      ];
+
+  Future<int> salvarConta(Conta c) async {
+    final nome = c.nome.trim();
+    if (nome.isEmpty) throw ArgumentError('Dê um nome para a conta.');
+    final dados = <String, Object?>{
+      'nome': nome,
+      'banco': c.banco,
+      'numero': c.numero,
+      if (c.saldo != null) 'saldo': c.saldo,
+      if (c.saldoData != null) 'saldo_data': _iso(c.saldoData!),
+    };
+    try {
+      if (c.id == null) return await db.insert('contas', dados);
+      await db.update('contas', dados, where: 'id = ?', whereArgs: [c.id]);
+      return c.id!;
+    } on DatabaseException {
+      throw ArgumentError('Já existe uma conta chamada "$nome".');
+    }
+  }
+
+  /// Exclui a conta; os lançamentos dela ficam, só sem conta.
+  Future<void> excluirConta(int id) async {
+    await db.update('lancamentos', {'conta_id': null}, where: 'conta_id = ?', whereArgs: [id]);
+    await db.delete('contas', where: 'id = ?', whereArgs: [id]);
+  }
+
+  /// Conta para um extrato: a que tem o mesmo banco e número; senão a única daquele banco.
+  Future<int?> contaSugerida(String banco, String numero) async {
+    final cs = await contas();
+    for (final c in cs) {
+      if (numero.isNotEmpty && c.numero == numero && c.banco == banco) return c.id;
+    }
+    final doBanco = cs.where((c) => c.banco == banco).toList();
+    return doBanco.length == 1 ? doBanco.first.id : null;
+  }
+
+  /// Entradas e saídas do mês por conta (sem as transferências entre contas).
+  Future<Map<String, (double, double)>> porConta(int ano, int mes) async {
+    final r = <String, (double, double)>{};
+    for (final l in await lancamentos(ano, mes)) {
+      if (l.interna) continue;
+      final nome = l.conta.isEmpty ? 'Sem conta' : l.conta;
+      final (e, s) = r[nome] ?? (0.0, 0.0);
+      r[nome] = l.tipo == 'entrada' ? (e + l.valor, s) : (e, s + l.valor);
+    }
+    return r;
+  }
+
+  /// Pares saída/entrada de mesmo valor em contas diferentes, com até [dias] de diferença,
+  /// ainda não confirmados nem descartados.
+  Future<List<ParTransferencia>> transferenciasEntreContas({int dias = 2}) async {
+    final descartados = Set<int>.from(jsonDecode(await config('pares_descartados') ?? '[]') as List);
+    final linhas = (await db.rawQuery('SELECT l.*, c.nome AS categoria, c.interna, ct.nome AS conta '
+            'FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id JOIN contas ct ON ct.id = l.conta_id '
+            'WHERE l.par_id IS NULL ORDER BY l.data'))
+        .map(_lanc)
+        .where((l) => !descartados.contains(l.id))
+        .toList();
+    final entradas = linhas.where((l) => l.tipo == 'entrada').toList();
+    final usadas = <int>{};
+    final pares = <ParTransferencia>[];
+    for (final s in linhas.where((l) => l.tipo == 'saida')) {
+      for (final e in entradas) {
+        if (usadas.contains(e.id) || e.contaId == s.contaId || (e.valor - s.valor).abs() > 0.005) continue;
+        if (e.data.difference(s.data).inDays.abs() > dias) continue;
+        pares.add(ParTransferencia(s, e));
+        usadas.add(e.id!);
+        break;
+      }
+    }
+    return pares;
+  }
+
+  /// Confirma: as duas metades viram "Transferência entre contas" e saem dos totais.
+  Future<void> confirmarTransferencia(ParTransferencia p) async {
+    final catInt = {
+      for (final r in await db.query('categorias', where: 'interna = 1')) r['tipo'] as String: r['id'] as int
+    };
+    await db.update('lancamentos', {'par_id': p.entrada.id, 'categoria_id': catInt['saida']},
+        where: 'id = ?', whereArgs: [p.saida.id]);
+    await db.update('lancamentos', {'par_id': p.saida.id, 'categoria_id': catInt['entrada']},
+        where: 'id = ?', whereArgs: [p.entrada.id]);
+  }
+
+  Future<void> descartarTransferencia(ParTransferencia p) async {
+    final d = List<int>.from(jsonDecode(await config('pares_descartados') ?? '[]') as List)
+      ..addAll([p.saida.id!, p.entrada.id!]);
+    await definirConfig('pares_descartados', jsonEncode(d));
+  }
+
+  /// Desfaz uma transferência confirmada: as duas metades voltam para a categoria sugerida.
+  Future<void> desfazerTransferencia(int lancamentoId) async {
+    final l = await db.query('lancamentos', where: 'id = ?', whereArgs: [lancamentoId]);
+    if (l.isEmpty) return;
+    final ids = [lancamentoId, if (l.first['par_id'] != null) l.first['par_id'] as int];
+    for (final id in ids) {
+      final x = (await db.query('lancamentos', where: 'id = ?', whereArgs: [id])).first;
+      final cat = await categoriaPara(x['descricao'] as String, x['tipo'] as String, internos: {});
+      await db.update('lancamentos', {'par_id': null, 'categoria_id': cat}, where: 'id = ?', whereArgs: [id]);
+    }
+    await descartarTransferencia(ParTransferencia(
+        Lancamento(id: ids.first, data: DateTime(2000), descricao: '', valor: 1, tipo: 'saida', categoriaId: 0),
+        Lancamento(id: ids.last, data: DateTime(2000), descricao: '', valor: 1, tipo: 'entrada', categoriaId: 0)));
+  }
+
+  // ---------------------------------------------------------------- compartilhar regras
+  /// Regras que a pessoa ensinou e que podem ir para outros usuários: só loja → categoria de gasto.
+  /// Ficam de fora entradas, PIX e transferências (nomes de pessoas), nomes do titular, categorias
+  /// internas e as regras que já vêm no app. Mesmo formato do computador.
+  Future<List<Map<String, String>>> regrasParaCompartilhar() async {
+    final jaNoApp = {for (final r in regrasIniciais) normalizar(r[0])};
+    const excluirCat = {'PIX', 'Poupança', 'Provável poupança', categoriaInterna, 'Outras despesas'};
+    final internos = (await nomesInternos()).map(normalizar).toList();
+    final linhas = await db.rawQuery("SELECT r.padrao, c.nome FROM regras r JOIN categorias c ON c.id = r.categoria_id "
+        "WHERE r.automatica IN (0, 1) AND c.tipo = 'saida' AND c.interna = 0 ORDER BY c.nome, r.padrao");
+    final saida = <Map<String, String>>[];
+    for (final l in linhas) {
+      final padrao = l['padrao'] as String, cat = l['nome'] as String;
+      final (forma, pessoa) = classificarForma(padrao);
+      if (jaNoApp.contains(padrao) ||
+          excluirCat.contains(cat) ||
+          padrao.replaceAll(RegExp(r'[* ]'), '').length < 3 ||
+          forma == 'PIX' ||
+          forma == 'Transferência' ||
+          pessoa != null ||
+          internos.any((n) => n.isNotEmpty && padrao.contains(n))) {
+        continue;
+      }
+      saida.add({'padrao': padrao, 'categoria': cat, 'tipo': 'saida'});
+    }
+    return saida;
+  }
+
+  // ---------------------------------------------------------------- PIX por pessoa
+  /// Recebido e enviado por PIX/transferência para cada pessoa, no mês ou no ano.
+  /// Fica de fora o que é do próprio titular e a poupança.
+  Future<List<(String, double, double)>> pixPorPessoa(int ano, int mes, {bool anoTodo = false}) async {
+    final r = <String, (double, double)>{};
+    for (final l in await lancamentos(ano, mes, anoTodo: anoTodo)) {
+      if (l.interna || (l.forma != 'PIX' && l.forma != 'Transferência')) continue;
+      final p = l.pessoa ?? desconhecido;
+      if (p == poupanca || p == provavelPoupanca) continue;
+      final (rec, env) = r[p] ?? (0.0, 0.0);
+      r[p] = l.tipo == 'entrada' ? (rec + l.valor, env) : (rec, env + l.valor);
+    }
+    final lista = [for (final e in r.entries) (e.key, e.value.$1, e.value.$2)];
+    lista.sort((a, b) => (b.$2 + b.$3).compareTo(a.$2 + a.$3));
+    return lista;
   }
 
   Future<Set<String>> chavesExistentes(List<String> chaves) async {
@@ -360,7 +693,7 @@ class Banco {
   }
 
   /// Grava os lançamentos importados (os que já existem são pulados). Devolve quantos entraram.
-  Future<int> importar(List<(Transacao, String chave, int categoriaId)> itens, String origem) async {
+  Future<int> importar(List<(Transacao, String chave, int categoriaId)> itens, String origem, {int? contaId}) async {
     var n = 0;
     await db.transaction((tx) async {
       for (final (t, chave, cat) in itens) {
@@ -374,6 +707,9 @@ class Banco {
               'categoria_id': cat,
               'chave': chave,
               'origem': origem,
+              'forma': classificarForma(t.descricao).$1,
+              'pessoa': classificarForma(t.descricao).$2,
+              'conta_id': contaId,
             },
             conflictAlgorithm: ConflictAlgorithm.ignore);
         if (id > 0) n++;
@@ -577,7 +913,7 @@ class Banco {
       final d = DateTime(ano, mes - i, 1);
       final vistos = <String>{};
       for (final l in await lancamentos(d.year, d.month)) {
-        if (l.tipo != 'saida') continue;
+        if (l.tipo != 'saida' || l.interna) continue;
         final k = normalizar(l.descricao).replaceAll(RegExp(r'\d+'), '').trim();
         if (k.isEmpty || !vistos.add(k)) continue;
         porDesc.putIfAbsent(k, () => []).add(l.valor);

@@ -8,6 +8,8 @@ import 'bloqueio.dart';
 import 'estado.dart';
 import 'formato.dart';
 import 'pdf_texto.dart';
+import 'perfis.dart';
+import 'telas/ajuda.dart';
 import 'telas/editar.dart';
 import 'telas/importar.dart';
 import 'telas/lancamentos.dart';
@@ -20,7 +22,7 @@ const corPrincipal = Color(0xFF257DE0);
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   iniciarPdf = pdfrxFlutterInitialize;
-  carregarTema().whenComplete(() => runApp(const AppFinancas()));
+  Future.wait([carregarTema(), carregarPerfis()]).whenComplete(() => runApp(const AppFinancas()));
 }
 
 class AppFinancas extends StatelessWidget {
@@ -50,16 +52,20 @@ class Carregar extends StatelessWidget {
   const Carregar({super.key});
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<Banco>(
-      future: Banco.abrir(),
-      builder: (c, s) {
-        if (s.hasError) {
-          return Scaffold(body: Center(child: Padding(
-              padding: const EdgeInsets.all(24), child: Text('Não consegui abrir os dados: ${s.error}'))));
-        }
-        if (!s.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-        return Casa(estado: Estado(s.data!));
-      },
+    return ValueListenableBuilder<Perfil>(
+      valueListenable: perfilAtual,
+      builder: (_, perfil, _) => FutureBuilder<Banco>(
+        key: ValueKey(perfil.arquivo),
+        future: Banco.abrir(perfil.arquivo),
+        builder: (c, s) {
+          if (s.hasError) {
+            return Scaffold(body: Center(child: Padding(
+                padding: const EdgeInsets.all(24), child: Text('Não consegui abrir os dados: ${s.error}'))));
+          }
+          if (!s.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          return Casa(key: ValueKey(perfil.arquivo), estado: Estado(s.data!));
+        },
+      ),
     );
   }
 }
@@ -80,6 +86,9 @@ class _CasaState extends State<Casa> {
     widget.estado.banco.ultimoMesComDados().then((u) {
       final h = DateTime.now();
       if (u != null && (u.$1 * 12 + u.$2) < (h.year * 12 + h.month)) widget.estado.irPara(u.$1, u.$2);
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) mostrarTourSePreciso(context, widget.estado.banco);
     });
   }
 
@@ -105,7 +114,7 @@ class _CasaState extends State<Casa> {
                         onPressed: () => e.mudarMes(1)),
                   ],
                 )
-              : AppBar(title: const Text('Mais')),
+              : AppBar(title: Text(perfis.length > 1 ? 'Mais · ${perfilAtual.value.nome}' : 'Mais')),
           body: telas[_aba],
           floatingActionButton: _aba <= 1
               ? Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.end, children: [

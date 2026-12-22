@@ -131,7 +131,8 @@ class _TelaCopiaState extends State<TelaCopia> {
         context: context,
         builder: (c) => AlertDialog(
               title: const Text('Trocar os dados deste celular pela cópia?'),
-              content: Text('A cópia${criada == null ? '' : ' de ${dataLonga(criada)}'} tem $n lançamento(s). '
+              content: Text('${dados!['origem'] == 'computador' ? 'O arquivo do computador' : 'A cópia'}'
+                  '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem $n lançamento(s). '
                   'Tudo o que está no app agora será substituído.'),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
@@ -141,6 +142,8 @@ class _TelaCopiaState extends State<TelaCopia> {
     if (ok != true) return;
     await restaurar(e.banco.db, dados);
     await _cofre.write(key: 'senha_copia', value: senha);
+    final u = await e.banco.ultimoMesComDados();
+    if (u != null) e.irPara(u.$1, u.$2);
     e.mudou();
     if (mounted) avisar(context, 'Pronto: dados restaurados.');
   }
@@ -197,7 +200,8 @@ class _TelaCopiaState extends State<TelaCopia> {
               label: const Text('Restaurar de uma cópia'),
             ),
             const SizedBox(height: 4),
-            const Text('Use no celular novo: instale o app, crie o PIN e escolha o arquivo .mfbk no seu Drive.'),
+            const Text('Use no celular novo (escolha o arquivo .mfbk no seu Drive) ou para trazer os dados do computador '
+                '(lá: Backup e atualizações › Levar para o celular).'),
             const SizedBox(height: 20),
             TextButton.icon(
               onPressed: () async {

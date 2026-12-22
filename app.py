@@ -2875,6 +2875,7 @@ def pagina_backup():
                 except Exception as e:
                     st.error(f"Não consegui usar essa pasta: {e}")
 
+    secao_levar_celular()
     secao_atualizacoes()
 
     if lista:
@@ -2892,6 +2893,38 @@ def pagina_backup():
                 st.query_params.clear()
                 st.success(f"Backup restaurado. Os dados anteriores ficaram em {guardada.name}.")
                 st.rerun()
+
+
+def secao_levar_celular():
+    """Gera o arquivo criptografado que o app do celular restaura."""
+    import levar_celular
+
+    st.subheader("📱 Levar para o celular")
+    st.caption("Gera um arquivo com os dados deste perfil (lançamentos, contas, faturas, orçamento, metas, "
+               "regras) trancado com uma senha sua. No celular: **Mais › Cópia de segurança › Restaurar** "
+               "e escolha o arquivo. Restaurar troca tudo o que já estava no celular.")
+    with st.form("levar_celular"):
+        c1, c2 = st.columns(2)
+        senha = c1.text_input("Senha para o arquivo", type="password", help="Pelo menos 6 caracteres. "
+                              "O celular vai pedir esta senha para abrir o arquivo.")
+        senha2 = c2.text_input("Repita a senha", type="password")
+        gerar = st.form_submit_button("Gerar arquivo")
+    if gerar:
+        if senha != senha2:
+            st.error("As duas senhas não são iguais.")
+        else:
+            try:
+                with st.spinner("Criptografando..."), banco()._conexao() as con:
+                    st.session_state[f"arquivo_celular_{st.session_state.get('perfil')}"] = levar_celular.gerar(con, senha)
+            except ValueError as e:
+                st.error(str(e))
+    arquivo = st.session_state.get(f"arquivo_celular_{st.session_state.get('perfil')}")
+    if arquivo:
+        st.download_button("⬇️ Baixar arquivo para o celular", arquivo, type="primary",
+                           file_name=f"minhas-financas-{date.today():%Y-%m-%d}.mfbk",
+                           mime="application/octet-stream")
+        st.caption("Passe o arquivo para o celular por cabo USB ou pelo seu Google Drive. Ele está "
+                   "criptografado, mas não mande por WhatsApp nem e-mail.")
 
 
 def secao_atualizacoes():

@@ -6,10 +6,14 @@ import '../cores.dart';
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
+import '../insights.dart';
 import '../regras.dart';
 import 'analises.dart';
 import 'cartao.dart';
+import 'contas.dart';
 import 'copia.dart';
+import 'graficos.dart';
+import 'lancamentos.dart';
 
 /// Cores das fatias, sempre na mesma ordem (maior gasto = 1ª cor). O resto vira "Outras".
 const coresFatias = [
@@ -24,12 +28,13 @@ class TelaResumo extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     return FutureBuilder<ResumoMes>(
-      future: e.banco.resumo(e.ano, e.mes),
+      future: e.banco.resumo(e.ano, e.mes, contaId: e.contaId),
       builder: (c, s) {
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final r = s.data!;
         final cores = Theme.of(context).colorScheme;
         return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 96), children: [
+          Align(alignment: Alignment.centerLeft, child: FiltroConta(e)),
           Row(children: [
             Expanded(child: _Cartao('Entrou', brl(r.entradas), corEntrada(context), Icons.arrow_downward)),
             const SizedBox(width: 8),
@@ -64,6 +69,8 @@ class TelaResumo extends StatelessWidget {
                 : const SizedBox.shrink(),
           ),
           _AvisoOrcamento(e),
+          _Avisos(e),
+          if (e.contaId == null) _PorConta(e),
           const SizedBox(height: 20),
           if (r.quantidade == 0)
             _Vazio()
@@ -74,17 +81,99 @@ class TelaResumo extends StatelessWidget {
             const SizedBox(height: 8),
             _Rosca(r),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaAnalises()))),
-              icon: const Icon(Icons.insights),
-              label: const Text('Ver análises e relatório PDF'),
-            ),
+            Row(children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaGraficos()))),
+                  icon: const Icon(Icons.bar_chart),
+                  label: const Text('Gráficos'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaAnalises()))),
+                  icon: const Icon(Icons.insights),
+                  label: const Text('Análises'),
+                ),
+              ),
+            ]),
           ],
         ]);
       },
     );
   }
+}
+
+/// Transferências entre contas para confirmar e cobranças estranhas do mês.
+class _Avisos extends StatelessWidget {
+  const _Avisos(this.e);
+  final Estado e;
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: Future.wait([e.banco.transferenciasEntreContas(), cobrancasParaConferir(e.banco, e.ano, e.mes)]),
+        builder: (c, s) {
+          if (!s.hasData) return const SizedBox.shrink();
+          final pares = s.data![0] as List<ParTransferencia>;
+          final cob = s.data![1] as List<Cobranca>;
+          void abrir(Widget t) =>
+              Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: t)));
+          return Column(children: [
+            if (pares.isNotEmpty)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.swap_horiz),
+                  title: Text('${pares.length} possível(is) transferência(s) entre suas contas'),
+                  subtitle: const Text('Confirme para não contar como gasto. Toque para ver.'),
+                  onTap: () => abrir(const TelaContas()),
+                ),
+              ),
+            if (cob.isNotEmpty)
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.search),
+                  title: Text('${cob.length} cobrança(s) para conferir'),
+                  subtitle: Text(cob.take(2).map((x) => '${x.nome}: ${x.texto}').join('\n'),
+                      maxLines: 3, overflow: TextOverflow.ellipsis),
+                  onTap: () => abrir(const TelaAnalises()),
+                ),
+              ),
+          ]);
+        },
+      );
+}
+
+/// Entrou e saiu por conta (só com 2 contas ou mais).
+class _PorConta extends StatelessWidget {
+  const _PorConta(this.e);
+  final Estado e;
+  @override
+  Widget build(BuildContext context) => FutureBuilder<Map<String, (double, double)>>(
+        future: e.banco.porConta(e.ano, e.mes),
+        builder: (c, s) {
+          final m = s.data ?? const {};
+          if (m.length < 2) return const SizedBox.shrink();
+          return Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Por conta', style: Theme.of(context).textTheme.titleSmall),
+                for (final x in m.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Row(children: [
+                      Expanded(child: Text(x.key)),
+                      Text('+${brl(x.value.$1)}  ', style: TextStyle(color: corEntrada(context))),
+                      Text('−${brl(x.value.$2)}'),
+                    ]),
+                  ),
+              ]),
+            ),
+          );
+        },
+      );
 }
 
 class _AvisoOrcamento extends StatelessWidget {

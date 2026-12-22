@@ -109,3 +109,227 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
   }
   return Insights(fora, fixas, parcelas, porMes, prev, dicas, poup);
 }
+
+// ---------------------------------------------------------------- gastos detalhados
+/// Um gasto do mês já com a fatura do cartão aberta em itens (no lugar do pagamento "Cartão de crédito").
+class Gasto {
+  final DateTime data;
+  final String descricao, categoria, pessoa, parcela;
+  final double valor;
+  const Gasto(this.data, this.descricao, this.valor, this.categoria, {this.pessoa = '', this.parcela = ''});
+}
+
+const categoriasPoupanca = {'Poupança', 'Provável poupança'};
+const fixasPadrao = {
+  'Moradia', 'Internet/Celular', 'Assinaturas', 'Educação', 'Contas e serviços', 'Seguro', 'Aluguel',
+  'Condomínio', 'Plano de saúde',
+};
+const variaveisSempre = {
+  'Mercado', 'Alimentação', 'Transporte', 'Compras', 'Farmácia', 'Lazer e restaurantes', 'Restaurante',
+  'Combustível', 'Mercado Livre',
+};
+
+Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
+  final itens = await b.itensFaturasDoMes(ano, mes);
+  return [
+    for (final l in await b.lancamentos(ano, mes))
+      if (l.tipo == 'saida' && !l.interna && !(itens.isNotEmpty && l.categoria == 'Cartão de crédito'))
+        Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? ''),
+    for (final i in itens) Gasto(i.data, i.descricao, i.valor, i.categoria, parcela: i.parcela),
+  ];
+}
+
+String _semNumeros(String s) => normalizar(s.replaceAll(RegExp(r'\d+'), ' '));
+
+/// Nome para reconhecer a mesma cobrança em meses diferentes (no PIX vale a pessoa).
+String chaveRecorrente(Gasto g) {
+  if (g.pessoa.isNotEmpty) {
+    return {'Desconhecido', ...categoriasPoupanca}.contains(g.pessoa) ? '' : 'PESSOA ${normalizar(g.pessoa)}';
+  }
+  return _semNumeros(g.descricao)
+      .replaceFirst(RegExp(r'^(COMPRA DEBITO|PAGAMENTO DE BOLETO|DEBITO AUTOMATICO|PAGAMENTO DE)\s*'), '')
+      .trim();
+}
+
+// ---------------------------------------------------------------- cobranças para conferir
+class Cobranca {
+  final String tipo; // dobro, acima, nova
+  final String nome, categoria, texto;
+  final double valor;
+  const Cobranca(this.tipo, this.nome, this.valor, this.categoria, this.texto);
+}
+
+double _mediana(List<double> v) {
+  final s = [...v]..sort();
+  final m = s.length ~/ 2;
+  return s.length.isOdd ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+/// Cobrança em dobro (mesmo nome e valor em até 3 dias), conta bem acima do normal (≥30% e ≥R$ 20
+/// acima da mediana dos meses anteriores) e assinatura nova. Igual ao computador.
+Future<List<Cobranca>> cobrancasParaConferir(Banco b, int ano, int mes, {int janela = 6}) async {
+  final atual = await gastosDoMes(b, ano, mes);
+  if (atual.isEmpty) return [];
+  final avisos = <Cobranca>[];
+  // 1. em dobro (PIX para pessoa fica de fora: pagar duas vezes a mesma pessoa é comum)
+  final grupos = <String, List<Gasto>>{};
+  for (final g in atual) {
+    if (g.pessoa.isNotEmpty || g.parcela.isNotEmpty || categoriasPoupanca.contains(g.categoria)) continue;
+    final d = normalizar(g.descricao);
+    if (d.isEmpty) continue;
+    grupos.putIfAbsent('$d|${g.valor.toStringAsFixed(2)}', () => []).add(g);
+  }
+  for (final gr in grupos.values) {
+    if (gr.length < 2) continue;
+    final datas = gr.map((g) => g.data).toList()..sort();
+    var perto = false;
+    for (var i = 1; i < datas.length; i++) {
+      if (datas[i].difference(datas[i - 1]).inDays <= 3) perto = true;
+    }
+    if (perto) {
+      avisos.add(Cobranca('dobro', gr.first.descricao, gr.first.valor, gr.first.categoria,
+          'apareceu ${gr.length} vezes com o mesmo valor em poucos dias'));
+    }
+  }
+  // histórico por nome
+  final porMes = <String, Map<int, List<double>>>{};
+  var mesesComDados = 0;
+  for (var i = 1; i <= janela; i++) {
+    final d = DateTime(ano, mes - i, 1);
+    final gs = await gastosDoMes(b, d.year, d.month);
+    if (gs.isNotEmpty) mesesComDados++;
+    for (final g in gs) {
+      if (g.parcela.isNotEmpty) continue;
+      final k = chaveRecorrente(g);
+      if (k.isEmpty) continue;
+      porMes.putIfAbsent(k, () => {}).putIfAbsent(i, () => []).add(g.valor);
+    }
+  }
+  final doMes = <String, List<Gasto>>{};
+  for (final g in atual) {
+    if (g.parcela.isNotEmpty || categoriasPoupanca.contains(g.categoria) || g.categoria == 'Cartão de crédito') {
+      continue;
+    }
+    final k = chaveRecorrente(g);
+    if (k.isNotEmpty) doMes.putIfAbsent(k, () => []).add(g);
+  }
+  doMes.forEach((k, gr) {
+    final valor = gr.fold<double>(0, (a, g) => a + g.valor);
+    final nome = k.startsWith('PESSOA ') ? 'PIX para ${gr.last.pessoa}' : gr.last.descricao;
+    final hist = porMes[k];
+    if (hist != null) {
+      final somas = [for (final v in hist.values) v.fold<double>(0, (a, x) => a + x)];
+      final umaPorMes = gr.length == 1 && _mediana([for (final v in hist.values) v.length.toDouble()]) <= 1;
+      if (somas.length >= 2 && umaPorMes && !variaveisSempre.contains(gr.first.categoria)) {
+        final med = _mediana(somas);
+        if (valor - med >= 20 && valor >= med * 1.3) {
+          avisos.add(Cobranca('acima', nome, valor, gr.first.categoria,
+              'veio ${((valor / med - 1) * 100).round()}% acima do normal (costuma ser ${brl(med)})'));
+        }
+      }
+    } else if (mesesComDados >= 2 && gr.first.categoria == 'Assinaturas') {
+      avisos.add(Cobranca('nova', nome, valor, gr.first.categoria, 'assinatura nova: não aparecia nos meses anteriores'));
+    }
+  });
+  const ordem = {'dobro': 0, 'acima': 1, 'nova': 2};
+  avisos.sort((a, b) => ordem[a.tipo] != ordem[b.tipo] ? ordem[a.tipo]!.compareTo(ordem[b.tipo]!) : b.valor.compareTo(a.valor));
+  return avisos;
+}
+
+// ---------------------------------------------------------------- gráficos
+class MesValores {
+  final int ano, mes;
+  final double entradas, saidas, fixas;
+  const MesValores(this.ano, this.mes, this.entradas, this.saidas, this.fixas);
+  double get diaADia => saidas - fixas;
+}
+
+/// Entradas, saídas e contas fixas dos últimos [n] meses até (ano, mes), do mais antigo ao mais novo.
+Future<List<MesValores>> mesesAte(Banco b, int ano, int mes, int n) async {
+  final r = <MesValores>[];
+  for (var i = n - 1; i >= 0; i--) {
+    final d = DateTime(ano, mes - i, 1);
+    final res = await b.resumo(d.year, d.month);
+    final gastos = await gastosDoMes(b, d.year, d.month);
+    final fixas = gastos
+        .where((g) => fixasPadrao.contains(g.categoria) || g.parcela.isNotEmpty)
+        .fold<double>(0, (a, g) => a + g.valor);
+    r.add(MesValores(d.year, d.month, res.entradas, res.saidas, fixas));
+  }
+  return r;
+}
+
+/// Variação em % (null quando não há base para comparar).
+double? variacao(double atual, double antes) => antes <= 0 ? null : (atual - antes) / antes;
+
+/// Mapa de calor: gasto de cada categoria por mês e a média da própria categoria no período.
+class MapaCalor {
+  final List<(int, int)> meses;
+  final List<String> categorias;
+  final Map<String, List<double>> valores; // categoria → valor por mês
+  const MapaCalor(this.meses, this.categorias, this.valores);
+  double media(String cat) {
+    final v = valores[cat]!.where((x) => x > 0).toList();
+    return v.isEmpty ? 0 : v.reduce((a, b) => a + b) / v.length;
+  }
+
+  /// −2..2: muito abaixo, abaixo, normal (±10%), acima, muito acima (±30%) da média da categoria.
+  int faixa(String cat, int i) {
+    final m = media(cat), v = valores[cat]![i];
+    if (m <= 0 || v <= 0) return 0;
+    final d = (v - m) / m;
+    if (d >= .3) return 2;
+    if (d >= .1) return 1;
+    if (d <= -.3) return -2;
+    if (d <= -.1) return -1;
+    return 0;
+  }
+}
+
+Future<MapaCalor> mapaDeCalor(Banco b, int ano, int mes, {int n = 6, int maxCategorias = 8}) async {
+  final meses = <(int, int)>[];
+  final porCat = <String, List<double>>{};
+  for (var i = n - 1; i >= 0; i--) {
+    final d = DateTime(ano, mes - i, 1);
+    meses.add((d.year, d.month));
+    (await b.resumo(d.year, d.month)).saidasPorCategoria.forEach((c, v) {
+      if (categoriasPoupanca.contains(c)) return;
+      porCat.putIfAbsent(c, () => List.filled(n, 0))[n - 1 - i] = v;
+    });
+  }
+  final cats = porCat.keys.toList()
+    ..sort((a, b) => porCat[b]!.reduce((x, y) => x + y).compareTo(porCat[a]!.reduce((x, y) => x + y)));
+  final top = cats.take(maxCategorias).toList();
+  return MapaCalor(meses, top, {for (final c in top) c: porCat[c]!});
+}
+
+/// Ritmo do mês: gasto acumulado dia a dia no mês e a média acumulada dos 3 meses anteriores.
+Future<(List<double>, List<double>)> ritmoDoMes(Banco b, int ano, int mes) async {
+  List<double> acumulado(List<Gasto> gs, int dias) {
+    final porDia = List<double>.filled(dias, 0);
+    for (final g in gs) {
+      if (categoriasPoupanca.contains(g.categoria)) continue;
+      porDia[(g.data.day - 1).clamp(0, dias - 1)] += g.valor;
+    }
+    for (var i = 1; i < dias; i++) {
+      porDia[i] += porDia[i - 1];
+    }
+    return porDia;
+  }
+
+  final dias = DateTime(ano, mes + 1, 0).day;
+  final atual = acumulado(await gastosDoMes(b, ano, mes), dias);
+  final media = List<double>.filled(dias, 0);
+  var n = 0;
+  for (var i = 1; i <= 3; i++) {
+    final d = DateTime(ano, mes - i, 1);
+    final gs = await gastosDoMes(b, d.year, d.month);
+    if (gs.isEmpty) continue;
+    n++;
+    final a = acumulado(gs, DateTime(d.year, d.month + 1, 0).day);
+    for (var j = 0; j < dias; j++) {
+      media[j] += a[j.clamp(0, a.length - 1)];
+    }
+  }
+  return (atual, n == 0 ? <double>[] : [for (final v in media) v / n]);
+}

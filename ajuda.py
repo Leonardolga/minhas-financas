@@ -147,6 +147,11 @@ FAQ = [
      "2. Confira as categorias na tabela e clique em **Importar**.\n"
      "3. Vá em **🏠 Resumo** para ver o mês.\n"
      "4. Se quiser, defina um **🎯 Orçamento**."),
+    ("Começando", "Como levo meus dados para o app do celular (Android)?",
+     "Em **💾 Backup e atualizações › 📱 Levar para o celular**, crie uma senha e clique em **Gerar arquivo**. "
+     "Passe o arquivo .mfbk para o celular (cabo USB ou seu Google Drive; não mande por WhatsApp nem e-mail). "
+     "No app do celular: **Mais › Cópia de segurança › Restaurar**, escolha o arquivo e digite a senha. "
+     "Restaurar troca tudo o que estava no perfil aberto do celular."),
     ("Começando", "Meus dados vão para a internet?",
      "Não. Tudo fica numa pasta do seu computador (Documentos\\Financas\\perfis). O app só usa a internet "
      "para baixar atualizações do próprio programa, sem enviar nenhum dado seu."),

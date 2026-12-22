@@ -129,10 +129,74 @@ def brl(valor):
     return f"-R$ {s}" if valor < 0 else f"R$ {s}"
 
 
+def e_celular():
+    """Tela de celular? Pelo navegador (User-Agent). ?celular=1 / ?celular=0 força, para testar."""
+    forcado = st.query_params.get("celular")
+    if forcado in ("1", "0"):
+        return forcado == "1"
+    ua = (st.context.headers.get("User-Agent") or "").lower()
+    return any(p in ua for p in ("iphone", "android", "mobile", "ipod")) and "ipad" not in ua
+
+
+CSS_CELULAR = """<style>
+/* colunas lado a lado também no celular (o padrão empilha tudo) */
+.st-key-kpis [data-testid="stHorizontalBlock"] {flex-wrap: wrap !important; gap: .5rem !important}
+.st-key-kpis [data-testid="stColumn"] {min-width: calc(50% - .25rem) !important; max-width: calc(50% - .25rem) !important;
+  flex: 1 1 calc(50% - .25rem) !important}
+.st-key-kpis [data-testid="stMetric"] {padding: .55rem .7rem !important}
+.st-key-kpis [data-testid="stMetricValue"], .st-key-kpis [data-testid="stMetricValue"] * {font-size: 1.2rem !important}
+.st-key-kpis [data-testid="stMetricLabel"] p {font-size: .8rem !important}
+.st-key-barra_celular [data-testid="stHorizontalBlock"] {flex-wrap: nowrap !important; gap: .35rem !important}
+.st-key-barra_celular [data-testid="stColumn"] {min-width: 0 !important; width: auto !important; flex: 1 1 0 !important}
+.st-key-barra_celular [data-testid="stColumn"]:nth-child(2) {flex: 2.6 1 0 !important}
+.st-key-cabecalho [data-testid="stHorizontalBlock"] {flex-wrap: nowrap !important}
+.st-key-cabecalho [data-testid="stColumn"] {min-width: 0 !important; width: auto !important}
+.st-key-cabecalho [data-testid="stColumn"]:first-child {flex: 1 1 auto !important}
+.st-key-cabecalho [data-testid="stColumn"]:not(:first-child) {flex: 0 0 auto !important}
+h1 {font-size: 1.7rem !important; padding: .2rem 0 !important}
+[data-testid="stMainBlockContainer"] {padding: 4.2rem .8rem 4rem !important}
+</style>"""
+
+
+def barra_celular():
+    """No celular a barra lateral fica escondida: mês ◀ ▶ e ➕ Novo lançamento no topo de toda página."""
+    st.html(CSS_CELULAR)
+    ano, mes = periodo()
+    with st.container(key="barra_celular"):
+        c1, c2, c3, c4 = st.columns(4, vertical_alignment="center")
+        c1.button("◀", key="cel_mes_ant", on_click=mudar_mes, args=(-1,), width="stretch")
+        with c2.popover(f"{MESES[mes - 1][:3]} {ano}", width="stretch"):
+            anos = sorted(set(banco().anos_disponiveis()) | {ano, date.today().year})
+            novo_ano = st.selectbox("Ano", anos, index=anos.index(ano), key=f"cel_ano_{ano}_{mes}")
+            novo_mes = st.selectbox("Mês", range(1, 13), index=mes - 1, format_func=lambda m: MESES[m - 1],
+                                    key=f"cel_mes_{ano}_{mes}")
+            if (novo_ano, novo_mes) != (ano, mes):
+                definir_periodo(novo_ano, novo_mes)
+                st.rerun()
+        c3.button("▶", key="cel_mes_prox", on_click=mudar_mes, args=(1,), width="stretch")
+        if c4.button("➕", key="cel_novo", on_click=_novo_lancamento, width="stretch", type="primary",
+                     help="Novo lançamento"):
+            st.switch_page(PAGINAS["lancamentos"])
+
+
 def cabecalho(chave, titulo, extra=None):
     """Título da página + botão "❓ Como usar" + uma linha dizendo para que serve a página.
     extra(coluna): desenha um botão a mais no canto de cima (ex.: baixar o PDF)."""
     sobre, dicas_pg = ajuda.PAGINAS[chave]
+    if e_celular():
+        with st.container(key="cabecalho"):
+            cols = st.columns([4, 1, 1] if extra else [4, 1], vertical_alignment="center")
+            cols[0].title(titulo)
+            if extra:
+                with cols[1]:
+                    extra()
+            if dicas_pg:
+                with cols[-1].popover("❓"):
+                    st.caption(sobre)
+                    for d in dicas_pg:
+                        st.markdown(f"- {d}")
+                    st.page_link(PAGINAS["ajuda"], label="Mais perguntas na Ajuda", icon="❓")
+        return
     if extra:
         c1, c3, c2 = st.columns([4, 1.3, 1], vertical_alignment="center")
         with c3:
@@ -375,39 +439,43 @@ def pagina_lancamentos():
 
     ano, mes = periodo()
     chave = f"lista_{st.session_state.get('perfil', '')}"
-    c_busca, c_ano_todo = st.columns([3, 1], vertical_alignment="bottom")
-    busca = c_busca.text_input("🔎 Buscar", placeholder="descrição, pessoa ou categoria (ex.: ifood, Maria)",
-                               key=f"busca_{st.session_state.get('perfil', '')}")
-    todos_meses = False
-    if c_ano_todo.toggle(f"Ver {ano} inteiro", key=f"{chave}_anotodo",
-                         help="Desligado: só o mês escolhido na barra lateral."):
-        mes = 0
-    lancs = b.listar_lancamentos(ano, mes, conta_filtro()) if mes else b.listar_lancamentos(ano, conta_id=conta_filtro())
-    em_outras = [l for l in lancs if l["categoria"] in INCERTAS]
-    cats_outras = sorted({l["categoria"] for l in em_outras})
-    if em_outras and sorted(st.session_state.get(f"{chave}_cats", [])) != cats_outras:
-        c_aviso, c_bt = st.columns([4, 1], vertical_alignment="center")
-        c_aviso.info(f"{len(em_outras)} lançamento(s) {'neste mês' if mes else f'em {ano}'} estão em Outras. "
-                     "Vale conferir a categoria.", icon="🔸")
-        if c_bt.button("Revisar", width="stretch"):
-            st.session_state[f"{chave}_cats"] = cats_outras
-            st.rerun()
-    if busca.strip():
-        todos_meses = st.toggle("Buscar em todos os meses", key=f"{chave}_todos")
-        if todos_meses:
-            lancs = b.listar_lancamentos(conta_id=conta_filtro())
+    celular = e_celular()
+    filtrando = bool(st.session_state.get(f"{chave}_cats") or st.session_state.get(f"busca_{st.session_state.get('perfil', '')}"))
+    filtros = st.expander("🔎 Buscar e filtrar", expanded=filtrando) if celular else st.container()
+    with filtros:
+        c_busca, c_ano_todo = st.columns([3, 1], vertical_alignment="bottom")
+        busca = c_busca.text_input("🔎 Buscar", placeholder="descrição, pessoa ou categoria (ex.: ifood, Maria)",
+                                   key=f"busca_{st.session_state.get('perfil', '')}")
+        todos_meses = False
+        if c_ano_todo.toggle(f"Ver {ano} inteiro", key=f"{chave}_anotodo",
+                             help="Desligado: só o mês escolhido na barra lateral."):
+            mes = 0
+        lancs = b.listar_lancamentos(ano, mes, conta_filtro()) if mes else b.listar_lancamentos(ano, conta_id=conta_filtro())
+        em_outras = [l for l in lancs if l["categoria"] in INCERTAS]
+        cats_outras = sorted({l["categoria"] for l in em_outras})
+        if em_outras and sorted(st.session_state.get(f"{chave}_cats", [])) != cats_outras:
+            c_aviso, c_bt = st.columns([4, 1], vertical_alignment="center")
+            c_aviso.info(f"{len(em_outras)} lançamento(s) {'neste mês' if mes else f'em {ano}'} estão em Outras. "
+                         "Vale conferir a categoria.", icon="🔸")
+            if c_bt.button("Revisar", width="stretch"):
+                st.session_state[f"{chave}_cats"] = cats_outras
+                st.rerun()
+        if busca.strip():
+            todos_meses = st.toggle("Buscar em todos os meses", key=f"{chave}_todos")
+            if todos_meses:
+                lancs = b.listar_lancamentos(conta_id=conta_filtro())
 
-    c_tipo, c_cat, c_forma = st.columns([1.3, 2, 1])
-    tipo_f = c_tipo.segmented_control("Tipo", ["Todos", "Entradas", "Saídas"], default="Todos",
-                                      key=f"{chave}_tipo") or "Todos"
-    cats_lista = sorted({l["categoria"] for l in lancs})
-    for c in st.session_state.get(f"{chave}_cats", []):  # filtro vindo de outra página
-        if c not in cats_lista:
-            cats_lista.append(c)
-    cats_f = c_cat.multiselect("Categorias", cats_lista, format_func=visual.rotulo, placeholder="Todas",
-                               key=f"{chave}_cats")
-    formas = sorted({l["forma"] for l in lancs if l["forma"]})
-    forma_f = c_forma.selectbox("Tipo de transação", ["Todas"] + formas, key=f"{chave}_forma")
+        c_tipo, c_cat, c_forma = st.columns([1.3, 2, 1])
+        tipo_f = c_tipo.segmented_control("Tipo", ["Todos", "Entradas", "Saídas"], default="Todos",
+                                          key=f"{chave}_tipo") or "Todos"
+        cats_lista = sorted({l["categoria"] for l in lancs})
+        for c in st.session_state.get(f"{chave}_cats", []):  # filtro vindo de outra página
+            if c not in cats_lista:
+                cats_lista.append(c)
+        cats_f = c_cat.multiselect("Categorias", cats_lista, format_func=visual.rotulo, placeholder="Todas",
+                                   key=f"{chave}_cats")
+        formas = sorted({l["forma"] for l in lancs if l["forma"]})
+        forma_f = c_forma.selectbox("Tipo de transação", ["Todas"] + formas, key=f"{chave}_forma")
 
     termo = importador.normalizar_texto(busca) if busca.strip() else ""
     def passa(l):
@@ -426,7 +494,7 @@ def pagina_lancamentos():
     contam = [l for l in lancs if not l["interna"]]
     ent = sum(l["valor"] for l in contam if l["tipo"] == "entrada")
     sai = sum(l["valor"] for l in contam if l["tipo"] == "saida")
-    c1, c2, c3, c4 = st.columns(4)
+    c1, c2, c3, c4 = st.container(key="kpis").columns(4)
     c1.metric("Entradas", brl(ent), border=True)
     c2.metric("Saídas", brl(sai), border=True)
     c3.metric("Saldo", brl(ent - sai), border=True)
@@ -456,6 +524,8 @@ def pagina_lancamentos():
     })
     if not any(tabela["Pessoa / empresa"]):
         tabela = tabela.drop(columns="Pessoa / empresa")
+    if celular:  # tela estreita: só o essencial (o resto aparece ao tocar na linha)
+        tabela = tabela[["Data", "Descrição", "Valor"]]
     if len({l["conta"] for l in lancs if l["conta"]}) >= 2 and not conta_filtro():
         tabela["Conta"] = [l["conta"] or "" for l in lancs]
     um_ano = len({l["data"].year for l in lancs}) == 1
@@ -466,8 +536,9 @@ def pagina_lancamentos():
     versao_sel = st.session_state.get(f"{chave}_sel_versao", 0)
     sel = st.dataframe(estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row",
                        key=f"{chave}_tabela_{versao_sel}",
-                       column_config={"Data": st.column_config.Column(width="small"),
-                                      "Descrição": st.column_config.TextColumn(width="medium"),
+                       column_config={"Data": st.column_config.Column(width=48 if celular else "small"),
+                                      "Descrição": st.column_config.TextColumn(width=150 if celular else "medium"),
+                                      "Valor": st.column_config.Column(width=100 if celular else None),
                                       "Tipo": st.column_config.TextColumn(help="Tipo de transação: PIX, boleto, "
                                                                                "débito, transferência...")})
     st.caption("Azul = entrada, laranja = saída. **Marque uma linha para corrigir, editar ou excluir. Marque várias "
@@ -1576,8 +1647,10 @@ def pagina_resumo():
     aviso_transferencias(b)
 
     # ---- números do topo: entradas, saídas, saldo e a previsão do mês ----
-    c1, c2, c3, c4 = st.columns(4)
-    kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3))
+    celular = e_celular()
+    caixa_kpis = st.container(key="kpis")
+    c1, c2, c3, c4 = caixa_kpis.columns(4)
+    kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3), linhas=not celular)
     if previsao:
         faltam = previsao["fixas_faltando"]
         margem = margem_previsao(gastos, ano, mes, previsao["dia"], tuple(fixas_cat))
@@ -1597,7 +1670,7 @@ def pagina_resumo():
                   (f"± {margem:.0f}% · " if margem is not None else "")
                   + f"faltam {brl(max(previsao['previsto'] - previsao['ate_agora'], 0))}", delta_color="off",
                   delta_arrow="off", border=True, help=ajuda_prev + " A linha mostra o gasto somado dia a dia.",
-                  chart_data=gasto_acumulado(gastos, ano, mes), chart_type="area")
+                  chart_data=None if celular else gasto_acumulado(gastos, ano, mes), chart_type="area")
     elif atual["tem_dados"]:
         fv0 = insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], fixas_cat)
         c4.metric("Guardado no mês", brl(fv0["poupanca"]), border=True,
@@ -3111,4 +3184,6 @@ elif _visto and int(_visto) < ajuda.TOUR_VERSAO and not _ja_abriu and "codigo_re
     # quem já viu o tour antigo recebe só as novidades, uma vez
     st.session_state[f"tour_aberto_{st.session_state['perfil']}"] = True
     novidades()
+if e_celular():
+    barra_celular()
 pg.run()

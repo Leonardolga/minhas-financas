@@ -225,13 +225,13 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
   Widget build(BuildContext context) {
     final r = _regras;
     return Scaffold(
-      appBar: AppBar(title: const Text('Compartilhar ou trazer regras')),
+      appBar: AppBar(title: const Text('Exportar / importar categorias')),
       floatingActionButton: r == null || r.length == _fora.length
           ? null
           : FloatingActionButton.extended(
               onPressed: _salvar,
               icon: const Icon(Icons.save_alt),
-              label: Text('Salvar ${qtd(r.length - _fora.length, 'regra')}')),
+              label: Text('Exportar ${qtd(r.length - _fora.length, 'regra')}')),
       body: r == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.only(bottom: 96), children: [
@@ -240,7 +240,7 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
                 child: OutlinedButton.icon(
                   onPressed: _trazer,
                   icon: const Icon(Icons.file_download_outlined),
-                  label: const Text('Trazer regras de um arquivo'),
+                  label: const Text('Importar categorias de um arquivo'),
                 ),
               ),
               const Padding(

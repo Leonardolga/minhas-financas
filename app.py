@@ -633,7 +633,7 @@ def pagina_categorias():
     n_regras = len(b.listar_regras())
     aba_cat, aba_regras, aba_fixas, aba_int, aba_comp = st.tabs(
         ["🏷️ Categorias", f"⚙️ Regras automáticas ({n_regras})", "🧾 Contas fixas", "🔁 Entre contas próprias",
-         "📤 Compartilhar / trazer"])
+         "📤 Exportar / importar categorias"])
     with aba_regras:
         secao_regras()
     with aba_fixas:
@@ -712,7 +712,7 @@ def secao_trazer_regras():
     """Lê um arquivo de regras (do Compartilhar de outra pessoa, do celular ou preparado para este perfil)."""
     import json
     b = banco()
-    st.markdown("**📥 Trazer regras de um arquivo**")
+    st.markdown("**📥 Importar categorias de um arquivo**")
     arq = st.file_uploader("Arquivo de regras (.json)", type=["json"], key="trazer_regras",
                            help="Um arquivo de regras: do botão abaixo, de outra pessoa ou preparado para você.")
     if not arq:
@@ -743,6 +743,7 @@ def secao_compartilhar():
     b = banco()
     secao_trazer_regras()
     st.divider()
+    st.markdown("**📤 Exportar categorias**")
     st.caption("Ajude o app a acertar mais para todo mundo: as lojas que você ensinou (ex.: EMPRESA X → Saúde) "
                "podem entrar nas próximas versões. O arquivo leva **só o nome da loja e a categoria**. "
                "Valores, datas, saldos, entradas e nomes de pessoas (PIX e transferências) nunca vão.")
@@ -760,7 +761,7 @@ def secao_compartilhar():
     conteudo = json.dumps({"app": "Minhas Finanças", "arquivo": "regras-compartilhadas",
                            "versao": atualizar.versao_local(), "gerado_em": date.today().isoformat(),
                            "regras": escolhidas}, ensure_ascii=False, indent=1)
-    st.download_button(f"📤 Baixar arquivo com {len(escolhidas)} regra(s)", conteudo.encode("utf-8"),
+    st.download_button(f"📤 Exportar arquivo com {len(escolhidas)} regra(s)", conteudo.encode("utf-8"),
                        file_name=f"regras-compartilhadas-{date.today():%Y-%m-%d}.json",
                        mime="application/json", type="primary", disabled=not escolhidas)
     st.caption("Desmarque o que não quiser mandar. Depois envie o arquivo para quem cuida do app "

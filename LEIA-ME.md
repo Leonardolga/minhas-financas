@@ -64,7 +64,7 @@ O código fica no GitHub (sem nenhum dado pessoal). Toda vez que o app abre pelo
 - **Em outro computador:** baixe o código do GitHub (Code > Download ZIP), descompacte em Documentos e dê dois cliques em `iniciar.bat`. Não precisa instalar o Python.
 - **Repositório privado:** cada computador precisa de um token de leitura (Backup > Atualizações > Acesso ao repositório).
 - **Regras pessoais de categoria:** ficam em `regras_pessoais.json`, só no seu computador (lista de `["PALAVRA", "Categoria"]`).
-- **Regras da comunidade:** em Categorias › Compartilhar minhas regras, cada usuário gera um arquivo só com loja → categoria (sem valores, datas, entradas ou nomes de pessoas). Para juntar os arquivos recebidos: `python scripts/juntar_regras.py --gravar arquivo1.json arquivo2.json` (grava em `regras_comunidade.json`; conflitos ficam de fora para decidir à mão). Na versão seguinte, as regras novas valem só para o que cada pessoa ainda não decidiu.
+- **Regras da comunidade:** em Categorias › Exportar / importar categorias, cada usuário gera um arquivo só com loja → categoria (sem valores, datas, entradas ou nomes de pessoas). Para juntar os arquivos recebidos: `python scripts/juntar_regras.py --gravar arquivo1.json arquivo2.json` (grava em `regras_comunidade.json`; conflitos ficam de fora para decidir à mão). Na versão seguinte, as regras novas valem só para o que cada pessoa ainda não decidiu.
 - **Para publicar uma versão nova:** aumente o número em `VERSAO` e envie para o ramo `main`.
 
 ## Para desenvolvedores

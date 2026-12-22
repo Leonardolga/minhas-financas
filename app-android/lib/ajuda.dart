@@ -81,8 +81,8 @@ const perguntas = [
   ('Dá para separar os dados de cada pessoa da casa?',
       'Sim: Mais › Perfis › Perfil. Cada perfil tem os próprios lançamentos, contas e orçamento, '
           'e o seu próprio PIN: ao abrir o app, escolha o perfil e digite o PIN dele.'),
-  ('Como compartilho as lojas que ensinei ao app?',
-      'Mais › Compartilhar minhas regras. O arquivo leva só "loja → categoria", sem '
+  ('Como exporto ou importo as categorias que ensinei ao app?',
+      'Mais › Exportar / importar categorias. O arquivo exportado leva só "loja → categoria", sem '
           'valores, datas ou nomes de pessoas.'),
   ('Esqueci o PIN',
       'Cada perfil tem o seu PIN. Se a digital estiver ligada naquele perfil, entre com ela e troque o PIN em '

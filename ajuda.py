@@ -101,7 +101,7 @@ PAGINAS = {
     "categorias": ("Crie categorias e ensine o app a reconhecer seus gastos automaticamente.", [
         "**Regra** = \"quando a descrição tiver tal palavra, use tal categoria\".",
         "Ao criar uma regra, os lançamentos já importados também são corrigidos.",
-        "Use as abas: categorias, regras (com busca), contas fixas, contas próprias e compartilhar.",
+        "Use as abas: categorias, regras (com busca), contas fixas, contas próprias e exportar / importar categorias.",
         "Transferências para você mesmo não contam como gasto: confira a aba **Entre contas próprias**.",
     ]),
     "metas": ("Objetivos de dinheiro, como uma viagem ou uma reserva. O app mostra quanto já juntou e quanto "

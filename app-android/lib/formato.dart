@@ -59,3 +59,45 @@ String normalizar(String s) {
   }
   return buf.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
 }
+
+/// Nome curto para listas (contas que se repetem, cobranças): tira o jeito do banco escrever
+/// ("DÉBITO AUTOMÁTICO", "PAGAMENTO DE", "SISDEB", códigos e números soltos) e deixa em letras normais.
+/// "DÉBITO AUTOMÁTICO SISDEB PORTO SEGURO" → "Porto Seguro".
+String nomeCurto(String descricao) {
+  const prefixos = [
+    'DEBITO AUTOMATICO', 'PAGAMENTO DE BOLETO', 'PAGAMENTO DE PIX QR', 'PAGAMENTO DE FATURA', 'PAGAMENTO DE',
+    'COMPRA DEBITO', 'COMPRA CARTAO', 'COMPRA NO DEBITO', 'PIX ENVIADO', 'PIX RECEBIDO', 'TRANSFERENCIA ENVIADA',
+    'TRANSFERENCIA RECEBIDA', 'SAIDA', 'ENTRADA', 'SISDEB', 'ELCSS', 'DEB AUTOR', 'PAG BOLETO',
+  ];
+  var palavras = descricao.trim().split(RegExp(r'[\s\-]+')).where((p) => p.isNotEmpty).toList();
+  var mudou = true;
+  while (mudou && palavras.length > 1) {
+    mudou = false;
+    for (final pre in prefixos) {
+      final n = pre.split(' ').length;
+      if (palavras.length > n && normalizar(palavras.take(n).join(' ')) == pre) {
+        palavras = palavras.sublist(n);
+        mudou = true;
+        break;
+      }
+    }
+  }
+  // tira números soltos e códigos (mantém parcelas como 25/60), "CODE" do Pix QR e palavras repetidas
+  final limpas = <String>[];
+  for (final p in palavras) {
+    if (RegExp(r'^[\d.*#]+$').hasMatch(p) || normalizar(p) == 'CODE') continue;
+    if (limpas.isNotEmpty && normalizar(limpas.last) == normalizar(p)) continue;
+    limpas.add(p);
+  }
+  if (limpas.isEmpty) return descricao.trim();
+  const pequenas = {'de', 'da', 'do', 'das', 'dos', 'e', 'para'};
+  final ehMaiuscula = descricao == descricao.toUpperCase();
+  return [
+    for (var i = 0; i < limpas.length; i++)
+      !ehMaiuscula
+          ? limpas[i]
+          : (i > 0 && pequenas.contains(limpas[i].toLowerCase()))
+              ? limpas[i].toLowerCase()
+              : limpas[i][0] + limpas[i].substring(1).toLowerCase(),
+  ].join(' ');
+}

@@ -211,6 +211,7 @@ class TelaConferirExtrato extends StatefulWidget {
 class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   List<String> _chaves = [];
   Set<String> _ja = {};
+  int _consertados = 0; // lançamentos antigos com palavras coladas que ganharam o texto certo
   List<int> _cats = [];
   final Set<int> _mudou = {};
   bool _lembrar = true;
@@ -247,6 +248,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   Future<void> _calcularChaves() async {
     final ts = widget.extrato.transacoes;
     _chaves = chavesImportacao(ts, _conta);
+    _consertados += await widget.banco.consertarColados(ts, _chaves);
     final semConta = chavesImportacao(ts);
     final ja = await widget.banco.chavesExistentes([..._chaves, ...semConta]);
     _ja = {for (var i = 0; i < ts.length; i++) if (ja.contains(_chaves[i]) || ja.contains(semConta[i])) _chaves[i]};
@@ -337,7 +339,8 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text('${qtd(ts.length, 'lançamento')} no arquivo · ${qtd(novos.length, 'novo')}'
-              '${_ja.isEmpty ? '' : ' · ${_ja.length == 1 ? '1 já importado antes fica' : '${_ja.length} já importados antes ficam'} de fora'}.'),
+              '${_ja.isEmpty ? '' : ' · ${_ja.length == 1 ? '1 já importado antes fica' : '${_ja.length} já importados antes ficam'} de fora'}.'
+              '${_consertados == 0 ? '' : ' ${_consertados == 1 ? '1 lançamento antigo teve' : '$_consertados lançamentos antigos tiveram'} o texto corrigido.'}'),
         ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),

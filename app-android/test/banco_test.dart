@@ -190,4 +190,19 @@ void main() {
     await b.excluirRegra(seguro.id);
     expect((await b.regras()).where((r) => r.padrao == 'SEGURO'), isEmpty);
   });
+
+  test('importar de novo conserta o texto colado dos lançamentos antigos', () async {
+    final b = await novoBanco();
+    final cola = Transacao(DateTime(2026, 11, 13), 'DÉBITOAUTOMÁTICO SISDEB SEGUROAUTO', -85.96);
+    final certo = Transacao(DateTime(2026, 11, 13), 'DÉBITO AUTOMÁTICO SISDEB SEGURO AUTO', -85.96);
+    final outras = (await b.categorias('saida')).firstWhere((c) => c.nome == 'Outras despesas').id;
+    await b.importar([(cola, chavesImportacao([cola]).first, outras)], 'Itaú');
+    final chaves = chavesImportacao([certo]);
+    expect(await b.consertarColados([certo], chaves), 1);
+    expect(await b.chavesExistentes(chaves), chaves.toSet());
+    final l = (await b.lancamentos(2026, 11)).single;
+    expect(l.descricao, certo.descricao);
+    expect(l.categoria, 'Seguro');
+    expect(await b.consertarColados([certo], chaves), 0);
+  });
 }

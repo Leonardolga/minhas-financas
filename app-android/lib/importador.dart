@@ -411,7 +411,7 @@ Extrato lerNubankCsv(String texto) {
 Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String, String>> formatos = const {}]) async {
   final ext = nome.contains('.') ? nome.substring(nome.lastIndexOf('.')).toLowerCase() : '';
   if (ext == '.pdf') {
-    final paginas = await lerPdf(bytes);
+    final paginas = await lerPdf(bytes, espacosSemLargura: true);
     final texto = paginas.map((p) => p.texto()).join('\n');
     if (eExtratoItau(texto)) return lerItauPdf(texto);
     throw const FormatException('Ainda não sei ler o PDF de extrato deste banco. Baixe o extrato em OFX ou CSV '

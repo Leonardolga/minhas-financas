@@ -51,4 +51,15 @@ void main() {
     expect(iconeCategoria('Coisa inventada xyz'), '🏷️');
     expect(maiuscula('cabeleireiro'), 'Cabeleireiro');
   });
+
+  test('nomeCurto deixa o texto do banco legível', () {
+    expect(nomeCurto('DÉBITO AUTOMÁTICO SISDEB PORTO SEGURO'), 'Porto Seguro');
+    expect(nomeCurto('DÉBITO AUTOMÁTICO FATURA UNICLASS SIGNATURE'), 'Fatura Uniclass Signature');
+    expect(nomeCurto('PAGAMENTO DE CAP PIC 25/60 CAPITALIZAÇÃO'), 'Cap Pic 25/60 Capitalização');
+    expect(nomeCurto('PAGAMENTO DE SEGURO SEGURO CARTAO'), 'Seguro Cartao');
+    expect(nomeCurto('DÉBITO AUTOMÁTICO CREDICARD MC 1111-2222'), 'Credicard Mc');
+    expect(nomeCurto('PAGAMENTO DE PIX QR RECEITA FEDERAL CODE'), 'Receita Federal');
+    expect(nomeCurto('Netflix'), 'Netflix');
+    expect(nomeCurto('PIX ENVIADO'), 'Pix Enviado');
+  });
 }

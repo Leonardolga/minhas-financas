@@ -8,6 +8,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'perfis.dart';
+import 'telas/boas_vindas.dart';
+
 class Seguranca {
   static const _cofre = FlutterSecureStorage();
   static final _auth = LocalAuthentication();
@@ -67,6 +70,8 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
   bool? _temPin;
   bool _liberado = false;
   DateTime? _saiuEm;
+  bool _boasVindasFeitas = false; // primeira vez: nome do perfil e onde guardar, antes do PIN
+  bool _perfilEscolhido = false; // com 2+ perfis, pergunta quem está usando ao abrir
 
   @override
   void initState() {
@@ -107,11 +112,22 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
   @override
   Widget build(BuildContext context) {
     if (_temPin == null) return const Scaffold(body: Center(child: CircularProgressIndicator()));
-    if (_liberado) return widget.filho;
+    if (_liberado) {
+      if (perfis.length > 1 && !_perfilEscolhido) {
+        return TelaEscolherPerfil(aoEscolher: () => setState(() => _perfilEscolhido = true));
+      }
+      return widget.filho;
+    }
+    if (_temPin == false && !_boasVindasFeitas) {
+      return TelaBoasVindas(aoTerminar: (escolha) async {
+        await guardarEscolhaInicial(escolha);
+        setState(() => _boasVindasFeitas = true);
+      });
+    }
     if (_temPin == false) {
       return TelaPin(
         titulo: 'Crie um PIN',
-        texto: 'Seus dados ficam só neste celular, criptografados. O PIN (4 a 6 números) protege o app.',
+        texto: 'O PIN (4 a 6 números) protege o app. Os dados ficam criptografados no celular.',
         confirmar: true,
         aoTerminar: (pin) async {
           await Seguranca.definirPin(pin);
@@ -131,6 +147,7 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
           setState(() {
             _temPin = true;
             _liberado = true;
+            _perfilEscolhido = true;
           });
           return null;
         },

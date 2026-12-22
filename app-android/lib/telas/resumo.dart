@@ -141,10 +141,10 @@ class _Avisos extends StatelessWidget {
                 corAtencao(context),
                 '${qtd(cob.length, 'cobrança')} para conferir',
                 cob.first.tipo == 'dobro'
-                    ? '${cob.first.nome} veio em dobro'
+                    ? '${nomeCurto(cob.first.nome)} veio em dobro'
                     : cob.first.tipo == 'acima'
-                        ? '${cob.first.nome} veio acima do normal'
-                        : '${cob.first.nome}: assinatura nova',
+                        ? '${nomeCurto(cob.first.nome)} veio acima do normal'
+                        : '${nomeCurto(cob.first.nome)}: assinatura nova',
                 () => abrir(const TelaAnalises()),
               ),
             if (r.cartao != 0)

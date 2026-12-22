@@ -10,6 +10,8 @@ import 'formato.dart';
 import 'pdf_texto.dart';
 import 'perfis.dart';
 import 'telas/ajuda.dart';
+import 'telas/boas_vindas.dart';
+import 'telas/copia.dart';
 import 'telas/editar.dart';
 import 'telas/importar.dart';
 import 'telas/lancamentos.dart';
@@ -94,8 +96,14 @@ class _CasaState extends State<Casa> {
       final h = DateTime.now();
       if (u != null && (u.$1 * 12 + u.$2) < (h.year * 12 + h.month)) widget.estado.irPara(u.$1, u.$2);
     });
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) mostrarTourSePreciso(context, widget.estado.banco);
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      final e = widget.estado;
+      // escolhas das boas-vindas (onde guardar; trazer dados de uma cópia)
+      if (await aplicarEscolhaInicial(e.banco) && mounted) {
+        await Navigator.of(context)
+            .push(MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaCopia())));
+      }
+      if (mounted) mostrarTourSePreciso(context, e.banco);
     });
   }
 

@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:minhas_financas/banco.dart';
 import 'package:minhas_financas/cores.dart';
+import 'package:minhas_financas/telas/boas_vindas.dart';
 import 'package:minhas_financas/estado.dart';
 import 'package:minhas_financas/faturas.dart';
 import 'package:minhas_financas/importador.dart';
@@ -184,6 +185,8 @@ void main() {
     await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: EstadoScope(estado: est, child: const TelaAnalises())));
     await foto(t, '12-analises');
+    await t.drag(find.byType(ListView).first, const Offset(0, -1400));
+    await foto(t, '12b-analises-contas');
     await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: EstadoScope(estado: est, child: const TelaCopia())));
     await foto(t, '13-copia');
@@ -219,5 +222,11 @@ void main() {
     await foto(t, '23-resumo-sem-categoria');
     await t.tap(find.textContaining('sem categoria').first);
     await foto(t, '24-lancamentos-sem-categoria');
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
+        home: TelaBoasVindas(aoTerminar: (_) {})));
+    await t.enterText(find.byType(TextField), 'Bia');
+    await foto(t, '25-boas-vindas');
+    await t.tap(find.text('Continuar'));
+    await foto(t, '26-boas-vindas-onde-guardar');
   });
 }

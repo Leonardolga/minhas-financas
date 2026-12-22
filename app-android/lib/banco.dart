@@ -716,6 +716,46 @@ class Banco {
     return r;
   }
 
+  /// Até a 0.3.5 o leitor de PDF do celular colava palavras de alguns extratos ("DÉBITOAUTOMÁTICO").
+  /// Ao importar o mesmo extrato de novo, o lançamento antigo (mesma data, valor e tipo, mesmas letras
+  /// sem contar os espaços) ganha o texto certo e a chave nova, e não entra repetido. Se estava em
+  /// "Outras", a categoria é sugerida de novo. Devolve quantos foram consertados.
+  Future<int> consertarColados(List<Transacao> ts, List<String> chaves) async {
+    String sem(String s) => s.replaceAll(RegExp(r'\s+'), '');
+    var n = 0;
+    final usados = <int>{};
+    for (var i = 0; i < ts.length; i++) {
+      final t = ts[i];
+      final desc = t.descricao.trim();
+      final l = await db.rawQuery(
+          'SELECT l.id, l.descricao, c.nome FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id '
+          'WHERE l.data = ? AND l.valor = ? AND l.tipo = ?',
+          [_iso(t.data), double.parse(t.valor.abs().toStringAsFixed(2)), t.tipo]);
+      for (final x in l) {
+        final id = x['id'] as int;
+        final antiga = x['descricao'] as String;
+        if (usados.contains(id) || antiga == desc || sem(antiga) != sem(desc)) continue;
+        final (forma, pessoa) = classificarForma(desc);
+        await db.update(
+            'lancamentos',
+            {
+              'descricao': desc,
+              'chave': chaves[i],
+              'forma': forma,
+              'pessoa': pessoa,
+              if ((x['nome'] as String).startsWith('Outras')) 'categoria_id': await categoriaPara(desc, t.tipo),
+            },
+            where: 'id = ?',
+            whereArgs: [id],
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+        usados.add(id);
+        n++;
+        break;
+      }
+    }
+    return n;
+  }
+
   /// Grava os lançamentos importados (os que já existem são pulados). Devolve quantos entraram.
   Future<int> importar(List<(Transacao, String chave, int categoriaId)> itens, String origem, {int? contaId}) async {
     var n = 0;

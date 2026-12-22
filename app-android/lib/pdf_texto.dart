@@ -89,7 +89,10 @@ bool pdfIniciado = false;
 Future<void> Function() iniciarPdf = pdfrxInitialize;
 
 /// Lê as letras de cada página do PDF.
-Future<List<PaginaPdf>> lerPdf(Uint8List bytes) async {
+/// [espacosSemLargura]: extratos do Itaú baixados pelo app do banco trazem TODOS os espaços com largura
+/// zero; nesses, uma página sem nenhum espaço com largura conta os de largura zero. Nas faturas não:
+/// lá o pdfium inventa espaços de largura zero no meio das palavras.
+Future<List<PaginaPdf>> lerPdf(Uint8List bytes, {bool espacosSemLargura = false}) async {
   if (!pdfIniciado) {
     await iniciarPdf();
     pdfIniciado = true;
@@ -101,12 +104,24 @@ Future<List<PaginaPdf>> lerPdf(Uint8List bytes) async {
       final t = await p.loadText();
       final letras = <Letra>[];
       if (t != null) {
+        // há PDFs (extrato do Itaú baixado pelo app do banco) em que TODOS os espaços vêm com largura zero:
+        // nesses, os espaços de largura zero são os de verdade
+        var algumLargo = !espacosSemLargura;
+        for (var i = 0; !algumLargo && i < t.fullText.length && i < t.charRects.length; i++) {
+          if (t.fullText[i] == ' ' && t.charRects[i].right - t.charRects[i].left > 0.01) {
+            algumLargo = true;
+            break;
+          }
+        }
         for (var i = 0; i < t.fullText.length && i < t.charRects.length; i++) {
           final c = t.fullText[i];
           if (c.trim().isEmpty) {
-            // espaço de verdade (o pdfium também inventa espaços, com largura zero: esses não contam)
+            // espaço de verdade (quando a página tem espaços com largura, os de largura zero são
+            // inventados pelo pdfium e não contam)
             final r = t.charRects[i];
-            if (c == ' ' && letras.isNotEmpty && r.right - r.left > 0.01) letras.last.espacoDepois = true;
+            if (c == ' ' && letras.isNotEmpty && (!algumLargo || r.right - r.left > 0.01)) {
+              letras.last.espacoDepois = true;
+            }
             continue;
           }
           final r = t.charRects[i];

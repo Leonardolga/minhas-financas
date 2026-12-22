@@ -71,8 +71,12 @@ class TituloComMes extends StatelessWidget {
   const TituloComMes(this.titulo, this.mes, {super.key});
   final String titulo, mes;
   @override
-  Widget build(BuildContext context) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(titulo),
-        Text(mes, style: Theme.of(context).textTheme.bodySmall),
-      ]);
+  Widget build(BuildContext context) => FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(titulo, maxLines: 1),
+          Text(mes, maxLines: 1, style: Theme.of(context).textTheme.bodySmall),
+        ]),
+      );
 }

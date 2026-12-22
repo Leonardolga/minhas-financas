@@ -41,9 +41,10 @@ class TelaAnalises extends StatelessWidget {
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Expanded(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(a),
+              Text(a, maxLines: 2, overflow: TextOverflow.ellipsis),
               if (sub != null) Text(sub, style: t.bodySmall),
             ])),
+            const SizedBox(width: 12),
             Text(b, style: const TextStyle(fontWeight: FontWeight.w600)),
           ]),
         );
@@ -77,7 +78,7 @@ class TelaAnalises extends StatelessWidget {
                 if (!s.hasData) const LinearProgressIndicator(),
                 if (s.hasData && s.data!.isEmpty) const Text('Nada estranho nas cobranças deste mês. 👍'),
                 for (final cb in s.data ?? const <Cobranca>[])
-                  linha('${cb.tipo == 'dobro' ? '⚠️' : cb.tipo == 'acima' ? '📈' : '🆕'} ${cb.nome}', brl(cb.valor),
+                  linha('${cb.tipo == 'dobro' ? '⚠️' : cb.tipo == 'acima' ? '📈' : '🆕'} ${nomeCurto(cb.nome)}', brl(cb.valor),
                       sub: '${cb.texto} · ${cb.categoria}'),
               ]),
             ),
@@ -103,7 +104,7 @@ class TelaAnalises extends StatelessWidget {
             ]),
             secao('🔁 Contas que se repetem', [
               if (i.fixas.isEmpty) const Text('Aparecem aqui as saídas que vieram em pelo menos 2 dos últimos 3 meses.'),
-              for (final f in i.fixas.take(10)) linha(f.$1, brl(f.$2)),
+              for (final f in i.fixas.take(10)) linha(nomeCurto(f.$1), brl(f.$2)),
               if (i.fixas.isNotEmpty)
                 linha('Total por mês', brl(i.fixas.fold<double>(0, (a, f) => a + f.$2))),
             ]),

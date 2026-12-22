@@ -13,6 +13,7 @@ import 'cartao.dart';
 import 'contas.dart';
 import 'copia.dart';
 import 'graficos.dart';
+import 'empresas.dart';
 import 'lancamentos.dart';
 
 /// Cores das fatias, sempre na mesma ordem (maior gasto = 1ª cor). O resto vira "Outras".
@@ -94,6 +95,7 @@ class _Avisos extends StatelessWidget {
           cobrancasParaConferir(e.banco, e.ano, e.mes),
           lembrarCopia(e.banco),
           e.banco.lancamentos(e.ano, e.mes, contaId: e.contaId),
+          e.banco.reconhecerEmpresas(),
         ]),
         builder: (c, s) {
           if (!s.hasData) return const SizedBox.shrink();
@@ -106,7 +108,16 @@ class _Avisos extends StatelessWidget {
           final semCat = (s.data![4] as List<Lancamento>).where(semCategoria).length;
           void abrir(Widget t) =>
               Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: t)));
+          final reconhecidos = (s.data![5] as List).length;
           final linhas = <Widget>[
+            if (reconhecidos > 0)
+              _LinhaAviso(
+                Icons.storefront_outlined,
+                corAtencao(context),
+                reconhecidos == 1 ? 'Reconheci a empresa de 1 gasto' : 'Reconheci as empresas de $reconhecidos gastos',
+                'Estavam em "Outras" ou PIX. Toque para conferir e aplicar',
+                () => abrir(const TelaEmpresas()),
+              ),
             if (semCat > 0)
               _LinhaAviso(
                 Icons.label_off_outlined,

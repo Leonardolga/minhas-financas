@@ -46,3 +46,37 @@ def test_zip_sem_app_e_recusado(tmp_path):
     import pytest
     with pytest.raises(ValueError):
         A.aplicar_zip(_zip({"leia.txt": "x"}), tmp_path, tmp_path / ".versoes")
+
+
+def test_baixa_so_o_que_mudou(tmp_path, monkeypatch):
+    import json
+    (tmp_path / "app.py").write_bytes(b"velho")
+    (tmp_path / "empresas.bin").write_bytes(b"base")
+    remoto = {"app.py": b"novo", "empresas.bin": b"base", "sub/x.py": b"x", "perfis/Ana/f.db": b"ATAQUE", "../fora": b"x"}
+    pedidos = []
+
+    def pedir(url, token, accept):
+        if "/commits/" in url:
+            return b'{"sha": "c1"}'
+        if "/git/trees/c1" in url:
+            return json.dumps({"tree": [{"path": n, "type": "blob", "sha": A._sha_git(c)}
+                                        for n, c in remoto.items()]}).encode()
+        nome = url.split("/c1/", 1)[1]
+        pedidos.append(nome)
+        return remoto[nome]
+
+    monkeypatch.setattr(A, "_pedir", pedir)
+    novos = A.baixar_mudados({"repo": "a/b", "token": ""}, tmp_path)
+    assert sorted(pedidos) == ["app.py", "sub/x.py"]
+    assert A._gravar(novos, tmp_path, tmp_path / ".versoes" / "1") == 2
+    assert (tmp_path / "app.py").read_bytes() == b"novo"
+    assert (tmp_path / ".versoes" / "1" / "app.py").read_bytes() == b"velho"
+    assert not (tmp_path / "perfis").exists()
+
+    monkeypatch.setitem(remoto, "app.py", b"novissimo")
+    monkeypatch.setattr(A, "_sha_git", lambda c, real=A._sha_git: "x" if c == b"novissimo" else real(c))
+    remoto_quebrado = lambda url, t, a: pedir(url, t, a)[:-1] if url.endswith("app.py") else pedir(url, t, a)  # noqa: E731
+    monkeypatch.setattr(A, "_pedir", remoto_quebrado)
+    import pytest
+    with pytest.raises(ValueError):
+        A.baixar_mudados({"repo": "a/b", "token": ""}, tmp_path)

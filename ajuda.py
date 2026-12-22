@@ -221,6 +221,11 @@ FAQ = [
     ("Categorias", "Como corrijo a categoria de um gasto?",
      "Em **📒 Lançamentos**, clique na linha do gasto. Embaixo da tabela aparece o formulário: troque a "
      "categoria e clique em **Salvar**."),
+    ("Categorias", "Como o app sabe a categoria de uma loja que nunca vi?",
+     "Primeiro valem as suas regras. Se nenhuma serve, ele procura o nome numa lista de empresas feita com os "
+     "dados públicos da **Receita Federal**, que vem dentro do app: **nada do seu extrato vai para a internet**. "
+     "Se o nome é claro, a categoria já vem certa; se há dúvida, vira só um palpite para você confirmar. Pessoas e "
+     "nomes vagos ficam em Outras ou PIX. Se errar, troque a categoria e crie uma regra: ela passa a valer antes."),
     ("Categorias", "O que é \"Outras despesas\"?",
      "São os gastos que o app não soube classificar. O menu mostra quantos há no mês, e em **📒 Lançamentos** "
      "o botão **Revisar** mostra só esses."),

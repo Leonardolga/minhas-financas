@@ -3,7 +3,7 @@ name: App Android
 on:
   push:
     branches: [main]
-    paths: ["app-android/**", ".github/workflows/android.yml"]
+    paths: ["app-android/**", "empresas.bin", ".github/workflows/android.yml"]
   workflow_dispatch:
 
 permissions:
@@ -28,9 +28,10 @@ jobs:
       - name: Testes
         run: |
           sudo apt-get install -y libsqlite3-dev >/dev/null
+          mkdir -p assets && cp ../empresas.bin assets/
           flutter pub get
           flutter analyze
-          flutter test test/formato_regras_test.dart test/banco_test.dart test/importador_test.dart test/faturas_test.dart test/copia_test.dart test/formas_test.dart test/contas_test.dart test/graficos_test.dart
+          flutter test test/formato_regras_test.dart test/banco_test.dart test/importador_test.dart test/faturas_test.dart test/copia_test.dart test/formas_test.dart test/contas_test.dart test/graficos_test.dart test/empresas_test.dart
       - name: Chave de assinatura
         id: chave
         env:

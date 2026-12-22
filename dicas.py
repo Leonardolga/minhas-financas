@@ -2,6 +2,7 @@
 Tudo é calculado no próprio computador, sem internet."""
 from collections import defaultdict
 
+import empresas
 from importador import normalizar_texto
 
 # palavras do nome -> (categoria do palpite, explicação)
@@ -74,6 +75,9 @@ def pistas(descricao, valor, data, categorias, historico=(), parcela="", forma=N
     """Devolve (palpite ou None, lista de pistas em texto curto)."""
     textos = []
     palpite, motivo = palpite_pelo_nome(descricao, categorias)
+    empresa = empresas.consultar(descricao)  # "CACAU SHOW" é chocolate, não um show: o nome inteiro vale mais
+    if empresa and empresa.categoria in categorias and (empresa.claro or not palpite):
+        palpite, motivo = empresa.categoria, empresa.motivo
     if motivo:
         textos.append(motivo)
     n = recorrencia(descricao, historico, valor)

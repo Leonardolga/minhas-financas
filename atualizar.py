@@ -8,12 +8,13 @@ em .versoes/<versão antiga>/ para dar para voltar atrás.
 Sem internet, sem acesso ao repositório ou com qualquer erro, não faz nada (só anota em atualizacao.log)
 e o app abre normalmente com a versão atual.
 """
+import hashlib
 import io
 import json
 import shutil
 import sys
-import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 import zipfile
 from datetime import datetime
@@ -100,42 +101,78 @@ def _log(msg):
         pass
 
 
+def _caminho_seguro(nome):
+    """Caminho relativo dentro da pasta do app, ou None se for perigoso ou protegido."""
+    partes = nome.split("/")
+    if any(p in ("..", ".", "") or "\\" in p or ":" in p for p in partes):
+        return None
+    rel = Path(*partes)
+    return None if _protegido(rel) else rel
+
+
+def _gravar(novos: dict, destino: Path, pasta_guarda: Path):
+    """Copia {caminho relativo: conteúdo} para destino, guardando os arquivos substituídos. Devolve quantos mudaram."""
+    destino = Path(destino).resolve()
+    mudados = 0
+    for rel, conteudo in novos.items():
+        alvo = destino / rel
+        if alvo.exists() and alvo.read_bytes() == conteudo:
+            continue
+        # a base de empresas é grande e vem inteira de novo a cada troca: não guarda cópia da antiga
+        if alvo.exists() and rel.name != "empresas.bin":
+            guarda = pasta_guarda / rel
+            guarda.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(alvo, guarda)
+        alvo.parent.mkdir(parents=True, exist_ok=True)
+        alvo.write_bytes(conteudo)
+        mudados += 1
+    return mudados
+
+
 def aplicar_zip(conteudo: bytes, destino: Path, pasta_guarda: Path):
     """Copia os arquivos do .zip (formato do GitHub: uma pasta raiz) para destino.
     Guarda em pasta_guarda os arquivos que serão substituídos. Devolve quantos arquivos mudaram."""
-    destino = Path(destino).resolve()
-    with tempfile.TemporaryDirectory() as tmp:
-        tmp = Path(tmp)
-        with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
-            novos = {}
-            for info in z.infolist():
-                if info.is_dir():
-                    continue
-                partes = Path(info.filename).parts[1:]  # tira a pasta raiz "dono-repo-commit/"
-                if not partes or any(p in ("..", "") for p in partes) or Path(info.filename).is_absolute():
-                    continue
-                rel = Path(*partes)
-                if _protegido(rel):
-                    continue
-                arq = tmp / rel
-                arq.parent.mkdir(parents=True, exist_ok=True)
-                arq.write_bytes(z.read(info))
-                novos[rel] = arq
-        if "app.py" not in {str(r) for r in novos}:
-            raise ValueError("o pacote baixado não parece ser o programa (sem app.py)")
-        mudados = 0
-        for rel, arq in novos.items():
-            alvo = destino / rel
-            if alvo.exists() and alvo.read_bytes() == arq.read_bytes():
+    novos = {}
+    with zipfile.ZipFile(io.BytesIO(conteudo)) as z:
+        for info in z.infolist():
+            if info.is_dir() or "/" not in info.filename:
                 continue
-            if alvo.exists():
-                guarda = pasta_guarda / rel
-                guarda.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(alvo, guarda)
-            alvo.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(arq, alvo)
-            mudados += 1
-        return mudados
+            rel = _caminho_seguro(info.filename.split("/", 1)[1])  # tira a pasta raiz "dono-repo-commit/"
+            if rel:
+                novos[rel] = z.read(info)
+    if Path("app.py") not in novos:
+        raise ValueError("o pacote baixado não parece ser o programa (sem app.py)")
+    return _gravar(novos, destino, pasta_guarda)
+
+
+def _sha_git(conteudo: bytes):
+    """O mesmo código que o GitHub usa para identificar o conteúdo de um arquivo."""
+    return hashlib.sha1(b"blob %d\0" % len(conteudo) + conteudo).hexdigest()
+
+
+def baixar_mudados(cfg, destino: Path):
+    """Baixa só os arquivos que são diferentes dos daqui (a base de empresas tem uns 30 MB e quase nunca muda).
+    Devolve {caminho relativo: conteúdo}; nada é gravado, para não deixar o programa pela metade."""
+    api = f"https://api.github.com/repos/{cfg['repo']}"
+    commit = json.loads(_pedir(f"{api}/commits/{RAMO}", cfg["token"], "application/vnd.github+json"))["sha"]
+    arvore = json.loads(_pedir(f"{api}/git/trees/{commit}?recursive=1", cfg["token"], "application/vnd.github+json"))
+    arquivos = {a["path"]: a["sha"] for a in arvore["tree"] if a["type"] == "blob"}
+    if arvore.get("truncated") or "app.py" not in arquivos:
+        raise ValueError("lista de arquivos incompleta")
+    novos = {}
+    for nome, sha in arquivos.items():
+        rel = _caminho_seguro(nome)
+        if not rel:
+            continue
+        alvo = Path(destino) / rel
+        if alvo.exists() and _sha_git(alvo.read_bytes()) == sha:
+            continue
+        url = f"https://raw.githubusercontent.com/{cfg['repo']}/{commit}/{urllib.parse.quote(nome)}"
+        conteudo = _pedir(url, cfg["token"], "*/*")
+        if _sha_git(conteudo) != sha:
+            raise ValueError(f"{nome} chegou incompleto")
+        novos[rel] = conteudo
+    return novos
 
 
 def atualizar(forcar=False):
@@ -148,9 +185,13 @@ def atualizar(forcar=False):
         remota = versao_remota(cfg)
         if not mais_nova(remota, local):
             return "em_dia", f"Você já está na versão mais nova ({local})."
-        url = f"https://api.github.com/repos/{cfg['repo']}/zipball/{RAMO}"
-        conteudo = _pedir(url, cfg["token"], "application/vnd.github+json")
-        n = aplicar_zip(conteudo, PASTA_APP, PASTA_VERSOES / local)
+        try:
+            n = _gravar(baixar_mudados(cfg, PASTA_APP), PASTA_APP, PASTA_VERSOES / local)
+        except Exception as e:  # plano B: o pacote inteiro
+            _log(f"Baixando o pacote inteiro ({e})")
+            url = f"https://api.github.com/repos/{cfg['repo']}/zipball/{RAMO}"
+            conteudo = _pedir(url, cfg["token"], "application/vnd.github+json")
+            n = aplicar_zip(conteudo, PASTA_APP, PASTA_VERSOES / local)
         msg = f"Atualizado da versão {local} para {remota} ({n} arquivos)."
         _log(msg)
         return "atualizado", msg

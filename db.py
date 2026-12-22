@@ -1193,6 +1193,46 @@ class Banco:
         with self._conexao() as con:
             return self._sugerir(con, descricao, tipo)
 
+    @staticmethod
+    def _categoria_da_empresa(con, descricao):
+        """Categoria pela base de empresas (empresas.py), se ela for clara e a categoria existir no perfil."""
+        import empresas
+
+        e = empresas.consultar(descricao)
+        if not e or not e.claro:
+            return None
+        r = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = 'saida'", (e.categoria,)).fetchone()
+        return r[0] if r else None
+
+    def reconhecer_empresas(self):
+        """Gastos já lançados que ficaram em Outras ou PIX e que hoje cairiam na categoria de uma empresa
+        conhecida. Não muda nada: devolve [{origem, id, data, descricao, valor, categoria_id, categoria}]."""
+        achados = []
+        with self._conexao() as con:
+            nomes = dict(con.execute("SELECT id, nome FROM categorias").fetchall())
+            paradas = [i for i, n in con.execute("SELECT id, nome FROM categorias WHERE tipo = 'saida'")
+                       if n in ("Outras despesas", "PIX")]
+            for origem in ("lancamentos", "fatura_itens"):
+                so_saida = " AND tipo = 'saida'" if origem == "lancamentos" else ""
+                marcas = ",".join("?" * len(paradas))
+                for i, data_, desc, valor, atual in con.execute(
+                        f"SELECT id, data, descricao, valor, categoria_id FROM {origem}"
+                        f" WHERE categoria_id IN ({marcas}){so_saida} ORDER BY data DESC", paradas).fetchall():
+                    novo = self._categoria_da_empresa(con, desc)
+                    # _sugerir manda: se há regra da pessoa para esta descrição, ela já decidiu
+                    if novo and novo != atual and self._sugerir(con, desc, "saida") == novo:
+                        achados.append({"origem": origem, "id": i, "data": data_, "descricao": desc, "valor": valor,
+                                        "categoria_id": novo, "categoria": nomes[novo]})
+        return achados
+
+    def aplicar_empresas(self, achados):
+        """Grava as categorias de reconhecer_empresas(). Devolve quantos mudaram."""
+        with self._conexao() as con:
+            for a in achados:
+                tabela = "fatura_itens" if a["origem"] == "fatura_itens" else "lancamentos"
+                con.execute(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?", (a["categoria_id"], a["id"]))
+        return len(achados)
+
     def _sugerir(self, con, descricao, tipo, ignorar_internos=False):
         """Usa a regra mais específica (padrão mais longo) que casa com a descrição."""
         from importador import classificar_forma, normalizar, normalizar_texto
@@ -1226,6 +1266,10 @@ class Banco:
         ).fetchall()
         for padrao, cid, automatica in regras:
             if (padrao in desc) if automatica == 1 else regra_casa(padrao, desc):
+                return cid
+        if tipo == "saida":  # nenhuma regra: vê se é empresa conhecida (só quando não há dúvida do setor)
+            cid = self._categoria_da_empresa(con, descricao)
+            if cid:
                 return cid
         padrao = "Outras receitas" if tipo == "entrada" else "Outras despesas"
         if classificar_forma(descricao)[0] == "PIX":

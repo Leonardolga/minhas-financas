@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
+import 'empresas.dart';
 import 'faturas.dart';
 import 'formas.dart';
 import 'formato.dart';
@@ -536,9 +537,67 @@ class Banco {
     }
     final r = await sugerirCategoria(descricao, tipo);
     if (r != null) return r;
+    if (tipo == 'saida') {
+      // nenhuma regra: vê se é empresa conhecida (só quando não há dúvida do setor)
+      final emp = (await empresas())?.consultar(descricao);
+      if (emp != null && emp.claro) {
+        final id = await porNome(emp.categoria);
+        if (id != null) return id;
+      }
+    }
     final id = await porNome(forma == 'PIX' ? 'PIX' : (tipo == 'entrada' ? 'Outras receitas' : 'Outras despesas'));
     if (id != null) return id;
     return (await db.query('categorias', where: 'tipo = ?', whereArgs: [tipo], limit: 1)).first['id'] as int;
+  }
+
+  // ---------------------------------------------------------------- base de empresas
+  /// De onde vem a base (os testes trocam).
+  Future<BaseEmpresas?> Function() empresas = BaseEmpresas.doApp;
+
+  /// Categoria provável de uma empresa que o app não tem certeza (para mostrar como palpite).
+  Future<int?> palpiteEmpresa(String descricao) async {
+    final emp = (await empresas())?.consultar(descricao);
+    if (emp == null) return null;
+    final l = await db.query('categorias', where: "nome = ? AND tipo = 'saida'", whereArgs: [emp.categoria]);
+    return l.isEmpty ? null : l.first['id'] as int;
+  }
+
+  /// Gastos já lançados em Outras ou PIX que hoje cairiam na categoria de uma empresa conhecida.
+  /// Não muda nada: a pessoa confirma e aplicarEmpresas grava.
+  Future<List<(Lancamento, Categoria)>> reconhecerEmpresas() async {
+    final base = await empresas();
+    if (base == null || await config('empresas_dispensado') != null) return const [];
+    final cats = {for (final c in await categorias('saida')) c.id: c};
+    final achados = <(Lancamento, Categoria)>[];
+    for (final c in cats.values.where((c) => c.nome == 'Outras despesas' || c.nome == 'PIX')) {
+      final linhas = await db.query('lancamentos', where: "categoria_id = ? AND tipo = 'saida'", whereArgs: [c.id]);
+      for (final l in linhas) {
+        final desc = l['descricao'] as String;
+        final emp = base.consultar(desc);
+        if (emp == null || !emp.claro) continue;
+        final novo = cats[await categoriaPara(desc, 'saida')];
+        if (novo == null || novo.id == c.id || novo.nome != emp.categoria) continue; // regra da pessoa manda
+        achados.add((
+          Lancamento(
+              id: l['id'] as int,
+              data: DateTime.parse(l['data'] as String),
+              descricao: desc,
+              valor: (l['valor'] as num).toDouble(),
+              tipo: 'saida',
+              categoriaId: c.id,
+              categoria: c.nome),
+          novo
+        ));
+      }
+    }
+    achados.sort((a, b) => b.$1.data.compareTo(a.$1.data));
+    return achados;
+  }
+
+  Future<void> aplicarEmpresas(List<(Lancamento, Categoria)> escolhidos) async {
+    for (final (l, c) in escolhidos) {
+      await mudarCategoria([l.id!], c.id);
+    }
   }
 
   // ---------------------------------------------------------------- titular (nomes internos)

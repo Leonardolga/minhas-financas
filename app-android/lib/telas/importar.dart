@@ -241,6 +241,9 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         (ext.ehPoupanca(t) && poup != null) ? poup.id : await widget.banco.categoriaPara(t.descricao, t.tipo)
     ];
     _todas = {for (final c in await widget.banco.categorias()) c.id: c};
+    for (var i = 0; i < ts.length; i++) {
+      if (_outras(i) && ts[i].tipo == 'saida') _palpites[i] = await widget.banco.palpiteEmpresa(ts[i].descricao);
+    }
     setState(() => _pronto = true);
   }
 
@@ -263,11 +266,15 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     return nome;
   }
 
+  final _palpites = <int, int?>{}; // empresa parecida na base: só sugestão, a pessoa confirma
+  Categoria? _palpite(int i) => _outras(i) ? _todas[_palpites[i]] : null;
+
   bool _outras(int i) => _todas[_cats[i]]?.nome.startsWith('Outras') ?? false;
 
   Future<void> _trocar(int i) async {
     final t = widget.extrato.transacoes[i];
     final opcoes = _todas.values.where((c) => c.tipo == t.tipo).toList()..sort((a, b) => a.nome.compareTo(b.nome));
+    final palpite = _palpite(i);
     final escolhida = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
@@ -276,6 +283,13 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         initialChildSize: .6,
         builder: (c, sc) => ListView(controller: sc, children: [
           ListTile(title: Text(t.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
+          if (palpite != null)
+            ListTile(
+              leading: Text(palpite.icone, style: const TextStyle(fontSize: 22)),
+              title: Text('${palpite.nome} (palpite)', style: const TextStyle(fontWeight: FontWeight.w600)),
+              subtitle: const Text('Há empresa com nome parecido neste setor'),
+              onTap: () => Navigator.pop(c, palpite.id),
+            ),
           for (final o in opcoes)
             ListTile(
               leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
@@ -390,7 +404,8 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
           ListTile(
             leading: CircleAvatar(child: Text(iconeCategoria(_todas[_cats[i]]?.nome ?? ''))),
             title: Text(ts[i].descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text('${dataCurta(ts[i].data)} · ${_todas[_cats[i]]?.nome ?? ''}',
+            subtitle: Text('${dataCurta(ts[i].data)} · ${_todas[_cats[i]]?.nome ?? ''}'
+                '${_palpite(i) == null ? '' : ' · palpite: ${_palpite(i)!.nome}'}',
                 style: TextStyle(
                     color: _outras(i) ? Theme.of(context).colorScheme.tertiary : null,
                     fontWeight: _outras(i) ? FontWeight.w600 : null)),

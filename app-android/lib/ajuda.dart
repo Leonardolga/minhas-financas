@@ -34,8 +34,12 @@ const perguntas = [
   ('Como importo a fatura do cartão?',
       'Importe o PDF da fatura pelo mesmo botão. A do Itaú é lida direto. De outros bancos, confira a soma com '
           'o total da fatura e marque "Conferi" antes de importar.'),
+  ('Como o app sabe a categoria de uma loja nova?',
+      'Primeiro valem as suas regras. Depois ele procura o nome numa lista de empresas feita com os dados públicos '
+          'da Receita Federal, que vem dentro do app: nada do seu extrato vai para a internet. Na dúvida, mostra '
+          'só um palpite para você confirmar.'),
   ('Por que um lançamento caiu em "Outras"?',
-      'Nenhuma regra reconheceu a descrição. Toque nele, escolha a categoria e ligue "Lembrar": da próxima vez '
+      'Nenhuma regra nem a lista de empresas reconheceu a descrição. Toque nele, escolha a categoria e ligue "Lembrar": da próxima vez '
           'já vem certo. Na importação, mudar um muda todos com a mesma descrição.'),
   ('Como mudo a categoria de vários de uma vez?',
       'Em Lançamentos, segure o dedo num lançamento para marcar, toque nos outros e use "Categoria" no topo. '

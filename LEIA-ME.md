@@ -55,10 +55,11 @@ App local para controlar entradas e saídas por categoria. Os dados ficam só no
 - **Importar › Fatura do cartão:** PDFs das faturas do cartão Itaú (uma por mês; pode escolher várias de uma vez). Cada fatura fica guardada em extratos/ano/mês do vencimento e aparece no **Painel › 💳 Cartão de crédito** do mês em que vence, com gráfico por categoria, evolução das faturas no ano e a lista de compras (categoria editável). Importar a mesma fatura de novo apenas a atualiza.
 - **Importar › Extrato do banco:** OFX, CSV ou Excel (.xlsx) de qualquer banco (Santander, Bradesco, Banco do Brasil, Caixa, Nubank, Itaú...) e PDF do Itaú. O OFX reconhece o banco pelo código e aceita arquivos em Windows-1252. Planilha de formato novo: na primeira vez o app pergunta quais colunas são data, descrição e valor, e guarda o formato. PIX, boleto, débito e o nome da pessoa são reconhecidos no jeito de escrever de cada banco. Você revisa as categorias antes de salvar, e o app aprende suas escolhas para as próximas vezes. Lançamentos já importados não entram duas vezes.
 - **Pasta de extratos:** cada extrato importado é guardado em `perfis/<nome>/extratos/ANO/MM - Mês/`. Se você soltar um extrato direto na pasta do app, o botão "Guardar nos extratos" na tela de importação move ele para a pasta do perfil aberto.
+- **Base de empresas (1.27):** o gasto que nenhuma regra reconhece é procurado pelo nome (ou CNPJ de MEI) em `empresas.bin`, um resumo de cerca de 32 MB dos dados públicos de CNPJ da Receita Federal. Nome claro ganha a categoria; nome duvidoso vira palpite em "Ajude a categorizar"; pessoa ou nome vago fica como estava. As regras da pessoa valem antes, e a consulta é toda no aparelho. Em Lançamentos, "Reconheci N gastos" oferece arrumar os antigos.
 
 ## Atualizações automáticas
 
-O código fica no GitHub (sem nenhum dado pessoal). Toda vez que o app abre pelo atalho, ele compara o arquivo `VERSAO` com o do GitHub e, se houver versão nova, baixa e troca só os arquivos do programa. Nunca mexe em `perfis/`, `config.json`, `regras_pessoais.json` nem nos backups. Os arquivos antigos ficam em `.versoes/<versão>/`. Sem internet, o app abre normalmente na versão atual. O que aconteceu fica anotado em `atualizacao.log`.
+O código fica no GitHub (sem nenhum dado pessoal). Toda vez que o app abre pelo atalho, ele compara o arquivo `VERSAO` com o do GitHub e, se houver versão nova, baixa e troca só os arquivos do programa que mudaram. Nunca mexe em `perfis/`, `config.json`, `regras_pessoais.json` nem nos backups. Os arquivos antigos ficam em `.versoes/<versão>/`. Sem internet, o app abre normalmente na versão atual. O que aconteceu fica anotado em `atualizacao.log`.
 
 - **Em outro computador:** baixe o código do GitHub (Code > Download ZIP), descompacte em Documentos e dê dois cliques em `iniciar.bat`. Não precisa instalar o Python.
 - **Repositório privado:** cada computador precisa de um token de leitura (Backup > Atualizações > Acesso ao repositório).
@@ -72,6 +73,16 @@ O código fica no GitHub (sem nenhum dado pessoal). Toda vez que o app abre pelo
 pip install -r requirements.txt pytest
 pytest tests
 ```
+
+**Renovar a base de empresas** (umas duas vezes por ano; baixa 6,5 GB e leva uns 40 min, em Linux ou WSL):
+
+```
+pip install duckdb numpy
+python scripts/montar_empresas.py /tmp/cnpj
+pytest tests/test_empresas.py
+```
+
+Depois rode os testes do app Android com o arquivo novo: `test/amostras/empresas.tsv` guarda respostas da base de dezembro/2026 e precisa ser refeito junto.
 
 ## Backup
 

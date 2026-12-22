@@ -440,6 +440,7 @@ def pagina_lancamentos():
     ano, mes = periodo()
     chave = f"lista_{st.session_state.get('perfil', '')}"
     celular = e_celular()
+    oferecer_empresas(b)
     filtrando = bool(st.session_state.get(f"{chave}_cats") or st.session_state.get(f"busca_{st.session_state.get('perfil', '')}"))
     filtros = st.expander("🔎 Buscar e filtrar", expanded=filtrando) if celular else st.container()
     with filtros:
@@ -1603,6 +1604,37 @@ def pagina_contas():
                 st.rerun()
             except ValueError as e:
                 st.error(str(e))
+
+
+def oferecer_empresas(b):
+    """Gastos antigos em Outras/PIX que a base de empresas reconhece: mostra e só muda se a pessoa mandar."""
+    if b.obter_config("empresas_dispensado"):
+        return
+    achados = b.reconhecer_empresas()
+    if not achados:
+        return
+    with st.expander(f"🏢 Reconheci {len(achados)} gasto(s) que estavam em Outras ou PIX", expanded=False):
+        st.caption("Pelo nome da empresa, usando os dados públicos da Receita Federal guardados no app. Nada do seu "
+                   "extrato sai deste aparelho. Desmarque o que não concordar; dá para trocar a categoria depois.")
+        tab = pd.DataFrame({
+            "Aplicar": True,
+            "Data": [date.fromisoformat(a["data"][:10]) for a in achados],
+            "Descrição": [a["descricao"] for a in achados],
+            "Valor": [brl(a["valor"]) for a in achados],
+            "Categoria": [visual.rotulo(a["categoria"]) for a in achados]})
+        editada = st.data_editor(tab, hide_index=True, width="stretch", key="empresas_tab",
+                                 disabled=["Data", "Descrição", "Valor", "Categoria"],
+                                 column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY")})
+        escolhidos = [a for a, sim in zip(achados, editada["Aplicar"]) if sim]
+        c1, c2 = st.columns([1, 1])
+        if c1.button(f"Aplicar em {len(escolhidos)}", type="primary", disabled=not escolhidos, width="stretch"):
+            n = b.aplicar_empresas(escolhidos)
+            st.session_state.pop("empresas_tab", None)
+            st.toast(f"{n} gasto(s) com categoria nova.", icon="✅")
+            st.rerun()
+        if c2.button("Não mostrar mais", width="stretch"):
+            b.definir_config("empresas_dispensado", 1)
+            st.rerun()
 
 
 def primeiros_passos(b, lancs, tem_dados):

@@ -131,7 +131,8 @@ class _CasaState extends State<Casa> {
                   label: const Text('Adicionar'),
                 )
               : null,
-          bottomNavigationBar: NavigationBar(
+          // a barra de baixo não cresce com a letra do sistema: com letra grande os nomes quebravam
+          bottomNavigationBar: MediaQuery.withNoTextScaling(child: NavigationBar(
             selectedIndex: _aba,
             onDestinationSelected: (i) => widget.estado.aba.value = i,
             destinations: const [
@@ -141,7 +142,7 @@ class _CasaState extends State<Casa> {
               NavigationDestination(icon: Icon(Icons.flag_outlined), selectedIcon: Icon(Icons.flag), label: 'Planejar'),
               NavigationDestination(icon: Icon(Icons.menu), label: 'Mais'),
             ],
-          ),
+          )),
         );
       }),
     );
@@ -239,5 +240,5 @@ ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) => The
       fontFamily: fonte,
       fontFamilyFallback: reserva,
       navigationBarTheme: const NavigationBarThemeData(
-          labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 11, fontWeight: FontWeight.w500))),
+          labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500))),
     );

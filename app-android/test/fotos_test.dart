@@ -131,9 +131,9 @@ void main() {
   }
 
   testWidgets('fotos das telas', (t) async {
-    // GRANDE: celular pequeno (360 dp) com letra grande nas configurações do Android
+    // GRANDE: celular pequeno (320 dp, "tamanho da exibição" aumentado) com letra grande no Android
     t.view.physicalSize = grande ? const Size(720, 1560) : const Size(1080, 2340);
-    t.view.devicePixelRatio = grande ? 2.0 : 2.75;
+    t.view.devicePixelRatio = grande ? 2.25 : 2.75;
     if (grande) t.platformDispatcher.textScaleFactorTestValue = 1.5;
     await preparar(t);
     ThemeData tema() => temaDoApp(escuro ? Brightness.dark : Brightness.light,

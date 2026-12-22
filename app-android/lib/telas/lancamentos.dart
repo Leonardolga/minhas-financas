@@ -22,6 +22,17 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
 
   bool get _marcando => _marcados.isNotEmpty;
   Estado? _e;
+  bool _dicaAberta = false; // a dica do "Sem categoria" some de vez quando a pessoa fecha ou já usou
+
+  Future<void> _carregarDica(Estado e) async {
+    final vista = await e.banco.config('dica_sem_categoria') != null;
+    if (mounted) setState(() => _dicaAberta = !vista);
+  }
+
+  Future<void> _fecharDica(Estado e) async {
+    setState(() => _dicaAberta = false);
+    await e.banco.definirConfig('dica_sem_categoria', '1');
+  }
 
   void _semCatMudou() => setState(() {});
 
@@ -32,6 +43,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     if (!identical(e, _e)) {
       _e?.soSemCategoria.removeListener(_semCatMudou);
       _e = e..soSemCategoria.addListener(_semCatMudou);
+      _carregarDica(e);
     }
   }
 
@@ -214,18 +226,23 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                   FiltroConta(e),
                 ]),
           ),
-          if (soSem && lista.isNotEmpty && !_marcando)
+          if (soSem && lista.isNotEmpty && !_marcando && _dicaAberta)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Card.filled(
-                margin: EdgeInsets.zero,
-                color: Theme.of(context).colorScheme.tertiaryContainer,
-                child: const Padding(
-                  padding: EdgeInsets.all(12),
-                  child: Text('Toque num lançamento para escolher a categoria. '
-                      'Para vários de uma vez, segure o dedo num deles, marque os outros e toque em "Categoria".'),
+              padding: const EdgeInsets.fromLTRB(16, 2, 8, 2),
+              child: Row(children: [
+                Icon(Icons.touch_app_outlined, size: 18, color: Theme.of(context).colorScheme.tertiary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text('Toque para escolher a categoria. Segure para marcar vários.',
+                      style: Theme.of(context).textTheme.bodySmall),
                 ),
-              ),
+                IconButton(
+                  tooltip: 'Fechar dica',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.close, size: 18),
+                  onPressed: () => _fecharDica(e),
+                ),
+              ]),
             ),
           Expanded(child: _lista(context, e, s.hasData, lista)),
         ]);
@@ -340,14 +357,17 @@ class _Linha extends StatelessWidget {
     ].join(' · ');
     final tile = ListTile(
       selected: marcado,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+      horizontalTitleGap: 10,
       leading: marcando
           ? Checkbox(value: marcado, onChanged: (_) => alternar())
-          : CircleAvatar(child: Text(iconeCategoria(l.categoria))),
-      title: Text(titulo, overflow: TextOverflow.ellipsis),
-      subtitle: Text(detalhes, overflow: TextOverflow.ellipsis),
+          : CircleAvatar(radius: 18, child: Text(iconeCategoria(l.categoria))),
+      // até 2 linhas: em tela estreita com letra grande, 1 linha mostrava só "PAGAME…"
+      title: Text(titulo, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: Text(detalhes, maxLines: 1, overflow: TextOverflow.ellipsis),
       trailing: Text(l.interna ? '⇄ ${brl(l.valor)}' : '${entrada ? '+' : '−'} ${brl(l.valor)}',
           style: TextStyle(
-              fontSize: 15,
+              fontSize: 14,
               fontWeight: FontWeight.w600,
               color: l.interna ? Theme.of(context).hintColor : (entrada ? corEntrada(context) : null))),
       onTap: marcando ? alternar : () => abrirEditor(context, e, l),

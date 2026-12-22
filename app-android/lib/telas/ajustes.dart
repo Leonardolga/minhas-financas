@@ -4,7 +4,7 @@ import '../cores.dart';
 
 import '../bloqueio.dart';
 
-const versaoApp = '0.3.4';
+const versaoApp = '0.3.5';
 
 class TelaAjustes extends StatefulWidget {
   const TelaAjustes({super.key});

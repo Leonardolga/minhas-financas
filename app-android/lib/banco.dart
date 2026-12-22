@@ -42,6 +42,9 @@ class Lancamento {
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 
+/// Ficou em "Outras despesas" ou "Outras receitas": a pessoa ainda precisa escolher a categoria.
+bool semCategoria(Lancamento l) => l.categoria.startsWith('Outras');
+
 class Regra {
   final int id;
   final String padrao;

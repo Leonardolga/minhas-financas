@@ -60,6 +60,8 @@ void main() {
       await l(5, 'Aluguel', 1350, 'Moradia');
       await l(6, 'Supermercado Bom Preço', 412.80, 'Mercado');
       await l(8, 'Uber', 23.50, 'Transporte');
+      await l(9, 'LOJA ZYX COMERCIO', 74.90, 'Outras despesas');
+      await l(17, 'PAG*QWERTY LTDA', 32.00, 'Outras despesas');
       await l(9, 'Padaria Central', 18.90, 'Alimentação');
       await l(10, 'Netflix', 44.90, 'Assinaturas');
       await l(12, 'Drogaria Saúde', 67.30, 'Farmácia');
@@ -210,5 +212,12 @@ void main() {
             child: FilledButton(onPressed: () => mostrarTour(c), child: const Text('tour')))))));
     await t.tap(find.text('tour'));
     await foto(t, '22-tour');
+    est.aba.value = 0;
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
+        home: Casa(estado: est)));
+    await t.pumpAndSettle();
+    await foto(t, '23-resumo-sem-categoria');
+    await t.tap(find.textContaining('sem categoria').first);
+    await foto(t, '24-lancamentos-sem-categoria');
   });
 }

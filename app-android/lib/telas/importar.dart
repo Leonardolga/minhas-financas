@@ -150,6 +150,8 @@ Future<void> abrirExtrato(BuildContext context, Estado estado, String nome, List
     final ultima = ext.transacoes.map((t) => t.data).reduce((a, b) => a.isAfter(b) ? a : b);
     estado.irPara(ultima.year, ultima.month);
     estado.mudou();
+    final sem = (await estado.banco.lancamentos(ultima.year, ultima.month)).where(semCategoria).length;
+    if (sem > 0) estado.verSemCategoria();
     if (context.mounted) Navigator.pop(context);
   }
 }

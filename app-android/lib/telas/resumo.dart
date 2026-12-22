@@ -93,6 +93,7 @@ class _Avisos extends StatelessWidget {
           e.banco.transferenciasEntreContas(),
           cobrancasParaConferir(e.banco, e.ano, e.mes),
           lembrarCopia(e.banco),
+          e.banco.lancamentos(e.ano, e.mes, contaId: e.contaId),
         ]),
         builder: (c, s) {
           if (!s.hasData) return const SizedBox.shrink();
@@ -102,9 +103,18 @@ class _Avisos extends StatelessWidget {
           final pares = s.data![1] as List<ParTransferencia>;
           final cob = s.data![2] as List<Cobranca>;
           final copia = s.data![3] as bool;
+          final semCat = (s.data![4] as List<Lancamento>).where(semCategoria).length;
           void abrir(Widget t) =>
               Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: t)));
           final linhas = <Widget>[
+            if (semCat > 0)
+              _LinhaAviso(
+                Icons.label_off_outlined,
+                corAtencao(context),
+                semCat == 1 ? '1 lançamento sem categoria' : '$semCat lançamentos sem categoria',
+                'Ficaram em "Outras". Toque para escolher a categoria',
+                e.verSemCategoria,
+              ),
             if (estouradas.isNotEmpty)
               _LinhaAviso(
                 Icons.warning_amber_rounded,

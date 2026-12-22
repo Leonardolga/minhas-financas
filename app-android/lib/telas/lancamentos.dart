@@ -21,6 +21,25 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
   final _marcados = <int>{};
 
   bool get _marcando => _marcados.isNotEmpty;
+  Estado? _e;
+
+  void _semCatMudou() => setState(() {});
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final e = EstadoScope.of(context);
+    if (!identical(e, _e)) {
+      _e?.soSemCategoria.removeListener(_semCatMudou);
+      _e = e..soSemCategoria.addListener(_semCatMudou);
+    }
+  }
+
+  @override
+  void dispose() {
+    _e?.soSemCategoria.removeListener(_semCatMudou);
+    super.dispose();
+  }
 
   Future<void> _escolherCategoriaFiltro(Estado e) async {
     final cats = await e.banco.categorias();
@@ -127,7 +146,10 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     return FutureBuilder<List<Lancamento>>(
       future: futuro,
       builder: (c, s) {
-        final lista = s.data ?? const <Lancamento>[];
+        final todos = s.data ?? const <Lancamento>[];
+        final soSem = e.soSemCategoria.value;
+        final nSem = todos.where(semCategoria).length;
+        final lista = soSem ? todos.where(semCategoria).toList() : todos;
         return Column(children: [
           if (_marcando)
             Material(
@@ -167,6 +189,15 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                 scrollDirection: Axis.horizontal,
                 padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
                 children: [
+                  if (nSem > 0 || soSem) ...[
+                    FilterChip(
+                      avatar: soSem ? null : const Icon(Icons.label_off_outlined, size: 18),
+                      label: Text('Sem categoria ($nSem)'),
+                      selected: soSem,
+                      onSelected: (v) => e.soSemCategoria.value = v,
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                   FilterChip(
                     label: Text(_anoTodo ? 'Ano de ${e.ano}' : 'Ano inteiro'),
                     selected: _anoTodo,
@@ -183,6 +214,19 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                   FiltroConta(e),
                 ]),
           ),
+          if (soSem && lista.isNotEmpty && !_marcando)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Card.filled(
+                margin: EdgeInsets.zero,
+                color: Theme.of(context).colorScheme.tertiaryContainer,
+                child: const Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text('Toque num lançamento para escolher a categoria. '
+                      'Para vários de uma vez, segure o dedo num deles, marque os outros e toque em "Categoria".'),
+                ),
+              ),
+            ),
           Expanded(child: _lista(context, e, s.hasData, lista)),
         ]);
       },
@@ -194,9 +238,12 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     if (lista.isEmpty) {
       final filtrado = _busca.isNotEmpty || _categoria != null || e.contaId != null;
       return ListView(children: [
-        filtrado
-            ? const Vazio('🔎', 'Nada encontrado', 'Tente outra busca ou tire os filtros.')
-            : Vazio('🧾', 'Nenhum lançamento ${_anoTodo ? 'neste ano' : 'neste mês'}',
+        if (e.soSemCategoria.value && !filtrado)
+          const Vazio('✅', 'Tudo categorizado', 'Nenhum lançamento ficou em "Outras" neste período.')
+        else if (filtrado)
+          const Vazio('🔎', 'Nada encontrado', 'Tente outra busca ou tire os filtros.')
+        else
+          Vazio('🧾', 'Nenhum lançamento ${_anoTodo ? 'neste ano' : 'neste mês'}',
                 'Toque em "+ Adicionar" para anotar um gasto ou importar o extrato do banco.'),
       ]);
     }

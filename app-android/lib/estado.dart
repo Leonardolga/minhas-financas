@@ -14,6 +14,15 @@ class Estado extends ChangeNotifier {
   int? contaId; // filtro "Conta" (null = todas)
   final aba = ValueNotifier<int>(0); // aba de baixo aberta (Resumo, Lançamentos, Planejar, Mais)
 
+  /// Lançamentos mostrando só os que ficaram em "Outras" (sem categoria).
+  final soSemCategoria = ValueNotifier<bool>(false);
+
+  /// Abre a aba Lançamentos já filtrada nos sem categoria.
+  void verSemCategoria() {
+    soSemCategoria.value = true;
+    aba.value = 1;
+  }
+
   void filtrarConta(int? id) {
     contaId = id;
     notifyListeners();

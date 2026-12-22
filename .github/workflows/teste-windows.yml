@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: [instalador/**, preparar.bat, iniciar.bat, abrir.vbs, requirements.txt, .github/workflows/teste-windows.yml]
+    paths: [instalador/**, preparar.bat, iniciar.bat, abrir.vbs, rodar.py, requirements.txt, .github/workflows/teste-windows.yml]
 
 jobs:
   preparar:
@@ -49,7 +49,7 @@ jobs:
       - name: App responde
         shell: pwsh
         run: |
-          $p = Start-Process .venv\Scripts\python.exe -ArgumentList "-m streamlit run app.py --server.port 8501 --server.address 127.0.0.1" -PassThru -RedirectStandardOutput app.log -RedirectStandardError app.err
+          $p = Start-Process .venv\Scripts\python.exe -ArgumentList "rodar.py run app.py --server.port 8501 --server.address 127.0.0.1" -PassThru -RedirectStandardOutput app.log -RedirectStandardError app.err
           $ok = $false
           for ($i = 0; $i -lt 45; $i++) { Start-Sleep 2; try { if ((Invoke-WebRequest http://127.0.0.1:8501/_stcore/health -UseBasicParsing).Content -eq 'ok') { $ok = $true; break } } catch {} }
           Get-Content app.log, app.err
@@ -97,7 +97,7 @@ jobs:
           if (Test-Path ferramentas\uv.exe) { 'ERRO: baixou o uv, nao usou o embutido'; exit 1 }
           if (-not (Test-Path .venv\requisitos-instalados.txt)) { 'ERRO: bibliotecas nao marcadas como instaladas'; exit 1 }
           & .venv\Scripts\python.exe -c "import streamlit; print('streamlit', streamlit.__version__)"
-          $p = Start-Process .venv\Scripts\python.exe -ArgumentList "-m streamlit run app.py --server.port 8501 --server.address 127.0.0.1" -PassThru -RedirectStandardOutput "$env:TEMP\app.log" -RedirectStandardError "$env:TEMP\app.err"
+          $p = Start-Process .venv\Scripts\python.exe -ArgumentList "rodar.py run app.py --server.port 8501 --server.address 127.0.0.1" -PassThru -RedirectStandardOutput "$env:TEMP\app.log" -RedirectStandardError "$env:TEMP\app.err"
           $ok = $false
           for ($i = 0; $i -lt 45; $i++) { Start-Sleep 2; try { if ((Invoke-WebRequest http://127.0.0.1:8501/_stcore/health -UseBasicParsing).Content -eq 'ok') { $ok = $true; break } } catch {} }
           Get-Content "$env:TEMP\app.log", "$env:TEMP\app.err"

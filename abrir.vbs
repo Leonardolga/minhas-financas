@@ -35,7 +35,7 @@ On Error GoTo 0
 Dim endereco
 endereco = "127.0.0.1"
 If CelularLigado() Then endereco = "0.0.0.0"
-sh.Run "cmd /c "".venv\Scripts\python atualizar.py & call preparar.bat & .venv\Scripts\python -m streamlit run app.py --server.port 8501 --server.address " & endereco & " --server.headless true --server.showEmailPrompt false --browser.gatherUsageStats false > app.log 2>&1""", 0, False
+sh.Run "cmd /c "".venv\Scripts\python atualizar.py & call preparar.bat & .venv\Scripts\python rodar.py run app.py --server.port 8501 --server.address " & endereco & " --server.headless true --server.showEmailPrompt false --browser.gatherUsageStats false > app.log 2>&1""", 0, False
 
 ' Espera o app responder (ate ~3 minutos, por causa da atualizacao e das bibliotecas).
 ' Se nao abrir, avisa e oferece abrir a preparacao com a janela visivel.

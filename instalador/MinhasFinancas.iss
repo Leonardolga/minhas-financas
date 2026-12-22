@@ -67,7 +67,7 @@ Filename: "{sys}\wscript.exe"; Parameters: """{app}\abrir.vbs"""; WorkingDir: "{
 
 [UninstallRun]
 ; desliga o app se estiver aberto (a pasta perfis, com os dados, NÃO é apagada)
-Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.Name -like 'python*' -and $_.CommandLine -like '*streamlit run app.py*8501*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "fecha"
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -Command ""Get-CimInstance Win32_Process | Where-Object {{ $_.Name -like 'python*' -and $_.CommandLine -like '*app.py*8501*' }} | ForEach-Object {{ Stop-Process -Id $_.ProcessId -Force }}"""; Flags: runhidden; RunOnceId: "fecha"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\.venv"

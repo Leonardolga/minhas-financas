@@ -468,7 +468,8 @@ def pagina_lancamentos():
         c_tipo, c_cat, c_forma = st.columns([1.3, 2, 1])
         tipo_f = c_tipo.segmented_control("Tipo", ["Todos", "Entradas", "Saídas"], default="Todos",
                                           key=f"{chave}_tipo") or "Todos"
-        cats_lista = sorted({l["categoria"] for l in lancs})
+        # todas as categorias, mesmo as que ainda não têm lançamento no período (antes só apareciam as usadas)
+        cats_lista = sorted({c["nome"] for c in b.listar_categorias()} | {l["categoria"] for l in lancs})
         for c in st.session_state.get(f"{chave}_cats", []):  # filtro vindo de outra página
             if c not in cats_lista:
                 cats_lista.append(c)

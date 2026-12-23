@@ -20,9 +20,8 @@ class TelaImportar extends StatelessWidget {
   final Estado estado;
 
   Future<(String, List<int>)?> _escolher(BuildContext context, List<String> extensoes) async {
-    final r = await FilePicker.pickFiles(type: FileType.any);
-    if (r.isEmpty) return null;
-    final f = r.single;
+    final f = await FilePicker.pickFile(type: FileType.any);
+    if (f == null) return null;
     final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
     if (!extensoes.contains(ext)) {
       if (context.mounted) {
@@ -34,10 +33,27 @@ class TelaImportar extends StatelessWidget {
     return (f.name, await f.xFile.readAsBytes());
   }
 
+  /// Um ou vários extratos (vários meses): abre a conferência de um por vez, do primeiro nome ao último.
   Future<void> _extrato(BuildContext context) async {
-    final a = await _escolher(context, ['ofx', 'csv', 'txt', 'pdf', 'xlsx', 'xls']);
-    if (a == null || !context.mounted) return;
-    await abrirExtrato(context, estado, a.$1, a.$2);
+    const extensoes = ['ofx', 'csv', 'txt', 'pdf', 'xlsx', 'xls'];
+    final escolhidos = await FilePicker.pickFiles(type: FileType.any);
+    if (escolhidos.isEmpty || !context.mounted) return;
+    final bons = [for (final f in escolhidos) if (extensoes.contains(f.name.split('.').last.toLowerCase())) f]
+      ..sort((a, b) => a.name.compareTo(b.name));
+    if (bons.length < escolhidos.length) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Escolha arquivos ${extensoes.map((e) => e.toUpperCase()).join(', ')}.')));
+    }
+    var algum = false;
+    for (var i = 0; i < bons.length; i++) {
+      final bytes = await bons[i].xFile.readAsBytes();
+      if (!context.mounted) return;
+      algum = await abrirExtrato(context, estado, bons[i].name, bytes,
+              parte: bons.length > 1 ? 'Arquivo ${i + 1} de ${bons.length}' : null) ||
+          algum;
+      if (!context.mounted) return;
+    }
+    if (algum) Navigator.pop(context);
   }
 
   Future<void> _fatura(BuildContext context) async {
@@ -72,7 +88,7 @@ class TelaImportar extends StatelessWidget {
             icone: Icons.account_balance,
             titulo: 'Extrato da conta',
             texto: 'OFX ou CSV de qualquer banco (Inter, C6, Mercado Pago e PicPay são reconhecidos sozinhos), ou PDF do Itaú e do Banco do Brasil. '
-                'O que já foi importado antes não entra de novo.',
+                'Dá para escolher vários meses de uma vez. O que já foi importado antes não entra de novo.',
             aoTocar: () => _extrato(context)),
         const SizedBox(height: 8),
         _Opcao(
@@ -116,33 +132,34 @@ Future<T?> _carregando<T>(BuildContext context, Future<T> Function() f) async {
   }
 }
 
-Future<void> abrirExtrato(BuildContext context, Estado estado, String nome, List<int> bytes) async {
+/// Lê o arquivo e mostra a conferência. Devolve true se a pessoa importou.
+Future<bool> abrirExtrato(BuildContext context, Estado estado, String nome, List<int> bytes, {String? parte}) async {
   final dados = Uint8List.fromList(bytes);
   final formatos = await estado.banco.formatosPlanilha();
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
   Extrato? ext;
   try {
     ext = await _carregando(context, () => lerExtrato(nome, dados, formatos));
   } on PrecisaColunas catch (p) {
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     final mapa = await _ensinarColunas(context, p);
-    if (mapa == null) return;
+    if (mapa == null) return false;
     await estado.banco.salvarFormatoPlanilha(p.assinatura, mapa);
-    if (context.mounted) await abrirExtrato(context, estado, nome, bytes);
-    return;
+    if (!context.mounted) return false;
+    return abrirExtrato(context, estado, nome, bytes, parte: parte);
   }
-  if (ext == null) return;
+  if (ext == null) return false;
   if (ext.transacoes.isEmpty) {
     if (context.mounted) {
       ScaffoldMessenger.of(context)
           .showSnackBar(const SnackBar(content: Text('Não achei lançamentos neste arquivo.')));
     }
-    return;
+    return false;
   }
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
   final m = ScaffoldMessenger.of(context);
   final ok = await Navigator.of(context)
-      .push<bool>(MaterialPageRoute(builder: (_) => TelaConferirExtrato(banco: estado.banco, extrato: ext!)));
+      .push<bool>(MaterialPageRoute(builder: (_) => TelaConferirExtrato(banco: estado.banco, extrato: ext!, parte: parte)));
   if (ok == true) {
     final ultima = ext.transacoes.map((t) => t.data).reduce((a, b) => a.isAfter(b) ? a : b);
     estado.irPara(ultima.year, ultima.month);
@@ -150,8 +167,8 @@ Future<void> abrirExtrato(BuildContext context, Estado estado, String nome, List
     final sem = (await estado.banco.lancamentos(ultima.year, ultima.month)).where(semCategoria).length;
     if (sem > 0) estado.verSemCategoria();
     avisarIguais(m, estado.banco, estado.mudou);
-    if (context.mounted) Navigator.pop(context);
   }
+  return ok == true;
 }
 
 const _nova = -1; // "Criar categoria nova" na lista de categorias
@@ -215,7 +232,8 @@ Future<Map<String, String>?> _ensinarColunas(BuildContext context, PrecisaColuna
 
 /// Lista o que vai entrar, com a categoria de cada um (dá para trocar e "lembrar").
 class TelaConferirExtrato extends StatefulWidget {
-  const TelaConferirExtrato({super.key, required this.banco, required this.extrato});
+  const TelaConferirExtrato({super.key, required this.banco, required this.extrato, this.parte});
+  final String? parte; // "Arquivo 2 de 3", quando vieram vários
   final Banco banco;
   final Extrato extrato;
   @override
@@ -418,7 +436,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) i];
     final emOutras = novos.where(_outras).length;
     return Scaffold(
-      appBar: AppBar(title: Text('Extrato ${widget.extrato.banco}')),
+      appBar: AppBar(title: Text(widget.parte ?? 'Extrato ${widget.extrato.banco}')),
       body: Legivel(child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
         Padding(
           padding: const EdgeInsets.all(16),

@@ -3163,96 +3163,147 @@ def importar_extrato():
             + (" 🔒" if a.name.endswith(cofre.SUFIXO) else ""))
         if not caminho:
             return
-        nome_arquivo, conteudo = cofre.nome_real(caminho).name, cofre.ler(caminho, chave_atual())
+        arquivos = [(cofre.nome_real(caminho).name, cofre.ler(caminho, chave_atual()))]
     else:
-        arquivo = st.file_uploader("Escolha o extrato", type=["ofx", "csv", "xlsx", "xls", "txt", "pdf"],
-                                   help="Baixe o extrato no site ou app do banco. O formato que funciona melhor "
-                                        "é o OFX (às vezes chamado de Money ou Quicken). CSV e Excel também "
-                                        "servem. PDF, por enquanto, só do Itaú.")
+        enviados = st.file_uploader("Escolha um ou vários extratos", type=["ofx", "csv", "xlsx", "xls", "txt", "pdf"],
+                                    accept_multiple_files=True,
+                                    help="Baixe o extrato no site ou app do banco; pode escolher vários meses de "
+                                         "uma vez. O formato que funciona melhor é o OFX (às vezes chamado de Money "
+                                         "ou Quicken). CSV e Excel também servem. PDF, por enquanto, só do Itaú e "
+                                         "do Banco do Brasil.")
         st.button("❓ Como baixar o extrato do meu banco?", type="tertiary", on_click=ajuda_extrato)
-        if not arquivo:
+        if not enviados:
             return
-        nome_arquivo, conteudo = arquivo.name, arquivo.getvalue()
-    hash_arq = hashlib.sha1(conteudo).hexdigest()[:12]
-    formatos = json.loads(b.obter_config("formatos_planilha", "{}"))
-    try:
-        extrato = importador.ler_extrato(nome_arquivo, conteudo, formatos)
-    except importador.PrecisaColunas as e:
-        ensinar_colunas(b, e, formatos)
-        return
-    except Exception as e:
-        st.error(f"Não consegui ler o arquivo: {e}")
-        return
-    if not extrato.transacoes:
-        st.warning("Nenhuma transação encontrada neste arquivo.")
-        return
+        arquivos = [(a.name, a.getvalue()) for a in enviados]
+    revisar_extratos(b, arquivos, pasta_extratos)
 
-    if extrato.titular and b.adicionar_nome_interno(extrato.titular):
-        st.toast(f"{extrato.titular} marcado como titular: transferências para a própria conta não contam.")
-    ano, mes = extrato.mes_referencia()
-    # ---- conta do extrato ----
+
+def ler_extratos(b, arquivos):
+    """[(nome, conteúdo, extrato)] dos arquivos que deram para ler, do mais antigo ao mais novo. None quando
+    é preciso perguntar as colunas de uma planilha antes."""
+    formatos = json.loads(b.obter_config("formatos_planilha", "{}"))
+    lidos = []
+    for nome, conteudo in arquivos:
+        rotulo = f"**{nome}**: " if len(arquivos) > 1 else ""
+        try:
+            extrato = importador.ler_extrato(nome, conteudo, formatos)
+        except importador.PrecisaColunas as e:
+            ensinar_colunas(b, e, formatos)
+            return None
+        except Exception as e:
+            st.error(f"{rotulo}não consegui ler o arquivo: {e}")
+            continue
+        if not extrato.transacoes:
+            st.warning(f"{rotulo}nenhuma transação encontrada neste arquivo.")
+            continue
+        lidos.append((nome, conteudo, extrato))
+    return sorted(lidos, key=lambda x: max(t.data for t in x[2].transacoes))
+
+
+def revisar_extratos(b, arquivos, pasta_extratos):
+    lidos = ler_extratos(b, arquivos)
+    if not lidos:
+        return
+    hash_arq = hashlib.sha1(b"".join(hashlib.sha1(c).digest() for _, c, _ in lidos)).hexdigest()[:12]
+    for _, _, extrato in lidos:
+        if extrato.titular and b.adicionar_nome_interno(extrato.titular):
+            st.toast(f"{extrato.titular} marcado como titular: transferências para a própria conta não contam.")
+
+    # ---- uma conta para cada banco/número que veio nos arquivos ----
     contas = b.listar_contas()
     nome_conta = {c["id"]: c["nome"] for c in contas}
-    sugerida = b.conta_do_extrato(extrato.banco, extrato.numero)
-    opcoes = list(nome_conta) + [NOVA_CONTA]
-    c_conta, c_nome = st.columns(2)
-    conta_sel = c_conta.selectbox(
-        "Conta deste extrato", opcoes, index=opcoes.index(sugerida) if sugerida in opcoes else len(opcoes) - 1,
-        format_func=lambda c: "➕ Nova conta" if c == NOVA_CONTA else nome_conta[c], key=f"conta_{hash_arq}",
-        help="Cada banco (ou cada conta) fica separado. Assim dá para ver os gastos por conta e o app "
-             "reconhece as transferências entre as suas próprias contas.")
-    nome_nova = None
-    if conta_sel == NOVA_CONTA:
-        nome_nova = c_nome.text_input("Nome da nova conta", value=b.nome_sugerido_conta(extrato.banco, extrato.numero),
-                                      key=f"nconta_{hash_arq}", help="Ex.: Itaú Leo, Nubank, Conta salário")
-    conta_id = None if conta_sel == NOVA_CONTA else conta_sel
-    legado = importador.chave_importacao(extrato.transacoes)
-    chaves = importador.chave_importacao(extrato.transacoes, conta_id) if conta_id else legado
-    ja = b.ja_importadas(chaves, legado, conta_id)
-    if conta_id is not None and extrato.saldo is not None:  # reabrir um extrato já importado também atualiza o saldo
-        b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
-                         extrato.saldo_data.isoformat() if extrato.saldo_data else None)
+    grupos = {}  # (banco, número) -> posições em lidos
+    for n, (_, _, extrato) in enumerate(lidos):
+        grupos.setdefault((extrato.banco, extrato.numero or ""), []).append(n)
+    conta_de, nome_nova_de = {}, {}
+    for (banco_g, numero), posicoes in grupos.items():
+        extrato = lidos[posicoes[0]][2]
+        sugerida = b.conta_do_extrato(extrato.banco, extrato.numero)
+        opcoes = list(nome_conta) + [NOVA_CONTA]
+        de_qual = f" · {banco_g} {numero}".rstrip() if len(grupos) > 1 else ""
+        c_conta, c_nome = st.columns(2)
+        sel = c_conta.selectbox(
+            ("Conta deste extrato" if len(lidos) == 1 else "Conta destes extratos") + de_qual, opcoes,
+            index=opcoes.index(sugerida) if sugerida in opcoes else len(opcoes) - 1,
+            format_func=lambda c: "➕ Nova conta" if c == NOVA_CONTA else nome_conta[c],
+            key=f"conta_{hash_arq}_{banco_g}_{numero}",
+            help="Cada banco (ou cada conta) fica separado. Assim dá para ver os gastos por conta e o app "
+                 "reconhece as transferências entre as suas próprias contas.")
+        conta_de[(banco_g, numero)] = None if sel == NOVA_CONTA else sel
+        if sel == NOVA_CONTA:
+            nome_nova_de[(banco_g, numero)] = c_nome.text_input(
+                "Nome da nova conta" + de_qual, value=b.nome_sugerido_conta(extrato.banco, extrato.numero),
+                key=f"nconta_{hash_arq}_{banco_g}_{numero}", help="Ex.: Itaú Leo, Nubank, Conta salário")
+
+    # ---- todos os lançamentos numa lista só ----
+    itens_lidos = []  # dicts com t, chave, grupo, poupanca, ja
+    ja_vistas, poupancas = set(), 0
+    resumo = []
+    for n, (nome, _, extrato) in enumerate(lidos):
+        grupo = (extrato.banco, extrato.numero or "")
+        conta_id = conta_de[grupo]
+        legado = importador.chave_importacao(extrato.transacoes)
+        chaves = importador.chave_importacao(extrato.transacoes, conta_id) if conta_id else legado
+        ja = b.ja_importadas(chaves, legado, conta_id)
+        if conta_id is not None and extrato.saldo is not None:  # reabrir um extrato importado atualiza o saldo
+            b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
+                             extrato.saldo_data.isoformat() if extrato.saldo_data else None)
+        poup = [extrato.eh_poupanca(t) for t in extrato.transacoes]
+        poupancas += b.marcar_poupanca([c for i, ch in enumerate(chaves) if poup[i] and ch in ja
+                                        for c in (ch, legado[i])]) or 0
+        repetidas = 0
+        for t, ch, eh in zip(extrato.transacoes, chaves, poup):
+            repetida = (grupo, ch) in ja_vistas  # dois arquivos cobrindo os mesmos dias
+            repetidas += repetida and ch not in ja
+            ja_vistas.add((grupo, ch))
+            itens_lidos.append({"t": t, "arquivo": n, "grupo": grupo, "poupanca": eh, "ja": ch in ja or repetida})
+        ano, mes = extrato.mes_referencia()
+        resumo.append({"Arquivo": nome, "Banco": extrato.banco, "Mês": f"{importador.MESES[mes - 1]}/{ano}",
+                       "Transações": len(extrato.transacoes), "Já importadas": len(ja),
+                       "Repetidas em outro arquivo": repetidas})
+    if poupancas:
+        st.toast("Transferências para a poupança (conta /500) confirmadas como Poupança.")
     cats = b.listar_categorias()
     nome_cat = {c["id"]: c["nome"] for c in cats}
     id_cat = {(c["nome"], c["tipo"]): c["id"] for c in cats}
 
-    st.write(f"**{extrato.banco}** · referência {importador.MESES[mes - 1]}/{ano} · "
-             f"{len(extrato.transacoes)} transações"
-             + (f" · {len(ja)} já importada(s) antes" if ja else ""))
+    if len(lidos) == 1:
+        r = resumo[0]
+        st.write(f"**{r['Banco']}** · referência {r['Mês']} · {r['Transações']} transações"
+                 + (f" · {r['Já importadas']} já importada(s) antes" if r["Já importadas"] else ""))
+    else:
+        st.write(f"**{len(lidos)} extratos** · {len(itens_lidos)} transações")
+        st.dataframe(pd.DataFrame(resumo), hide_index=True, width="stretch")
 
-    linhas = []
-    poupanca = [ch for t, ch in zip(extrato.transacoes, chaves) if extrato.eh_poupanca(t)]
-    if b.marcar_poupanca([c for i, ch in enumerate(chaves) if ch in poupanca and ch in ja
-                          for c in (ch, legado[i])]):
-        st.toast("Transferências para a poupança (conta /500) confirmadas como Poupança.")
-    sugestoes = []
-    for t, ch in zip(extrato.transacoes, chaves):
-        sug = nome_cat.get(b.sugerir_categoria(t.descricao, t.tipo))
-        sugestoes.append(importador.POUPANCA if ch in poupanca else sug)
-    duvidas = [(i, t.descricao, t.valor, t.tipo, t.data, {"forma": importador.classificar_forma(t.descricao)[0]})
-               for i, (t, ch, sug) in enumerate(zip(extrato.transacoes, chaves, sugestoes))
-               if sug in INCERTAS and ch not in ja]
+    sugestoes = [importador.POUPANCA if x["poupanca"]
+                 else nome_cat.get(b.sugerir_categoria(x["t"].descricao, x["t"].tipo)) for x in itens_lidos]
+    duvidas = [(i, x["t"].descricao, x["t"].valor, x["t"].tipo, x["t"].data,
+                {"forma": importador.classificar_forma(x["t"].descricao)[0]})
+               for i, x in enumerate(itens_lidos) if sugestoes[i] in INCERTAS and not x["ja"]]
     historico = []
     if duvidas:
         fats_h = b.listar_faturas()
         historico = dicas.agrupar_historico(b.listar_lancamentos(), b.itens_fatura([f["id"] for f in fats_h]))
-        historico += [(t.descricao, t.data, t.valor) for t, ch in zip(extrato.transacoes, chaves) if ch not in ja]
+        historico += [(x["t"].descricao, x["t"].data, x["t"].valor) for x in itens_lidos if not x["ja"]]
     respostas = perguntar_duvidas(duvidas, cats, hash_arq, historico)
-    for i, (t, ch) in enumerate(zip(extrato.transacoes, chaves)):
+    linhas = []
+    for i, x in enumerate(itens_lidos):
+        t = x["t"]
         forma, pessoa = importador.classificar_forma(t.descricao)
-        sugestao = respostas.get(i, sugestoes[i])
-        if ch in poupanca:
+        if x["poupanca"]:
             pessoa = importador.POUPANCA
         linhas.append({
-            "Importar": ch not in ja,
+            "Importar": not x["ja"],
             "Data": t.data,
             "Descrição": t.descricao,
             "Valor": t.valor,
-            "Categoria": sugestao,
+            "Categoria": respostas.get(i, sugestoes[i]),
             "Tipo de transação": forma,
             "Pessoa / empresa": pessoa or "",
-            "Já importado": ch in ja,
+            "Já importado": x["ja"],
         })
+        if len(grupos) > 1:
+            linhas[-1]["Banco"] = x["grupo"][0]
     df = pd.DataFrame(linhas)
     st.caption("Revise as categorias e, nos PIX, o nome da pessoa. "
                "Na próxima importação o app lembra das suas escolhas.")
@@ -3261,7 +3312,7 @@ def importar_extrato():
     selecionados = editado[editado["Importar"] & ~editado["Já importado"]]
     if st.button(f"Importar {len(selecionados)} lançamento(s)", type="primary",
                  disabled=selecionados.empty):
-        itens, erros = [], []
+        itens, erros = {}, []
         for i, linha in selecionados.iterrows():
             tipo = "entrada" if linha["Valor"] > 0 else "saida"
             cid = id_cat.get((linha["Categoria"], tipo))
@@ -3269,27 +3320,25 @@ def importar_extrato():
                 erros.append(f'"{linha["Descrição"]}": a categoria {linha["Categoria"]} '
                              f'não é de {"entrada" if tipo == "entrada" else "saída"}.')
                 continue
-            itens.append({"data_": pd.Timestamp(linha["Data"]).date(), "descricao": linha["Descrição"],
-                          "valor": abs(linha["Valor"]), "tipo": tipo,
-                          "categoria_id": cid, "chave": chaves[i],
-                          "pessoa": (linha["Pessoa / empresa"] or "").strip() or None})
+            itens[i] = {"data_": pd.Timestamp(linha["Data"]).date(), "descricao": linha["Descrição"],
+                        "valor": abs(linha["Valor"]), "tipo": tipo, "categoria_id": cid,
+                        "pessoa": (linha["Pessoa / empresa"] or "").strip() or None}
         if erros:
             st.error("Corrija antes de importar:\n\n" + "\n\n".join(erros))
             return
-        if conta_id is None:
-            try:
-                conta_id = b.criar_conta(nome_nova, extrato.banco, extrato.numero)
-            except ValueError as e:
-                st.error(str(e))
-                return
-            finais = importador.chave_importacao(extrato.transacoes, conta_id)
-            for it, i in zip(itens, selecionados.index):
-                it["chave"] = finais[i]
+        criadas = {}
+        for grupo, nome_nova in nome_nova_de.items():
+            if nome_nova.strip() not in criadas:  # o mesmo nome nos dois = a mesma conta
+                try:
+                    criadas[nome_nova.strip()] = b.criar_conta(nome_nova, grupo[0], grupo[1] or None)
+                except ValueError as e:
+                    st.error(str(e))
+                    return
+            conta_de[grupo] = criadas[nome_nova.strip()]
         # o que a pessoa trocou em relação à sugestão vale também para os lançamentos antigos iguais
-        sugerida = dict(enumerate(sugestoes))
         trocas = Counter()
-        for it, i in zip(itens, selecionados.index):
-            de = id_cat.get((sugerida[i], it["tipo"]))
+        for i, it in itens.items():
+            de = id_cat.get((sugestoes[i], it["tipo"]))
             if de and de != it["categoria_id"]:
                 trocas[(it["descricao"], it["tipo"], de, it["categoria_id"])] += 1
         # uma escolha por descrição (a mais usada): a exceção de uma linha só não leva os antigos
@@ -3297,15 +3346,24 @@ def importar_extrato():
         for troca, _ in trocas.most_common():
             por_descricao.setdefault((importador.normalizar(troca[0]), troca[1]), troca)
         mudar_iguais(por_descricao.values())
-        n = b.importar(itens, origem=extrato.banco, conta_id=conta_id)
-        b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
-                         extrato.saldo_data.isoformat() if extrato.saldo_data else None)
-        destino = importador.arquivar(nome_arquivo, conteudo, extrato.banco, ano, mes, pasta_extratos,
-                                      chave_atual())
+        total, inicio, guardados = 0, 0, []
+        for n, (nome, conteudo, extrato) in enumerate(lidos):
+            conta_id = conta_de[(extrato.banco, extrato.numero or "")]
+            finais = importador.chave_importacao(extrato.transacoes, conta_id)
+            do_arquivo = [{**itens[inicio + k], "chave": ch} for k, ch in enumerate(finais) if inicio + k in itens]
+            inicio += len(extrato.transacoes)
+            total += b.importar(do_arquivo, origem=extrato.banco, conta_id=conta_id)
+            b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
+                             extrato.saldo_data.isoformat() if extrato.saldo_data else None)
+            ano, mes = extrato.mes_referencia()
+            destino = importador.arquivar(nome, conteudo, extrato.banco, ano, mes, pasta_extratos, chave_atual())
+            guardados.append((ano, mes, destino.relative_to(perfis.PASTA_APP)))
+        ano, mes, destino = max(guardados)
         definir_periodo(ano, mes)  # as outras páginas já abrem no mês importado
-        st.success(f"**{n} lançamento(s) importado(s)** de {importador.MESES[mes - 1].lower()}/{ano}. "
-                   f"O arquivo ficou guardado em {destino.relative_to(perfis.PASTA_APP)}."
-                   + ("" if n else " Nada novo: esses lançamentos já estavam no app."), icon="✅")
+        quando = (f"de {importador.MESES[mes - 1].lower()}/{ano}. O arquivo ficou guardado em {destino}."
+                  if len(lidos) == 1 else f"de {len(lidos)} extratos, guardados na pasta extratos por mês.")
+        st.success(f"**{total} lançamento(s) importado(s)** {quando}"
+                   + ("" if total else " Nada novo: esses lançamentos já estavam no app."), icon="✅")
         aviso_iguais("importado")
         c1, c2, c3 = st.columns(3)
         c1.page_link(PAGINAS["resumo"], label="Ver o resumo do mês", icon="🏠")

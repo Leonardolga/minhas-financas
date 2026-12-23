@@ -97,7 +97,7 @@ class _TelaContasState extends State<TelaContas> {
       appBar: AppBar(title: const Text('Contas')),
       floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _editarConta(e), icon: const Icon(Icons.add), label: const Text('Conta')),
-      body: FutureBuilder(
+      body: Legivel(child: FutureBuilder(
         future: Future.wait([e.banco.contas(), e.banco.nomesInternos(), e.banco.transferenciasEntreContas()]),
         builder: (c, s) {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
@@ -201,7 +201,7 @@ class _TelaContasState extends State<TelaContas> {
             ),
           ]);
         },
-      ),
+      )),
     );
   }
 }

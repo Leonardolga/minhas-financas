@@ -2,6 +2,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'comum.dart';
 
 import '../cores.dart';
 
@@ -63,7 +64,7 @@ class TelaImportar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Importar')),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      body: Legivel(child: ListView(padding: const EdgeInsets.all(16), children: [
         Card(
           child: ListTile(
             contentPadding: const EdgeInsets.all(16),
@@ -89,7 +90,7 @@ class TelaImportar extends StatelessWidget {
         const Text('Onde baixar: no app do banco, procure "Extrato" › "Exportar" ou "Compartilhar" e escolha OFX '
             '(ou CSV). A fatura do cartão costuma estar em "Cartão" › "Fatura" › "Baixar PDF". '
             'Os arquivos são lidos só aqui no celular.'),
-      ]),
+      ])),
     );
   }
 }
@@ -349,7 +350,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     final emOutras = novos.where(_outras).length;
     return Scaffold(
       appBar: AppBar(title: Text('Extrato ${widget.extrato.banco}')),
-      body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+      body: Legivel(child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
         Padding(
           padding: const EdgeInsets.all(16),
           child: Text('${qtd(ts.length, 'lançamento')} no arquivo · ${qtd(novos.length, 'novo')}'
@@ -413,7 +414,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
                 style: TextStyle(fontWeight: FontWeight.w600, color: ts[i].valor > 0 ? corEntrada(context) : null)),
             onTap: () => _trocar(i),
           ),
-      ]),
+      ])),
       floatingActionButton: novos.isEmpty
           ? null
           : FloatingActionButton.extended(
@@ -501,7 +502,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
     final podeSalvar = !f.generica || _conferi;
     return Scaffold(
       appBar: AppBar(title: Text(widget.parte ?? 'Fatura do cartão')),
-      body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+      body: Legivel(child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
         ListTile(
           title: Text('${f.banco}${f.cartao.isEmpty ? '' : ' · final ${f.cartao}'}',
               style: Theme.of(context).textTheme.titleMedium),
@@ -559,7 +560,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
               onTap: () => _trocar(i),
             ),
           ),
-      ]),
+      ])),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: podeSalvar ? _salvar : null,
         backgroundColor: podeSalvar ? null : cores.surfaceContainerHighest,

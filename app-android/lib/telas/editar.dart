@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'comum.dart';
 
 import '../banco.dart';
 import '../estado.dart';
@@ -133,7 +134,7 @@ class _TelaEditarState extends State<TelaEditar> {
           if (editando) IconButton(onPressed: _excluir, icon: const Icon(Icons.delete_outline), tooltip: 'Excluir'),
         ],
       ),
-      body: ListView(padding: const EdgeInsets.all(16), children: [
+      body: Legivel(child: ListView(padding: const EdgeInsets.all(16), children: [
         SegmentedButton<String>(
           segments: const [
             ButtonSegment(value: 'saida', label: Text('Saída'), icon: Icon(Icons.arrow_upward)),
@@ -237,7 +238,7 @@ class _TelaEditarState extends State<TelaEditar> {
               child: Text(_erro!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
         const SizedBox(height: 16),
         FilledButton.icon(onPressed: _salvar, icon: const Icon(Icons.check), label: const Text('Salvar')),
-      ]),
+      ])),
     );
   }
 

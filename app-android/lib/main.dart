@@ -11,6 +11,7 @@ import 'pdf_texto.dart';
 import 'perfis.dart';
 import 'telas/ajuda.dart';
 import 'telas/boas_vindas.dart';
+import 'telas/comum.dart';
 import 'telas/copia.dart';
 import 'telas/editar.dart';
 import 'telas/importar.dart';
@@ -114,6 +115,14 @@ class _CasaState extends State<Casa> {
       estado: widget.estado,
       child: Builder(builder: (context) {
         final e = EstadoScope.of(context);
+        final larga = telaLarga(context);
+        void irPara(int i) => widget.estado.aba.value = i;
+        final botaoAdicionar = FloatingActionButton.extended(
+          heroTag: 'novo',
+          onPressed: () => _adicionar(context, e),
+          icon: const Icon(Icons.add),
+          label: const Text('Adicionar'),
+        );
         return Scaffold(
           appBar: _aba <= 2
               ? AppBar(
@@ -130,19 +139,33 @@ class _CasaState extends State<Casa> {
                   ],
                 )
               : AppBar(title: Text(perfis.length > 1 ? 'Mais · ${perfilAtual.value.nome}' : 'Mais')),
-          body: telas[_aba],
-          floatingActionButton: _aba <= 1
-              ? FloatingActionButton.extended(
-                  heroTag: 'novo',
-                  onPressed: () => _adicionar(context, e),
-                  icon: const Icon(Icons.add),
-                  label: const Text('Adicionar'),
-                )
-              : null,
+          // tablet: menu na lateral e conteúdo numa largura boa de ler
+          body: larga
+              ? Row(children: [
+                  MediaQuery.withNoTextScaling(child: NavigationRail(
+                    selectedIndex: _aba,
+                    onDestinationSelected: irPara,
+                    labelType: NavigationRailLabelType.all,
+                    groupAlignment: -0.9,
+                    destinations: const [
+                      NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home),
+                          label: Text('Resumo')),
+                      NavigationRailDestination(icon: Icon(Icons.receipt_long_outlined),
+                          selectedIcon: Icon(Icons.receipt_long), label: Text('Lançamentos')),
+                      NavigationRailDestination(icon: Icon(Icons.flag_outlined), selectedIcon: Icon(Icons.flag),
+                          label: Text('Planejar')),
+                      NavigationRailDestination(icon: Icon(Icons.menu), label: Text('Mais')),
+                    ],
+                  )),
+                  const VerticalDivider(width: 1),
+                  Expanded(child: Legivel(largura: _aba == 0 ? 1200 : larguraLegivel, child: telas[_aba])),
+                ])
+              : telas[_aba],
+          floatingActionButton: _aba <= 1 ? botaoAdicionar : null,
           // a barra de baixo não cresce com a letra do sistema: com letra grande os nomes quebravam
-          bottomNavigationBar: MediaQuery.withNoTextScaling(child: NavigationBar(
+          bottomNavigationBar: larga ? null : MediaQuery.withNoTextScaling(child: NavigationBar(
             selectedIndex: _aba,
-            onDestinationSelected: (i) => widget.estado.aba.value = i,
+            onDestinationSelected: irPara,
             destinations: const [
               NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Resumo'),
               NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long),

@@ -21,7 +21,7 @@ class TelaGraficos extends StatelessWidget {
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
       ]),
-      body: FutureBuilder(
+      body: Legivel(child: FutureBuilder(
         future: Future.wait(
             [mesesAte(e.banco, e.ano, e.mes, 24), ritmoDoMes(e.banco, e.ano, e.mes), mapaDeCalor(e.banco, e.ano, e.mes)]),
         builder: (c, s) {
@@ -56,7 +56,7 @@ class TelaGraficos extends StatelessWidget {
             ),
           ]);
         },
-      ),
+      )),
     );
   }
 }

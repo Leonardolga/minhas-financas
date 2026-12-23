@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'comum.dart';
 
 import '../estado.dart';
 import '../perfis.dart';
@@ -22,7 +23,7 @@ class TelaMais extends StatelessWidget {
     void abrir(Widget tela, String titulo) => Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => EstadoScope(
             estado: e,
-            child: titulo.isEmpty ? tela : Scaffold(appBar: AppBar(title: Text(titulo)), body: tela))));
+            child: titulo.isEmpty ? tela : Scaffold(appBar: AppBar(title: Text(titulo)), body: Legivel(child: tela)))));
     Widget grupo(String t) => Padding(
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
           child: Text(t,

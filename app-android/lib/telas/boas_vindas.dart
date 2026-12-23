@@ -2,6 +2,7 @@
 // Nas outras vezes, com mais de um perfil, pergunta quem está usando logo depois do PIN.
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
+import 'comum.dart';
 
 import '../banco.dart';
 import '../perfis.dart';
@@ -114,7 +115,7 @@ class _TelaBoasVindasState extends State<TelaBoasVindas> {
     ];
     final ultimo = _passo == passos.length - 1;
     return Scaffold(
-      body: SafeArea(
+      body: Legivel(child: SafeArea(
         child: Column(children: [
           Expanded(
             child: ListView(padding: const EdgeInsets.fromLTRB(24, 32, 24, 16), children: passos[_passo]),
@@ -137,7 +138,7 @@ class _TelaBoasVindasState extends State<TelaBoasVindas> {
             ]),
           ),
         ]),
-      ),
+      )),
     );
   }
 }
@@ -150,7 +151,7 @@ class TelaEscolherPerfil extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
     return Scaffold(
-      body: SafeArea(
+      body: Legivel(child: SafeArea(
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 40, 16, 16), children: [
           Text('Quem está usando?', style: t.headlineSmall, textAlign: TextAlign.center),
           const SizedBox(height: 24),
@@ -201,7 +202,7 @@ class TelaEscolherPerfil extends StatelessWidget {
             label: const Text('Novo perfil'),
           ),
         ]),
-      ),
+      )),
     );
   }
 }

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'comum.dart';
 
 import '../banco.dart';
 import '../estado.dart';
@@ -164,7 +165,7 @@ class _RegrasState extends State<_Regras> {
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
           onPressed: () => _nova(e), icon: const Icon(Icons.add), label: const Text('Regra')),
-      body: Column(children: [
+      body: Legivel(child: Column(children: [
         const Padding(
           padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: Text('Quando a descrição de um lançamento novo tem o texto da regra, '
@@ -209,7 +210,7 @@ class _RegrasState extends State<_Regras> {
             },
           ),
         ),
-      ]),
+      ])),
     );
   }
 }

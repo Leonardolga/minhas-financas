@@ -80,3 +80,23 @@ class TituloComMes extends StatelessWidget {
         ]),
       );
 }
+
+/// Largura máxima confortável para ler (tablet): o conteúdo fica centralizado e o fundo ocupa a tela toda.
+const larguraLegivel = 840.0;
+
+/// Tela larga (tablet): menu na lateral em vez da barra de baixo.
+bool telaLarga(BuildContext context) => MediaQuery.sizeOf(context).width >= 600;
+
+class Legivel extends StatelessWidget {
+  const Legivel({super.key, required this.child, this.largura = larguraLegivel});
+  final Widget child;
+  final double largura;
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(constraints: BoxConstraints(maxWidth: largura), child: child),
+    );
+  }
+}

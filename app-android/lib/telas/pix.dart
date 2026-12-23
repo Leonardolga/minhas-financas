@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'comum.dart';
 
 import '../cores.dart';
 import '../estado.dart';
@@ -20,7 +21,7 @@ class _TelaPixState extends State<TelaPix> {
     final tema = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(title: const Text('PIX por pessoa')),
-      body: FutureBuilder<List<(String, double, double)>>(
+      body: Legivel(child: FutureBuilder<List<(String, double, double)>>(
         future: e.banco.pixPorPessoa(e.ano, e.mes, anoTodo: _ano),
         builder: (c, s) {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
@@ -70,7 +71,7 @@ class _TelaPixState extends State<TelaPix> {
             ],
           ]);
         },
-      ),
+      )),
     );
   }
 }

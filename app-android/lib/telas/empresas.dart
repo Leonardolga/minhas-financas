@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'comum.dart';
 
 import '../banco.dart';
 import '../estado.dart';
@@ -39,7 +40,7 @@ class _TelaEmpresasState extends State<TelaEmpresas> {
     final escolhidos = achados.where((a) => !_fora.contains(a.$1.id)).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Empresas')),
-      body: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
+      body: Legivel(child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text('Pelo nome da empresa, usando os dados públicos da Receita Federal guardados no app. '
@@ -60,7 +61,7 @@ class _TelaEmpresasState extends State<TelaEmpresas> {
           },
           child: const Text('Não mostrar mais'),
         ),
-      ]),
+      ])),
       floatingActionButton: escolhidos.isEmpty
           ? null
           : FloatingActionButton.extended(

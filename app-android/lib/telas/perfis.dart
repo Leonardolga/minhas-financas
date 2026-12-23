@@ -93,7 +93,7 @@ class _TelaPerfisState extends State<TelaPerfis> {
       appBar: AppBar(title: const Text('Perfis')),
       floatingActionButton:
           FloatingActionButton.extended(onPressed: _novo, icon: const Icon(Icons.person_add_alt), label: const Text('Perfil')),
-      body: ListView(children: [
+      body: Legivel(child: ListView(children: [
         const Padding(
           padding: EdgeInsets.all(16),
           child: Text('Cada perfil tem os próprios lançamentos, contas, orçamento e metas, e o seu próprio PIN. '
@@ -128,7 +128,7 @@ class _TelaPerfisState extends State<TelaPerfis> {
               ],
             ),
           ),
-      ]),
+      ])),
     );
   }
 }
@@ -232,7 +232,7 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
               onPressed: _salvar,
               icon: const Icon(Icons.save_alt),
               label: Text('Exportar ${qtd(r.length - _fora.length, 'regra')}')),
-      body: r == null
+      body: Legivel(child: r == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(padding: const EdgeInsets.only(bottom: 96), children: [
               Padding(
@@ -262,7 +262,7 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
                   title: Text(r[i]['padrao']!),
                   subtitle: Text(r[i]['categoria']!),
                 ),
-            ]),
+            ])),
     );
   }
 }

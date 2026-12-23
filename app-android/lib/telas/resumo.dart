@@ -34,7 +34,7 @@ class TelaResumo extends StatelessWidget {
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final r = s.data!;
         final cores = Theme.of(context).colorScheme;
-        return ListView(padding: const EdgeInsets.fromLTRB(16, 8, 16, 120), children: [
+        final esquerda = [
           Align(alignment: Alignment.centerLeft, child: FiltroConta(e)),
           Row(children: [
             Expanded(child: _Cartao('Entrou', brl(r.entradas), corEntrada(context), Icons.arrow_downward)),
@@ -46,7 +46,8 @@ class TelaResumo extends StatelessWidget {
               r.saldo >= 0 ? cores.primary : cores.error, Icons.account_balance_wallet_outlined, grande: true),
           _Avisos(e, r),
           if (e.contaId == null) _PorConta(e),
-          const SizedBox(height: 20),
+        ];
+        final direita = [
           if (r.quantidade == 0)
             _Vazio()
           else if (r.saidasPorCategoria.isEmpty)
@@ -76,7 +77,24 @@ class TelaResumo extends StatelessWidget {
               ),
             ]),
           ],
-        ]);
+        ];
+        // tablet deitado: duas colunas (números e avisos | para onde foi o dinheiro)
+        return LayoutBuilder(builder: (context, lim) {
+          const margem = EdgeInsets.fromLTRB(16, 8, 16, 120);
+          if (lim.maxWidth < 1000) {
+            return ListView(padding: margem, children: [...esquerda, const SizedBox(height: 20), ...direita]);
+          }
+          return ListView(padding: margem, children: [
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: esquerda)),
+              const SizedBox(width: 24),
+              Expanded(child: Padding(
+                padding: const EdgeInsets.only(top: 48),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: direita),
+              )),
+            ]),
+          ]);
+        });
       },
     );
   }

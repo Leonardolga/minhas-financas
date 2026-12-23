@@ -89,7 +89,7 @@ class TelaMetas extends StatelessWidget {
     return Scaffold(
       floatingActionButton: FloatingActionButton.extended(
           heroTag: 'meta', onPressed: () => _editar(context, e), icon: const Icon(Icons.add), label: const Text('Meta')),
-      body: FutureBuilder<List<Meta>>(
+      body: Legivel(child: FutureBuilder<List<Meta>>(
         future: e.banco.metas(),
         builder: (c, s) {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
@@ -101,7 +101,7 @@ class TelaMetas extends StatelessWidget {
             for (final m in s.data!) _CartaoMeta(m, () => _editar(context, e, m), () => _guardar(context, e, m)),
           ]);
         },
-      ),
+      )),
     );
   }
 }

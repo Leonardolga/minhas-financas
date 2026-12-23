@@ -154,7 +154,7 @@ class _TelaCopiaState extends State<TelaCopia> {
     final e = EstadoScope.of(context);
     return Scaffold(
       appBar: AppBar(title: const Text('Cópia de segurança')),
-      body: FutureBuilder(
+      body: Legivel(child: FutureBuilder(
         future: Future.wait([e.banco.config('copia_modo'), diasDesdeCopia(e.banco)]),
         builder: (c, s) {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
@@ -216,7 +216,7 @@ class _TelaCopiaState extends State<TelaCopia> {
             ),
           ]);
         },
-      ),
+      )),
     );
   }
 }

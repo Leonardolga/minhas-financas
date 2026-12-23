@@ -51,7 +51,7 @@ class TelaCartao extends StatelessWidget {
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
       ]),
-      body: FutureBuilder<List<FaturaSalva>>(
+      body: Legivel(child: FutureBuilder<List<FaturaSalva>>(
         future: e.banco.faturas(ano: e.ano, mes: e.mes),
         builder: (c, s) {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
@@ -64,7 +64,7 @@ class TelaCartao extends StatelessWidget {
             for (final f in s.data!) _Fatura(f, (it) => _trocar(context, e, it)),
           ]);
         },
-      ),
+      )),
     );
   }
 }

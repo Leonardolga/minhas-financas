@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'comum.dart';
 
 import '../ajuda.dart';
 import '../banco.dart';
@@ -102,7 +103,7 @@ class _TelaAjudaState extends State<TelaAjuda> {
     final achadas = perguntas.where((p) => termo.isEmpty || normalizar('${p.$1} ${p.$2}').contains(termo)).toList();
     return Scaffold(
       appBar: AppBar(title: const Text('Ajuda')),
-      body: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+      body: Legivel(child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
           child: SearchBar(
@@ -127,7 +128,7 @@ class _TelaAjudaState extends State<TelaAjuda> {
           title: const Text('Ver o tour de boas-vindas de novo'),
           onTap: () => mostrarTour(context),
         ),
-      ]),
+      ])),
     );
   }
 }

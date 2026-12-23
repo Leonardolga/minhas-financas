@@ -33,6 +33,12 @@ Future<void> fonte(String familia, List<String> arquivos) async {
 // flutter test --update-goldens --dart-define=ESCURO=true test/fotos_test.dart → fotos do tema escuro
 const escuro = bool.fromEnvironment('ESCURO');
 const grande = bool.fromEnvironment('GRANDE');
+// TABLET=true: tablet em pé (800 x 1280 dp); com DEITADO=true, deitado (1280 x 800 dp)
+const tablet = bool.fromEnvironment('TABLET');
+const deitado = bool.fromEnvironment('DEITADO');
+String pastaFotos() => tablet
+    ? (deitado ? 'fotos-tablet-deitado' : 'fotos-tablet')
+    : grande ? 'fotos-grande' : escuro ? 'fotos-escuro' : 'fotos';
 
 void main() {
   const f = '/opt/flutter/bin/cache/artifacts/material_fonts';
@@ -129,13 +135,15 @@ void main() {
       await t.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await t.pump(const Duration(milliseconds: 300));
     }
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile(grande ? 'fotos-grande/$nome.png' : escuro ? 'fotos-escuro/$nome.png' : 'fotos/$nome.png'));
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('${pastaFotos()}/$nome.png'));
   }
 
   testWidgets('fotos das telas', (t) async {
     // GRANDE: celular pequeno (320 dp, "tamanho da exibição" aumentado) com letra grande no Android
-    t.view.physicalSize = grande ? const Size(720, 1560) : const Size(1080, 2340);
-    t.view.devicePixelRatio = grande ? 2.25 : 2.75;
+    t.view.physicalSize = tablet
+        ? (deitado ? const Size(2560, 1600) : const Size(1600, 2560))
+        : grande ? const Size(720, 1560) : const Size(1080, 2340);
+    t.view.devicePixelRatio = tablet ? 2.0 : grande ? 2.25 : 2.75;
     if (grande) t.platformDispatcher.textScaleFactorTestValue = 1.5;
     await preparar(t);
     ThemeData tema() => temaDoApp(escuro ? Brightness.dark : Brightness.light,

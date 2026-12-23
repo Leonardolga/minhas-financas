@@ -57,7 +57,7 @@ class TelaAnalises extends StatelessWidget {
             icon: const Icon(Icons.picture_as_pdf_outlined),
             tooltip: 'Salvar relatório do mês em PDF'),
       ]),
-      body: FutureBuilder<Insights>(
+      body: Legivel(child: FutureBuilder<Insights>(
         future: calcularInsights(e.banco, e.ano, e.mes),
         builder: (c, s) {
           if (s.hasError) return Center(child: Text('${s.error}'));
@@ -128,7 +128,7 @@ class TelaAnalises extends StatelessWidget {
             ),
           ]);
         },
-      ),
+      )),
     );
   }
 }

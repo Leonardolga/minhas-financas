@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
 import 'package:material_ui/material_ui.dart';
+import 'telas/comum.dart';
 
 import 'perfis.dart';
 import 'telas/boas_vindas.dart';
@@ -329,7 +330,7 @@ class _TelaPinState extends State<TelaPin> {
           ),
         );
     return Scaffold(
-      body: SafeArea(
+      body: Legivel(child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
@@ -373,7 +374,7 @@ class _TelaPinState extends State<TelaPin> {
             ]),
           ),
         ),
-      ),
+      )),
     );
   }
 }

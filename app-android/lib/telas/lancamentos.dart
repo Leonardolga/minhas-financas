@@ -5,6 +5,7 @@ import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../regras.dart';
+import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
 import 'comum.dart';
 import 'editar.dart';
 
@@ -90,7 +91,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     final cats = await e.banco.categorias(tipos.single);
     if (!mounted) return;
     var lembrar = false;
-    final escolhida = await showModalBottomSheet<Categoria>(
+    var escolhida = await showModalBottomSheet<Categoria>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
@@ -111,6 +112,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                     subtitle: const Text('As mesmas descrições já vêm nesta categoria.'),
                   ),
                   const Divider(),
+                  criarNaLista(c, const Categoria(novaCategoria, '', '')),
                   for (final cat in cats)
                     ListTile(
                       leading: Text(cat.icone, style: const TextStyle(fontSize: 22)),
@@ -120,7 +122,13 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                 ]),
               ),
             ));
-    if (escolhida == null) return;
+    if (escolhida == null || !mounted) return;
+    if (escolhida.id == novaCategoria) {
+      final tipo = sel.first.tipo;
+      final id = await criarNaHora(context, e.banco, tipo);
+      if (id == null) return;
+      escolhida = (await e.banco.categorias(tipo)).firstWhere((c) => c.id == id);
+    }
     await e.banco.mudarCategoria(sel.map((l) => l.id!).toList(), escolhida.id);
     if (lembrar) {
       for (final d in sel.map((l) => l.descricao).toSet()) {

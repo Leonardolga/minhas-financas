@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 14
+TOUR_VERSAO = 15
 NOVIDADES = (
+    "- **➕ Categoria nova em Lançamentos**: ao editar um lançamento ou marcar vários, crie a categoria ali "
+    "mesmo e ela já fica aplicada.\n"
     "- **📥 Vários extratos de uma vez**: escolha os arquivos de vários meses juntos em Importar. O que se "
     "repete entre eles não entra duas vezes.\n"
     "- **🔁 Trocou uma, muda as iguais**: os lançamentos de mesma descrição acompanham, inclusive os antigos. "

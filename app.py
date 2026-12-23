@@ -428,6 +428,13 @@ def ver_lancamentos(categoria=None, ano=None, mes=None):
     st.switch_page(PAGINAS["lancamentos"])
 
 
+def criar_ou_achar_categoria(b, nome, tipo):
+    """id da categoria com esse nome (se já existe) ou da que acabou de ser criada."""
+    nome = maiuscula(nome.strip())
+    igual = next((c["id"] for c in b.listar_categorias(tipo) if c["nome"].lower() == nome.lower()), None)
+    return igual or b.criar_categoria(nome, tipo)
+
+
 def formulario_lancamento(prefixo, inicial=None):
     """Campos do lançamento. Retorna dict com valores ou None se não enviado."""
     b = banco()
@@ -451,7 +458,10 @@ def formulario_lancamento(prefixo, inicial=None):
         idx = ids.index(inicial["categoria_id"]) if inicial.get("categoria_id") in ids else 0
         categoria_id = st.selectbox("Categoria", ids, index=idx if ids else None,
                                     format_func=nomes.get,
-                                    help="Não achou a categoria certa? Crie uma nova na página Categorias.")
+                                    help="Não achou a categoria certa? Escreva o nome no campo abaixo.")
+        versao_nova = st.session_state.get(f"{prefixo}_nova_versao", 0)
+        nova = st.text_input("➕ Ou crie uma categoria nova", key=f"{prefixo}_nova_{versao_nova}",
+                             placeholder="ex.: Viagens (deixe vazio para usar a de cima)")
         contas = b.listar_contas()
         conta_id = None
         if contas:
@@ -467,6 +477,9 @@ def formulario_lancamento(prefixo, inicial=None):
                                    value=inicial.get("pessoa") or "")
         enviado = st.form_submit_button("Salvar", type="primary")
     if enviado:
+        if nova.strip():
+            categoria_id = criar_ou_achar_categoria(b, nova, tipo)
+            st.session_state[f"{prefixo}_nova_versao"] = versao_nova + 1  # esvazia o campo
         dados = {"data_": data_, "descricao": descricao, "valor": valor,
                  "tipo": tipo, "categoria_id": categoria_id, "conta_id": conta_id}
         if inicial:
@@ -666,12 +679,21 @@ def editar_varios(b, escolhidos, chave):
                               placeholder="Escolha a categoria",
                               format_func=lambda i: visual.rotulo(next(c["nome"] for c in cats if c["id"] == i)),
                               key=f"{chave}_lote_cat")
+        with st.popover("➕ Criar categoria nova"):
+            nova = st.text_input("Nome da categoria", key=f"{chave}_lote_nova_{st.session_state.get(f'{chave}_sel_versao', 0)}", placeholder="ex.: Viagens")
+            criar = st.button(f"Criar e aplicar a {len(saidas) or len(entradas)}", type="primary",
+                              key=f"{chave}_lote_criar")
+        if criar and not nova.strip():
+            st.warning("Escreva o nome da categoria.")
         st.caption("Os outros de mesma descrição, de qualquer mês, mudam junto e o app lembra nas próximas "
                    "importações. Dá para desfazer.")
         if saidas and entradas:
             st.caption(f"Como há entradas e saídas marcadas, só as {len(saidas)} saída(s) mudam de categoria.")
         if c2.button(f"Aplicar a {len(saidas) or len(entradas)}", type="primary", disabled=cat_id is None,
-                     width="stretch", key=f"{chave}_lote_ok"):
+                     width="stretch", key=f"{chave}_lote_ok") or (criar and nova.strip()):
+            if criar and nova.strip():
+                cat_id = criar_ou_achar_categoria(b, nova, tipo)
+                cats = b.listar_categorias(tipo)
             mudou = b.mudar_categoria_lancamentos([l["id"] for l in escolhidos], cat_id)
             mudar_iguais({(l["descricao"], tipo, l["categoria_id"], cat_id) for l in escolhidos if l["tipo"] == tipo})
             b.aplicar_transferencias_internas()

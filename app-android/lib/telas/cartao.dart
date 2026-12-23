@@ -4,6 +4,7 @@ import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../regras.dart';
+import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
 import 'comum.dart';
 
 /// Faturas do cartão que vencem no mês escolhido, com os itens e a categoria de cada um.
@@ -14,7 +15,7 @@ class TelaCartao extends StatelessWidget {
     final cats = await e.banco.categorias('saida');
     if (!context.mounted) return;
     var lembrar = true;
-    final r = await showModalBottomSheet<int>(
+    var r = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
       builder: (c) => StatefulBuilder(
@@ -27,6 +28,7 @@ class TelaCartao extends StatelessWidget {
                 value: lembrar,
                 onChanged: (v) => set(() => lembrar = v ?? false),
                 title: const Text('Lembrar para as próximas faturas')),
+            criarNaLista(c),
             for (final o in cats)
               ListTile(
                   leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
@@ -37,8 +39,11 @@ class TelaCartao extends StatelessWidget {
         ),
       ),
     );
-    if (r == null) return;
-    if (!context.mounted) return;
+    if (r == null || !context.mounted) return;
+    if (r == novaCategoria) {
+      r = await criarNaHora(context, e.banco, 'saida');
+      if (r == null || !context.mounted) return;
+    }
     final m = ScaffoldMessenger.of(context);
     await e.banco.mudarCategoriaItem(it.id, r);
     if (lembrar) await e.banco.aprenderRegra(it.descricao, r);

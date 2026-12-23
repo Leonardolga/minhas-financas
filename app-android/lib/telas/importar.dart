@@ -12,7 +12,7 @@ import '../faturas.dart';
 import '../formato.dart';
 import '../importador.dart';
 import '../regras.dart';
-import 'categorias.dart' show pedirCategoria;
+import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
 
 /// Escolher o arquivo e o que ele é (extrato ou fatura).
 class TelaImportar extends StatelessWidget {
@@ -171,21 +171,6 @@ Future<bool> abrirExtrato(BuildContext context, Estado estado, String nome, List
   return ok == true;
 }
 
-const _nova = -1; // "Criar categoria nova" na lista de categorias
-
-Widget _criarNaLista(BuildContext c) => ListTile(
-      leading: const Icon(Icons.add_circle_outline),
-      title: const Text('Criar categoria nova'),
-      onTap: () => Navigator.pop(c, _nova),
-    );
-
-/// Pede o nome (e o emoji) e devolve o id da categoria; se o nome já existe, usa a que existe.
-Future<int?> _criar(BuildContext context, Banco banco, String tipo) async {
-  final r = await pedirCategoria(context, 'Nova categoria');
-  if (r == null || r.$1.trim().isEmpty) return null;
-  final igual = (await banco.categorias(tipo)).where((c) => c.nome.toLowerCase() == r.$1.trim().toLowerCase()).firstOrNull;
-  return igual?.id ?? await banco.criarCategoria(r.$1, tipo, icone: r.$2);
-}
 
 Future<Map<String, String>?> _ensinarColunas(BuildContext context, PrecisaColunas p) {
   final mapa = Map<String, String>.from(p.palpite);
@@ -319,7 +304,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         initialChildSize: .6,
         builder: (c, sc) => ListView(controller: sc, children: [
           ListTile(title: Text(t.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
-          _criarNaLista(c),
+          criarNaLista(c),
           if (palpite != null)
             ListTile(
               leading: Text(palpite.icone, style: const TextStyle(fontSize: 22)),
@@ -338,8 +323,8 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
       ),
     );
     if (escolhida == null || !mounted) return;
-    if (escolhida == _nova) {
-      escolhida = await _criar(context, widget.banco, t.tipo);
+    if (escolhida == novaCategoria) {
+      escolhida = await criarNaHora(context, widget.banco, t.tipo);
       if (escolhida == null) return;
       final todas = {for (final c in await widget.banco.categorias()) c.id: c};
       if (!mounted) return;
@@ -568,7 +553,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
             expand: false,
             initialChildSize: .6,
             builder: (c, sc) => ListView(controller: sc, children: [
-                  _criarNaLista(c),
+                  criarNaLista(c),
                   for (final o in opcoes)
                     ListTile(
                         leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
@@ -577,8 +562,8 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
                         onTap: () => Navigator.pop(c, o.id)),
                 ])));
     if (r == null || !mounted) return;
-    if (r == _nova) {
-      r = await _criar(context, widget.banco, 'saida');
+    if (r == novaCategoria) {
+      r = await criarNaHora(context, widget.banco, 'saida');
       if (r == null) return;
       final todas = {for (final c in await widget.banco.categorias('saida')) c.id: c};
       if (!mounted) return;

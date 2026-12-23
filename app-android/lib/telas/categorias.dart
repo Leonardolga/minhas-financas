@@ -286,3 +286,19 @@ class _RegrasState extends State<_Regras> {
     );
   }
 }
+
+const novaCategoria = -1; // "Criar categoria nova" nas listas de escolha
+
+Widget criarNaLista(BuildContext c, [Object valor = novaCategoria]) => ListTile(
+      leading: const Icon(Icons.add_circle_outline),
+      title: const Text('Criar categoria nova'),
+      onTap: () => Navigator.pop(c, valor),
+    );
+
+/// Pede o nome (e o emoji) e devolve o id da categoria; se o nome já existe, usa a que existe.
+Future<int?> criarNaHora(BuildContext context, Banco banco, String tipo) async {
+  final r = await pedirCategoria(context, 'Nova categoria');
+  if (r == null || r.$1.trim().isEmpty) return null;
+  final igual = (await banco.categorias(tipo)).where((c) => c.nome.toLowerCase() == r.$1.trim().toLowerCase()).firstOrNull;
+  return igual?.id ?? await banco.criarCategoria(r.$1, tipo, icone: r.$2);
+}

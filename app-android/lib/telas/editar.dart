@@ -5,6 +5,7 @@ import 'comum.dart';
 
 import '../banco.dart';
 import '../estado.dart';
+import 'categorias.dart' show criarNaHora, novaCategoria;
 import '../formas.dart';
 import '../formato.dart';
 
@@ -42,6 +43,7 @@ class _TelaEditarState extends State<TelaEditar> {
   int? _categoria;
   bool _categoriaManual = false;
   bool _lembrar = false;
+  int _listaVersao = 0;
   List<Categoria> _cats = [];
   List<Conta> _contas = [];
   int? _conta;
@@ -93,6 +95,20 @@ class _TelaEditarState extends State<TelaEditar> {
       if (!mounted || _categoriaManual) return;
       final outras = _cats.where((c) => c.nome.startsWith('Outras')).firstOrNull;
       setState(() => _categoria = id ?? outras?.id ?? _categoria);
+    });
+  }
+
+  Future<void> _criarCategoria() async {
+    final id = await criarNaHora(context, widget.banco, _tipo);
+    final cats = await widget.banco.categorias(_tipo);
+    if (!mounted) return;
+    setState(() {
+      _cats = cats;
+      _listaVersao++; // refaz o campo: ao cancelar, volta a mostrar a categoria de antes
+      if (id != null) {
+        _categoria = id;
+        _categoriaManual = true;
+      }
     });
   }
 
@@ -177,15 +193,18 @@ class _TelaEditarState extends State<TelaEditar> {
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
-          key: ValueKey('$_tipo-$_categoria-${_cats.length}'),
+          key: ValueKey('$_tipo-$_categoria-${_cats.length}-$_listaVersao'),
           initialValue: _categoria,
           isExpanded: true,
           decoration: InputDecoration(
               labelText: 'Categoria',
               helperText: _categoriaManual ? null : 'Sugerida pela descrição',
               border: const OutlineInputBorder()),
-          items: [for (final c in _cats) DropdownMenuItem(value: c.id, child: Text('${c.icone}  ${c.nome}'))],
-          onChanged: (v) => setState(() {
+          items: [
+            for (final c in _cats) DropdownMenuItem(value: c.id, child: Text('${c.icone}  ${c.nome}')),
+            const DropdownMenuItem(value: novaCategoria, child: Text('➕  Criar categoria nova')),
+          ],
+          onChanged: (v) => v == novaCategoria ? _criarCategoria() : setState(() {
             _categoria = v;
             _categoriaManual = true;
           }),

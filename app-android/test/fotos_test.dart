@@ -121,7 +121,7 @@ void main() {
         await a(16, 'Restaurante Sabor', 80 + (i * 71 % 160), 'Alimentação');
         await a(20, 'Cinema', i.isEven ? 60 : 25, 'Lazer');
       }
-      final itau = await banco.salvarConta(const Conta(nome: 'Itaú', banco: 'Itaú'));
+      final itau = await banco.salvarConta(Conta(nome: 'Itaú', banco: 'Itaú', saldo: 2350, saldoData: DateTime.now()));
       final nu = await banco.salvarConta(const Conta(nome: 'Nubank', banco: 'Nubank'));
       Future<void> imp(int dia, String desc, double v, int conta, String chave) async {
         final t = Transacao(DateTime(h.year, h.month, dia), desc, v);
@@ -204,6 +204,15 @@ void main() {
     await foto(t, '7-calculadora');
     await t.tap(find.text('Mais').last);
     await foto(t, '8-mais');
+    await t.ensureVisible(find.text('Contas bancárias'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Contas bancárias'));
+    await foto(t, '8a-contas-bancarias');
+    await t.tap(find.widgetWithText(ChoiceChip, 'Itaú'));
+    await foto(t, '8b-conta-itau');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Importar extrato ou fatura'), -200, scrollable: _listaRolavel);
     await t.tap(find.text('Importar extrato ou fatura'));
     await foto(t, '9-importar');
     // conferência de um extrato inventado

@@ -20,6 +20,7 @@ import atualizar
 import backup
 import calendario
 import celular
+import contas_bancarias
 import cofre
 import dicas
 import encerrar
@@ -1279,6 +1280,121 @@ def secao_cartao(b, ano, mes):
                "o dia da compra original).")
 
 
+def _cor_valor(v):
+    return COR_ENTRADA if v >= 0 else "#dc3c3d"
+
+
+def _quadro_conta(r, ano, mes):
+    """Cartão de uma conta na visão "Todas lado a lado"."""
+    with st.container(border=True):
+        titulo = f"🏦 **{html.escape(r['nome'])}**"
+        if r["banco"] and r["banco"].lower() not in r["nome"].lower():
+            titulo += f" · {html.escape(r['banco'])}"
+        st.markdown(titulo)
+        if r["saldo"] is not None:
+            st.metric(f"Saldo em {r['saldo_dia']:%d/%m}", brl(r["saldo"]))
+        else:
+            st.metric("Saldo", "–", help="O extrato desta conta não trouxe o saldo (só OFX e PDF do BB trazem).")
+        st.markdown(
+            f"Entrou <b style='color:{COR_ENTRADA}'>{brl(r['entradas'])}</b><br>"
+            f"Saiu <b style='color:{COR_SAIDA}'>{brl(r['saidas'])}</b><br>"
+            f"{'Sobrou' if r['sobra'] >= 0 else 'Faltou'} <b style='color:{_cor_valor(r['sobra'])}'>"
+            f"{brl(abs(r['sobra']))}</b>", unsafe_allow_html=True)
+        if r["enviado"] or r["recebido"]:
+            st.caption(f"Entre as suas contas: enviou {brl(r['enviado'])}, recebeu {brl(r['recebido'])}")
+
+
+def secao_contas(b, ano, mes):
+    """Aba do painel: cada conta bancária separada, e todas lado a lado."""
+    contas = b.listar_contas()
+    if not contas:
+        st.info("Nenhuma conta ainda. Cada extrato importado fica ligado a uma conta; elas aparecem aqui, "
+                "cada uma separada, como as faturas do cartão.")
+        return
+    todos = b.listar_lancamentos()
+    linhas = contas_bancarias.resumo_contas(contas, todos, ano, mes, date.today())
+    nomes = {r["id"]: r["nome"] for r in linhas}
+    opcoes = ["Todas lado a lado"] + [r["nome"] for r in linhas]
+    chave = f"painel_conta_{st.session_state.get('perfil', '')}"
+    if st.session_state.get(chave) not in opcoes:
+        st.session_state[chave] = nomes.get(conta_filtro(), "Todas lado a lado")
+    escolha = st.segmented_control("Conta", opcoes, key=chave, label_visibility="collapsed") or "Todas lado a lado"
+    nome_mes = f"{MESES[mes - 1].lower()}/{ano}"
+
+    if escolha == "Todas lado a lado":
+        por_linha = 1 if e_celular() else min(3, len(linhas))
+        for i in range(0, len(linhas), por_linha):
+            cols = st.columns(por_linha)
+            for col, r in zip(cols, linhas[i:i + por_linha]):
+                with col:
+                    _quadro_conta(r, ano, mes)
+        d = pd.DataFrame([{"conta": r["nome"], "tipo": t, "valor": r[k]}
+                          for r in linhas for t, k in (("Entrou", "entradas"), ("Saiu", "saidas"))])
+        if d["valor"].sum() > 0:
+            st.subheader(f"Entrou e saiu em {nome_mes}")
+            d["valor_txt"] = d["valor"].map(brl)
+            ordem = [r["nome"] for r in linhas]
+            barras = alt.Chart(d).mark_bar(cornerRadiusTopRight=4, cornerRadiusBottomRight=4).encode(
+                y=alt.Y("conta:N", sort=ordem, title=None, axis=alt.Axis(labelLimit=180)),
+                yOffset=alt.YOffset("tipo:N", sort=["Entrou", "Saiu"]),
+                x=alt.X("valor:Q", title=None, axis=alt.Axis(
+                    labelExpr="replace(format(datum.value, ',.0f'), ',', '.')", tickCount=5)),
+                color=alt.Color("tipo:N", scale=alt.Scale(domain=["Entrou", "Saiu"], range=[COR_ENTRADA, COR_SAIDA]),
+                                legend=alt.Legend(title=None, orient="top")),
+                tooltip=[alt.Tooltip("conta:N", title="Conta"), alt.Tooltip("tipo:N", title=" "),
+                         alt.Tooltip("valor_txt:N", title="Valor")])
+            st.altair_chart(barras.properties(height=alt.Step(18)), width="stretch")
+        st.caption("Transferências entre as suas próprias contas não contam como entrada nem saída. O saldo vem "
+                   "do último extrato (OFX ou PDF do BB) e anda dia a dia com os lançamentos.")
+        st.page_link(PAGINAS["contas"], label="Dar nome e organizar as contas", icon="🏦")
+        return
+
+    r = next(x for x in linhas if x["nome"] == escolha)
+    ant = r["anterior"]
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Entrou", brl(r["entradas"]), delta_kpi(r["entradas"], ant["entradas"]))
+    c2.metric("Saiu", brl(r["saidas"]), delta_kpi(r["saidas"], ant["saidas"]), delta_color="inverse")
+    c3.metric("Sobrou" if r["sobra"] >= 0 else "Faltou", brl(abs(r["sobra"])))
+    if r["saldo"] is not None:
+        c4.metric(f"Saldo em {r['saldo_dia']:%d/%m}", brl(r["saldo"]))
+    else:
+        c4.metric("Saldo", "–", help="O extrato desta conta não trouxe o saldo (só OFX e PDF do BB trazem).")
+    nota = "Comparado com o mês anterior desta conta."
+    if r["enviado"] or r["recebido"]:
+        nota += (f" Fora desses números: transferências entre as suas contas (enviou {brl(r['enviado'])}, "
+                 f"recebeu {brl(r['recebido'])}).")
+    st.caption(nota)
+
+    col_rosca, col_evol = st.columns([1, 1], gap="large")
+    with col_rosca:
+        st.subheader("No que foi gasto")
+        cat = contas_bancarias.categorias_da_conta(todos, r["id"], ano, mes)
+        if cat.empty:
+            st.info(f"Nenhuma saída desta conta em {nome_mes}.")
+        else:
+            grafico_rosca(cat, brl(r["saidas"]))
+    with col_evol:
+        st.subheader(f"Mês a mês · {ano}")
+        mm = contas_bancarias.mes_a_mes(todos, r["id"], ano)
+        mm["rotulo"] = [MESES[m - 1][:3] for m in mm["mes"]]
+        d = mm.melt(id_vars=["mes", "rotulo"], value_vars=["entradas", "saidas"], var_name="tipo", value_name="valor")
+        d["tipo"] = d["tipo"].map({"entradas": "Entrou", "saidas": "Saiu"})
+        d["valor_txt"] = d["valor"].map(brl)
+        ordem = list(mm["rotulo"])
+        barras = alt.Chart(d).mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).encode(
+            x=alt.X("rotulo:N", sort=ordem, title=None, axis=alt.Axis(labelAngle=0)),
+            xOffset=alt.XOffset("tipo:N", sort=["Entrou", "Saiu"]),
+            y=alt.Y("valor:Q", title=None, axis=EIXO_REAIS),
+            color=alt.Color("tipo:N", scale=alt.Scale(domain=["Entrou", "Saiu"], range=[COR_ENTRADA, COR_SAIDA]),
+                            legend=alt.Legend(title=None, orient="top")),
+            tooltip=[alt.Tooltip("rotulo:N", title="Mês"), alt.Tooltip("tipo:N", title=" "),
+                     alt.Tooltip("valor_txt:N", title="Valor")])
+        st.altair_chart(barras.properties(height=300), width="stretch")
+    if r["id"] and st.button("Ver os lançamentos desta conta", icon="📒"):
+        st.session_state[f"filtro_conta_{st.session_state.get('perfil', '')}"] = r["id"]
+        st.switch_page(PAGINAS["lancamentos"])
+
+
 def kpis_do_mes(df, ano, mes, atual, ant, colunas=None, linhas=True):
     """Entradas, saídas e saldo em cartões, com a linha dos últimos 6 meses embaixo de cada número
     (linhas=False: só os números, numa faixa baixa)."""
@@ -2277,8 +2393,11 @@ def pagina_painel():
     if not atual["tem_dados"]:
         st.info(f"Nenhum lançamento em {MESES[mes - 1]}/{ano}.")
 
-    aba_mes, aba_cartao, aba_evol, aba_pix = st.tabs(
-        ["📅 Este mês", "💳 Cartão de crédito", "📈 Evolução", "👥 PIX e pessoas"])
+    aba_mes, aba_contas, aba_cartao, aba_evol, aba_pix = st.tabs(
+        ["📅 Este mês", "🏦 Contas bancárias", "💳 Cartão de crédito", "📈 Evolução", "👥 PIX e pessoas"])
+
+    with aba_contas:
+        secao_contas(b, ano, mes)
 
     with aba_cartao:
         secao_cartao(b, ano, mes)

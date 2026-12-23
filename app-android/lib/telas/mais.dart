@@ -10,6 +10,7 @@ import 'cartao.dart';
 import 'copia.dart';
 import 'categorias.dart';
 import 'contas.dart';
+import 'contas_bancarias.dart';
 import 'graficos.dart';
 import 'importar.dart';
 import 'perfis.dart';
@@ -43,6 +44,8 @@ class TelaMais extends StatelessWidget {
       item(Icons.credit_card, 'Cartão de crédito', 'Faturas importadas e a categoria de cada compra',
           () => abrir(const TelaCartao(), '')),
       grupo('Entender os gastos'),
+      item(Icons.account_balance, 'Contas bancárias', 'Cada conta separada e todas lado a lado',
+          () => abrir(const TelaContasBancarias(), '')),
       item(Icons.insights, 'Análises e relatório PDF', 'Previsão, cobranças para conferir, onde economizar',
           () => abrir(const TelaAnalises(), '')),
       item(Icons.bar_chart, 'Gráficos', 'Mês a mês, ano a ano, ritmo, mapa de calor', () => abrir(const TelaGraficos(), '')),

@@ -25,6 +25,10 @@ const passosTour = [
 
 /// (pergunta, resposta).
 const perguntas = [
+  ('Consigo ver cada conta bancária separada?',
+      'Sim. Em Mais › Contas bancárias, "Todas lado a lado" compara as contas; tocando numa conta você vê o que '
+          'entrou, saiu e sobrou nela, o saldo, no que foi gasto e o mês a mês. Transferências entre as suas '
+          'contas não contam como entrada nem saída.'),
   ('Como importo o extrato do banco?',
       'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú e Banco do Brasil). Aqui, toque em "+ Adicionar" › Importar, '
           'escolha o arquivo, confira as categorias e toque em Importar. Pode importar o mesmo período de novo: o '

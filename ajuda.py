@@ -48,8 +48,9 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 5
+TOUR_VERSAO = 6
 NOVIDADES = (
+    "- **🏦 Contas bancárias** (Painel): cada conta separada, como o cartão, e todas lado a lado.\n"
     "- **📅 Calendário editável**: em qualquer dia, adicione, edite ou exclua entradas e saídas. Nos dias que "
     "ainda não chegaram, elas ficam como previstas e já entram no saldo e na projeção.\n"
     "- **🎨 Emoji à sua escolha** em cada categoria: em Categorias, escolha entre mais de 200 emojis.\n"
@@ -74,6 +75,8 @@ PAGINAS = {
         "Clique numa linha da tabela para ver os lançamentos daquela categoria.",
         "A aba **💳 Cartão de crédito** mostra o que tem dentro da fatura (precisa importar a fatura). "
         "Com mais de um cartão, escolha **Todos** ou um cartão só no filtro **Cartão**.",
+        "A aba **🏦 Contas bancárias** separa cada conta: o que entrou, saiu e sobrou, o saldo e no que foi "
+        "gasto. Em **Todas lado a lado** você compara as contas.",
         "**Ritmo do mês**: se a linha azul passa da cinza, você está gastando mais rápido que o normal.",
         "No mapa de calor, :orange[laranja] é mês acima da média daquela categoria e :blue[azul], abaixo.",
     ]),
@@ -210,6 +213,10 @@ FAQ = [
      "Olhe a amostra que aparece na tela e escolha: a coluna com a **data**, a com o **texto** do lançamento "
      "(histórico, descrição) e a do **valor**. Se o banco separa entradas e saídas em duas colunas, marque "
      "essa opção. É só na primeira vez com cada formato."),
+    ("Contas", "Consigo ver cada conta bancária separada?",
+     "Sim. Em **Painel › 🏦 Contas bancárias**, escolha **Todas lado a lado** para comparar as contas, ou uma "
+     "conta para ver o que entrou, saiu e sobrou nela, o saldo, no que foi gasto e o mês a mês. Transferências "
+     "entre as suas contas não contam como entrada nem saída. No celular: Mais › Contas bancárias."),
     ("Contas", "Tenho conta em mais de um banco. Posso importar os dois?",
      "Pode. Importe o extrato de cada banco normalmente: ao importar, o app pergunta de qual conta é o "
      "extrato (e já sugere). Na barra da esquerda aparece o filtro **Conta** para ver uma de cada vez, e o "

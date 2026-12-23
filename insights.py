@@ -4,7 +4,7 @@ from datetime import date
 
 import pandas as pd
 
-from analise import pagamento_coberto
+from analise import conta_em, pagamento_coberto
 
 from importador import normalizar
 
@@ -31,10 +31,10 @@ def gastos_detalhados(lancamentos, faturas, itens_fatura):
     """Saídas mês a mês, trocando o pagamento do cartão pelas compras de dentro da fatura.
 
     No mês em que há fatura importada, o lançamento "Cartão de crédito" do extrato sai e entram
-    os itens da fatura (que vence naquele mês). Assim nada conta em dobro."""
+    os itens da fatura (paga naquele mês). Assim nada conta em dobro."""
     meses_com_fatura = {}
     for f in faturas:
-        meses_com_fatura.setdefault((int(f["vencimento"][:4]), int(f["vencimento"][5:7])), []).append(f)
+        meses_com_fatura.setdefault((int(conta_em(f)[:4]), int(conta_em(f)[5:7])), []).append(f)
     linhas = []
     for l in lancamentos:
         if l["tipo"] != "saida" or l.get("interna"):
@@ -47,7 +47,7 @@ def gastos_detalhados(lancamentos, faturas, itens_fatura):
                        "descricao": l["descricao"], "valor": float(l["valor"]), "parcela": "",
                        "origem": "extrato", "pessoa": l.get("pessoa") or "", "data": d})
     for i in itens_fatura:
-        venc = i["vencimento"]
+        venc = conta_em(i)
         linhas.append({"ano": int(venc[:4]), "mes": int(venc[5:7]), "categoria": i["categoria"],
                        "descricao": i["descricao"], "valor": float(i["valor"]), "parcela": i["parcela"] or "",
                        "origem": "cartão", "pessoa": "", "data": _data(i.get("data")) or date(int(venc[:4]), int(venc[5:7]), 1)})

@@ -108,6 +108,38 @@ bool pagamentoCoberto(String descricao, double valor, List<FaturaSalva> faturas)
   return citados.isEmpty || faturas.any((f) => citados.contains(f.banco));
 }
 
+/// Dia do pagamento de cada fatura no extrato, até [folga] dias do vencimento: primeiro o de mesmo valor,
+/// depois o mais perto. Cada pagamento vale para uma fatura só (igual ao analise.py do computador).
+Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, double, String)> pagos,
+    {int folga = 20, Map<int, double> somas = const {}}) {
+  final candidatos = <(int, int, int, int, DateTime)>[];
+  for (final f in faturas) {
+    for (var n = 0; n < pagos.length; n++) {
+      final (dia, valor, desc) = pagos[n];
+      final dist = (dia.difference(f.vencimento).inHours / 24).round().abs();
+      if (dist <= folga && pagamentoCoberto(desc, valor, [f])) {
+        final igual = (valor - f.total).abs() < 0.01 || (valor - (somas[f.id] ?? f.total)).abs() < 0.01;
+        candidatos.add((igual ? 0 : 1, dist, f.id, n, dia));
+      }
+    }
+  }
+  candidatos.sort((a, b) {
+    for (final c in [a.$1 - b.$1, a.$2 - b.$2, a.$3 - b.$3, a.$4 - b.$4]) {
+      if (c != 0) return c;
+    }
+    return 0;
+  });
+  final datas = <int, DateTime>{};
+  final usados = <int>{};
+  for (final (_, _, id, n, dia) in candidatos) {
+    if (!datas.containsKey(id) && !usados.contains(n)) {
+      datas[id] = dia;
+      usados.add(n);
+    }
+  }
+  return datas;
+}
+
 class ItemSalvo {
   final int id;
   final DateTime data;
@@ -595,7 +627,7 @@ class Banco {
   Future<ResumoMes> resumo(int ano, int mes, {int? contaId}) async {
     final lancs = (await lancamentos(ano, mes, contaId: contaId)).where((l) => !l.interna).toList();
     final itens = contaId != null ? <ItemSalvo>[] : await itensFaturasDoMes(ano, mes);
-    final fats = itens.isEmpty ? <FaturaSalva>[] : await faturas(ano: ano, mes: mes);
+    final fats = itens.isEmpty ? <FaturaSalva>[] : await faturasQueContam(ano, mes);
     var ent = 0.0, sai = 0.0;
     final porCat = <String, double>{};
     void somar(String cat, double v) {
@@ -1069,8 +1101,30 @@ class Banco {
 
   Future<List<ItemSalvo>> itensFatura(int faturaId) => _itens('i.fatura_id = ?', [faturaId]);
 
-  Future<List<ItemSalvo>> itensFaturasDoMes(int ano, int mes) => _itens(
-      'f.vencimento >= ? AND f.vencimento < ?', [_iso(DateTime(ano, mes, 1)), _iso(DateTime(ano, mes + 1, 1))]);
+  /// Faturas que entram nas contas deste mês: as pagas nele (pelo extrato) e, sem pagamento, as que vencem nele.
+  Future<List<FaturaSalva>> faturasQueContam(int ano, int mes) async {
+    final todas = await faturas();
+    if (todas.isEmpty) return todas;
+    final pagos = await db.rawQuery('SELECT l.data, l.valor, l.descricao FROM lancamentos l '
+        "JOIN categorias c ON c.id = l.categoria_id WHERE l.tipo = 'saida' AND c.nome = 'Cartão de crédito'");
+    final somas = {
+      for (final r in await db.rawQuery('SELECT fatura_id, SUM(valor) AS s FROM fatura_itens GROUP BY fatura_id'))
+        r['fatura_id'] as int: (r['s'] as num).toDouble()
+    };
+    final datas = datasDePagamento(todas, somas: somas, [
+      for (final r in pagos) (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble(), r['descricao'] as String)
+    ]);
+    return [
+      for (final f in todas)
+        if ((datas[f.id] ?? f.vencimento) case final d when d.year == ano && d.month == mes) f
+    ];
+  }
+
+  Future<List<ItemSalvo>> itensFaturasDoMes(int ano, int mes) async {
+    final ids = [for (final f in await faturasQueContam(ano, mes)) f.id];
+    if (ids.isEmpty) return [];
+    return _itens('i.fatura_id IN (${List.filled(ids.length, '?').join(',')})', ids);
+  }
 
   Future<List<ItemSalvo>> _itens(String where, List<Object> args) async {
     final l = await db.rawQuery('SELECT i.*, c.nome AS categoria FROM fatura_itens i '

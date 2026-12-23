@@ -131,7 +131,7 @@ const variaveisSempre = {
 
 Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
   final itens = await b.itensFaturasDoMes(ano, mes);
-  final fats = itens.isEmpty ? <FaturaSalva>[] : await b.faturas(ano: ano, mes: mes);
+  final fats = itens.isEmpty ? <FaturaSalva>[] : await b.faturasQueContam(ano, mes);
   return [
     for (final l in await b.lancamentos(ano, mes))
       if (l.tipo == 'saida' &&

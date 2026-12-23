@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 10
+TOUR_VERSAO = 11
 NOVIDADES = (
+    "- **💳 Fatura no mês em que você paga**: as compras do cartão agora contam no mês do pagamento da fatura "
+    "no extrato, para os totais baterem com a conta. Sem pagamento ainda, ficam no mês do vencimento.\n"
     "- **📊 Mesmos números em todas as telas**: Resumo, Painel, Orçamento e relatório agora contam as compras "
     "do cartão em cada categoria (no lugar do pagamento da fatura), como os Insights já faziam.\n"
     "- **Telas mais claras**: menu inteiro à vista, \"Sobrou/Faltou no mês\", orçamento em vermelho quando passa, "

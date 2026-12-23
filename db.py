@@ -934,7 +934,17 @@ class Banco:
             sql += " WHERE substr(vencimento, 1, 4) = ?"
             args = (f"{ano:04d}",)
         with self._conexao() as con:
-            return [dict(r) for r in con.execute(sql + " ORDER BY vencimento, cartao", args)]
+            fats = [dict(r) for r in con.execute(sql + " ORDER BY vencimento, cartao", args)]
+        pagas = self._datas_de_pagamento()
+        for f in fats:  # conta_em: quando entra nas contas (dia do pagamento; sem pagamento, o vencimento)
+            f["conta_em"] = pagas.get(f["id"], f["vencimento"])
+        return fats
+
+    def _datas_de_pagamento(self):
+        import analise
+        with self._conexao() as con:
+            todas = [dict(r) for r in con.execute("SELECT * FROM faturas")]
+        return analise.datas_de_pagamento(todas, self.listar_lancamentos()) if todas else {}
 
     def lancamentos_com_faturas(self, ano=None, mes=None, conta_id=None):
         """Lançamentos com o pagamento do cartão trocado pelas compras da fatura (analise.com_faturas).
@@ -944,20 +954,24 @@ class Banco:
         if conta_id:
             return lancs
         fats = [f for f in self.listar_faturas()
-                if ano is None or (int(f["vencimento"][:4]) == ano and (mes is None or int(f["vencimento"][5:7]) == mes))]
+                if ano is None or (int(f["conta_em"][:4]) == ano and (mes is None or int(f["conta_em"][5:7]) == mes))]
         return analise.com_faturas(lancs, fats, self.itens_fatura([f["id"] for f in fats]))
 
     def itens_fatura(self, fatura_ids):
         if not fatura_ids:
             return []
         marcas = ",".join("?" * len(fatura_ids))
+        pagas = self._datas_de_pagamento()
         with self._conexao() as con:
-            return [dict(r) for r in con.execute(
+            itens = [dict(r) for r in con.execute(
                 "SELECT i.*, c.nome AS categoria, f.cartao, f.vencimento FROM fatura_itens i"
                 " JOIN categorias c ON c.id = i.categoria_id JOIN faturas f ON f.id = i.fatura_id"
                 f" WHERE i.fatura_id IN ({marcas}) ORDER BY f.vencimento, i.internacional, i.data, i.id",
                 tuple(fatura_ids),
             )]
+        for i in itens:
+            i["conta_em"] = pagas.get(i["fatura_id"], i["vencimento"])
+        return itens
 
     def mudar_categoria_item_fatura(self, item_id, categoria_id):
         with self._conexao() as con:

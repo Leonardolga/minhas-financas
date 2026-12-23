@@ -1,6 +1,7 @@
 """Cálculos do painel: totais por mês/ano/categoria e variações percentuais."""
 import re
 import unicodedata
+from datetime import date
 
 import pandas as pd
 
@@ -31,13 +32,39 @@ def pagamento_coberto(descricao, valor, faturas):
     return not citados or any(f.get("banco") in citados for f in faturas)
 
 
+def conta_em(f):
+    """Dia em que a fatura (ou o item dela) entra nas contas: o do pagamento no extrato; sem pagamento, o vencimento."""
+    return str(f.get("conta_em") or f["vencimento"])[:10]
+
+
+def datas_de_pagamento(faturas, lancamentos, folga=20):
+    """{id da fatura: dia do pagamento}. Procura no extrato o pagamento de cartão daquela fatura, até `folga` dias
+    antes ou depois do vencimento: primeiro o de mesmo valor, depois o mais perto do vencimento. Cada pagamento
+    vale para uma fatura só."""
+    pagos = [(date.fromisoformat(str(l["data"])[:10]), float(l["valor"]), l["descricao"], n)
+             for n, l in enumerate(lancamentos) if l["tipo"] == "saida" and l["categoria"] == CARTAO]
+    candidatos = []
+    for f in faturas:
+        venc = date.fromisoformat(str(f["vencimento"])[:10])
+        for dia, valor, desc, n in pagos:
+            if abs((dia - venc).days) <= folga and pagamento_coberto(desc, valor, [f]):
+                igual = any(abs(valor - float(f.get(t) or 0)) < 0.01 for t in ("total_fatura", "total_lancamentos"))
+                candidatos.append((not igual, abs((dia - venc).days), f["id"], n, dia))
+    datas, usados = {}, set()
+    for _, _, fid, n, dia in sorted(candidatos):
+        if fid not in datas and n not in usados:
+            datas[fid] = dia.isoformat()
+            usados.add(n)
+    return datas
+
+
 def com_faturas(lancamentos, faturas, itens_fatura):
-    """Lançamentos do jeito que o app inteiro conta os gastos: no mês em que há fatura importada, o pagamento
+    """Lançamentos do jeito que o app inteiro conta os gastos: no mês em que a fatura foi paga, o pagamento
     do cartão ("Cartão de crédito") sai e entram as compras de dentro da fatura, cada uma na sua categoria,
-    no dia do vencimento. Assim Resumo, Painel, Orçamento, Insights e relatório mostram os mesmos números."""
+    no dia do pagamento (conta_em). Assim Resumo, Painel, Orçamento, Insights e relatório mostram os mesmos números."""
     meses = {}
     for f in faturas:
-        meses.setdefault((int(f["vencimento"][:4]), int(f["vencimento"][5:7])), []).append(f)
+        meses.setdefault((int(conta_em(f)[:4]), int(conta_em(f)[5:7])), []).append(f)
     saida = []
     for l in lancamentos:
         d = str(l["data"])[:10]
@@ -47,7 +74,7 @@ def com_faturas(lancamentos, faturas, itens_fatura):
             continue
         saida.append(l)
     for i in itens_fatura:
-        saida.append({"data": str(i["vencimento"])[:10], "descricao": i["descricao"], "valor": float(i["valor"]),
+        saida.append({"data": conta_em(i), "descricao": i["descricao"], "valor": float(i["valor"]),
                       "tipo": "saida", "categoria": i["categoria"], "forma": "Cartão", "pessoa": "",
                       "interna": 0, "origem": "cartão"})
     return saida

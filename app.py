@@ -528,8 +528,8 @@ def pagina_lancamentos():
     c3.metric("Saldo", brl(ent - sai), border=True)
     c4.metric("Lançamentos", len(lancs), border=True)
     if not conta_filtro() and not todos_meses and tipo_f != "Entradas" and not termo and forma_f == "Todas":
-        fats_p = [f for f in b.listar_faturas() if int(f["vencimento"][:4]) == ano
-                  and (not mes or int(f["vencimento"][5:7]) == mes)]
+        fats_p = [f for f in b.listar_faturas() if int(f["conta_em"][:4]) == ano
+                  and (not mes or int(f["conta_em"][5:7]) == mes)]
         itens_p = [i for i in b.itens_fatura([f["id"] for f in fats_p]) if not cats_f or i["categoria"] in cats_f]
         if itens_p:
             st.caption(f"💳 Fora desta lista: **{brl(sum(i['valor'] for i in itens_p))}** em {len(itens_p)} compra(s) do "
@@ -2439,6 +2439,11 @@ def quadro_fatura(b, ano, mes, a_ant, m_ant):
     venc = min(pd.Timestamp(f["vencimento"]) for f in do_mes)
     st.metric(f"Vence em {venc:%d/%m}", brl(gasto_f), delta_kpi(gasto_f, gasto_ant) if gasto_ant else None,
               delta_color="inverse")
+    for f in do_mes:  # paga em outro mês: os totais contam no mês do pagamento
+        if f["conta_em"][:7] != f["vencimento"][:7]:
+            pago = pd.Timestamp(f["conta_em"])
+            st.caption(f"Paga em {pago:%d/%m}: {brl(f['total_lancamentos'])} contam em "
+                       f"{MESES[pago.month - 1].lower()} nos totais.")
     itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
     if not itens.empty:
         top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)
@@ -2747,7 +2752,7 @@ def importar_faturas():
     b = banco()
     st.caption("Faturas do cartão em PDF, uma por mês, de **qualquer banco**, ou em CSV (Nubank, Inter, C6 e "
                "XP). Pode escolher várias de uma vez. As do Itaú e do Nubank em PDF são lidas com precisão; as "
-               "outras você confere antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento.")
+               "outras você confere antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento. Nos totais, as compras entram no mês em que a fatura foi paga (conforme o extrato); enquanto não houver pagamento, no mês do vencimento.")
     arquivos = st.file_uploader("Escolha as faturas (PDF ou CSV)", type=["pdf", "csv"], accept_multiple_files=True,
                                 key=f"up_faturas_{st.session_state.get('perfil', '')}")
     if arquivos:
@@ -2827,7 +2832,7 @@ def importar_faturas():
                                 categorias=[id_saida.get(respostas.get((k, n))) for n in range(len(fat.itens))])
             ultima = max(fat.vencimento for _, _, fat in lidas)
             definir_periodo(ultima.year, ultima.month)
-            st.success(f"**{len(lidas)} fatura(s) importada(s).** Cada fatura entra no mês do vencimento. "
+            st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que for paga. "
                        "As compras aparecem na aba **💳 Cartão de crédito** do Painel.", icon="✅")
             st.page_link(PAGINAS["painel"], label="Ver a fatura no Painel", icon="💳")
 
@@ -2860,7 +2865,7 @@ def revisar_fatura_generica(nome, conteudo, fat):
         cartao = c2.text_input("Final do cartão", fat.cartao, max_chars=4, key=k + "_cartao",
                                placeholder="4 últimos números", help="Serve para separar um cartão do outro.")
         venc = c3.date_input("Vencimento", fat.vencimento, format="DD/MM/YYYY", key=k + "_venc",
-                             help="A fatura entra no mês do vencimento.")
+                             help="Nos totais, a fatura entra no mês do pagamento; sem pagamento no extrato, no mês do vencimento.")
         for aviso in fat.avisos:
             st.warning(aviso, icon="⚠️")
         estranhas = fat.estranhas

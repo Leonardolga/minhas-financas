@@ -636,7 +636,7 @@ Fatura lerFaturaCsv(String texto) {
   final f = Fatura(banco, finais.isEmpty ? '' : finais.first, vencimento, emissao, soma, soma,
       itens: itens, generica: true);
   f.avisos.add('O arquivo CSV não traz o vencimento: confira a data de vencimento antes de importar '
-      '(a fatura entra no mês do vencimento).');
+      '(sem o pagamento no extrato, a fatura entra no mês do vencimento).');
   for (final it in itens) {
     if (it.cartao == f.cartao) it.cartao = '';
   }

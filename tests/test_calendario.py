@@ -177,3 +177,16 @@ def test_esperados_do_mes_traz_o_que_se_repete_e_ainda_nao_veio():
     ls.append(L(date(2026, 12, 20), "PIX ENVIADO FULANO", 100, "saida", cat="PIX", pessoa="Fulano"))
     assert calendario.esperados_do_mes(ls, 2026, 12, hoje) == []
     assert calendario.esperados_do_mes(ls, 2026, 11, hoje) == []  # só no mês de hoje
+
+
+def test_dia_do_mes_projetado_nao_tem_lancamento_para_editar():
+    import calendario
+    lancs = [{"data": date(2026, m, 2), "descricao": "ALUGUEL", "valor": 900.0, "tipo": "saida",
+              "categoria": "Moradia", "id": m} for m in (9, 10, 11)]
+    previstos = [{"data": date(2027, 1, 2), "descricao": "Presente", "valor": 50.0, "tipo": "saida",
+                  "categoria": "", "id": 7}]
+    p = calendario.projecao(lancs, 2027, 1, date(2026, 12, 23), previstos=previstos)
+    reais, meus, repetem = calendario.separar_itens(p["dias"][1]["itens"])
+    assert reais == []
+    assert [i["nome"] for i in meus] == ["Presente"]
+    assert len(repetem) == 1 and "id" not in repetem[0]

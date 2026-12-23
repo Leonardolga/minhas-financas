@@ -85,6 +85,14 @@ def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO,
     return out
 
 
+def separar_itens(itens):
+    """(lançamentos de verdade, previstos pela pessoa, contas que costumam se repetir). Só o lançamento de
+    verdade tem "id" sem ser previsto; o que a projeção repete não tem, e não dá para editar nem excluir."""
+    previstos = [i for i in itens if i.get("previsto")]
+    reais = [i for i in itens if not i.get("previsto") and not i.get("esperado") and i.get("id") is not None]
+    return reais, previstos, [i for i in itens if i not in previstos and i not in reais]
+
+
 def _mexe_no_saldo(l):
     """Transferência entre as próprias contas não muda o total; aplicar e resgatar muda o que está na conta."""
     return not l.get("interna") or l.get("categoria") in ("Aplicação", "Resgate")

@@ -1735,9 +1735,7 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
                        format_func=lambda d: _rotulo_dia(d, dias_com),
                        help="Os dias com • têm alguma entrada ou saída.")
     x = next(x for x in dias if x["dia"] == dia)
-    reais = [i for i in x["itens"] if not i.get("previsto") and not i.get("esperado")]
-    previstos = [i for i in x["itens"] if i.get("previsto")]
-    esperados = [i for i in x["itens"] if i.get("esperado")]
+    reais, previstos, esperados = calendario.separar_itens(x["itens"])
     do_mes = {l["id"]: l for l in b.listar_lancamentos(dia.year, dia.month)} if reais else {}
     for i in reais:
         c1, c2, c3, c4 = st.columns([5, 2, 1, 1], vertical_alignment="center")

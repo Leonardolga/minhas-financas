@@ -577,6 +577,10 @@ def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
         import pdfplumber
         with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
             texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
+        from faturas import e_fatura, e_fatura_nubank, parece_fatura
+        if e_fatura(texto) or e_fatura_nubank(texto) or parece_fatura(texto):
+            raise ValueError("Este arquivo é a fatura do cartão, não o extrato da conta. Importe em "
+                             "**Importar › 💳 Fatura do cartão**.")
         if re.search(r"ita[uú]", texto, re.I) and "Data Lançamentos" in texto:
             return ler_itau_pdf(texto)
         if e_extrato_bb(texto):

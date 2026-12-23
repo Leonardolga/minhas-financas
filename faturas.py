@@ -69,6 +69,35 @@ def e_fatura(texto):
     return "Totaldestafatura" in t and "Lançamentos:compras" in t
 
 
+class EhExtrato(ValueError):
+    """Mandaram o extrato da conta no lugar da fatura do cartão."""
+
+    def __init__(self):
+        super().__init__("Este arquivo é o extrato da conta, não a fatura do cartão. Envie na aba Extrato.")
+
+
+def _sem_espacos(texto):
+    t = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
+    return re.sub(r"\s+", "", t.lower())
+
+
+def parece_fatura(texto):
+    t = _sem_espacos(texto)
+    return any(m in t for m in ("totaldafatura", "totaldestafatura", "pagamentominimo"))
+
+
+def parece_extrato(texto):
+    """Extrato de conta (de qualquer banco), para o leitor de fatura não tentar adivinhar em cima dele."""
+    if parece_fatura(texto):
+        return False
+    t = _sem_espacos(texto)
+    if "itau" in t and "datalancamentos" in t:
+        return True
+    if re.search(r"extrato(de|da)?(conta|mensal|consolidado)", t[:800]):
+        return True
+    return "saldododia" in t or ("totaldeentradas" in t and "totaldesaidas" in t)
+
+
 def _texto_colunas(pdf):
     """Texto da coluna esquerda e da direita de cada página, nessa ordem."""
     partes = []
@@ -609,7 +638,17 @@ def ler_fatura(conteudo: bytes, nome=""):
     import pdfplumber
 
     if nome.lower().endswith((".csv", ".txt")) or not conteudo.lstrip()[:5].startswith(b"%PDF"):
-        return ler_fatura_csv(conteudo, nome=nome)
+        try:
+            return ler_fatura_csv(conteudo, nome=nome)
+        except ValueError as erro:
+            from importador import ler_extrato
+            try:  # não é fatura que eu conheça: se abre como extrato, avisa
+                extrato = ler_extrato(nome or "arquivo.csv", conteudo)
+            except Exception:
+                raise erro
+            if extrato.transacoes:
+                raise EhExtrato() from erro
+            raise
 
     with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
         texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
@@ -617,6 +656,8 @@ def ler_fatura(conteudo: bytes, nome=""):
         return ler_fatura_itau(conteudo)
     if e_fatura_nubank(texto):
         return ler_fatura_nubank_texto(texto)
+    if parece_extrato(texto):
+        raise EhExtrato()
     return ler_fatura_generica(conteudo)
 
 

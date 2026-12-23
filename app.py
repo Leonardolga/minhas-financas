@@ -2876,6 +2876,11 @@ def importar_faturas():
             conteudo = arq.getvalue()
             try:
                 lidos.append((arq, conteudo, faturas.ler_fatura(conteudo, arq.name)))
+            except faturas.EhExtrato:
+                st.error(f"**{arq.name}** é o extrato da conta, não a fatura do cartão. Envie na aba "
+                         "**Extrato**, aqui em cima.", icon="🏦")
+                linhas.append({"Arquivo": arq.name, "Vencimento": "–", "Cartão": "–", "Itens": 0,
+                               "Gastos": "–", "Situação": "❌ é extrato"})
             except Exception as e:
                 linhas.append({"Arquivo": arq.name, "Vencimento": "–", "Cartão": "–", "Itens": 0,
                                "Gastos": "–", "Situação": f"❌ {e}"})

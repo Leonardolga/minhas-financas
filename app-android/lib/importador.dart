@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 
+import 'faturas.dart';
 import 'formas.dart';
 import 'formato.dart';
 import 'pdf_texto.dart';
@@ -631,6 +632,9 @@ Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String
   if (ext == '.pdf') {
     final paginas = await lerPdf(bytes, espacosSemLargura: true);
     final texto = paginas.map((p) => p.texto()).join('\n');
+    if (eFaturaItau(texto) || eFaturaNubank(texto) || pareceFatura(texto)) {
+      throw const FormatException('Este arquivo é a fatura do cartão, não o extrato da conta. Use "Fatura do cartão".');
+    }
     if (eExtratoItau(texto)) return lerItauPdf(texto);
     if (eExtratoBB(texto)) return lerBbPdf(paginas.map((p) => p.bruto).join('\n'));
     throw const FormatException('Ainda não sei ler o PDF de extrato deste banco (leio o do Itaú e o do Banco do Brasil). Baixe o extrato em OFX ou CSV '

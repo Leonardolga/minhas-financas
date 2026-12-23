@@ -53,3 +53,28 @@ def test_itau_com_adicionais_confere_subtotais():
     for final, c in ESPERADO["fatura-itau.pdf"]["cartoes"].items():
         if final != f.cartao:  # o do titular tem também o seguro, fora do subtotal do cartão
             assert f.subtotais[final] == c["total"]
+
+
+def test_extrato_na_aba_da_fatura_avisa_e_vice_versa():
+    import pytest
+    import faturas
+    import importador
+    pasta = Path(__file__).resolve().parent.parent / "app-android" / "test" / "amostras" / "grandes"
+    pdfs = sorted(pasta.glob("*.pdf"))
+    assert pdfs
+    for f in pdfs:
+        dados = f.read_bytes()
+        if "fatura" in f.name.lower():
+            assert faturas.ler_fatura(dados, f.name).itens
+            with pytest.raises(ValueError, match="fatura do cartão"):
+                importador.ler_extrato(f.name, dados)
+        else:
+            with pytest.raises(faturas.EhExtrato):
+                faturas.ler_fatura(dados, f.name)
+            assert importador.ler_extrato(f.name, dados).transacoes
+    for f in sorted(pasta.glob("*.csv")):
+        if "fatura" not in f.name.lower():
+            with pytest.raises(faturas.EhExtrato):
+                faturas.ler_fatura(f.read_bytes(), f.name)
+    assert faturas.parece_extrato("Extrato de conta\nSaldo do dia 10,00")
+    assert not faturas.parece_extrato("Total da fatura R$ 10,00\nPagamento mínimo\nSaldo do dia")

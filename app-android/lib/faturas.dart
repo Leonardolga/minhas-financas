@@ -553,10 +553,41 @@ List<Fatura> dividirPorCartao(Fatura f) {
 }
 
 /// Lê a fatura: CSV dos bancos conhecidos; PDF pelo leitor do Itaú, do Nubank ou o genérico.
+const avisoEhExtrato = 'Este arquivo é o extrato da conta, não a fatura do cartão. Use "Extrato do banco".';
+
+String _semEspacos(String texto) => normalizar(texto).toLowerCase().replaceAll(RegExp(r'\s+'), '');
+
+bool pareceFatura(String texto) {
+  final t = _semEspacos(texto);
+  return ['totaldafatura', 'totaldestafatura', 'pagamentominimo'].any(t.contains);
+}
+
+/// Extrato de conta (de qualquer banco), para o leitor de fatura não tentar adivinhar em cima dele.
+bool pareceExtrato(String texto) {
+  if (pareceFatura(texto)) return false;
+  final t = _semEspacos(texto);
+  if (t.contains('itau') && t.contains('datalancamentos')) return true;
+  if (RegExp(r'extrato(de|da)?(conta|mensal|consolidado)').hasMatch(t.substring(0, t.length < 800 ? t.length : 800))) {
+    return true;
+  }
+  return t.contains('saldododia') || (t.contains('totaldeentradas') && t.contains('totaldesaidas'));
+}
+
 Future<Fatura> lerFatura(Uint8List pdf, [String nome = '']) async {
   final n = nome.toLowerCase();
   final ehPdf = pdf.length >= 4 && String.fromCharCodes(pdf.sublist(0, 4)) == '%PDF';
-  if (n.endsWith('.csv') || n.endsWith('.txt') || !ehPdf) return lerFaturaCsv(decodificar(pdf), nome);
+  if (n.endsWith('.csv') || n.endsWith('.txt') || !ehPdf) {
+    try {
+      return lerFaturaCsv(decodificar(pdf), nome);
+    } on FormatException catch (erro) {
+      var extrato = false; // não é fatura que eu conheça: se abre como extrato, avisa
+      try {
+        extrato = (await lerExtrato(nome.isEmpty ? 'arquivo.csv' : nome, pdf)).transacoes.isNotEmpty;
+      } catch (_) {}
+      if (extrato) throw const FormatException(avisoEhExtrato);
+      rethrow;
+    }
+  }
   final paginas = await lerPdf(pdf);
   return lerFaturaDasPaginas(paginas);
 }
@@ -571,6 +602,7 @@ Fatura lerFaturaDasPaginas(List<PaginaPdf> paginas) {
     return lerFaturaItau(texto, colunas);
   }
   if (eFaturaNubank(texto)) return lerFaturaNubankTexto(texto);
+  if (pareceExtrato(texto)) throw const FormatException(avisoEhExtrato);
   return lerFaturaTexto(texto, textoLancamentos(paginas));
 }
 

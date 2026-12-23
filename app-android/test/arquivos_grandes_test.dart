@@ -48,4 +48,14 @@ void main() {
       });
     }
   }
+
+  test('extrato enviado como fatura avisa, e o contrário também', () async {
+    expect(pareceExtrato('Extrato de conta\nSaldo do dia 10,00'), isTrue);
+    expect(pareceFatura('Total da fatura R\$ 10,00'), isTrue);
+    expect(pareceExtrato('Total da fatura\nSaldo do dia'), isFalse);
+    for (final nome in ['inter.csv', 'c6.csv', 'nubank.csv', 'picpay.csv']) {
+      await expectLater(lerFatura(File('$pasta/$nome').readAsBytesSync(), nome),
+          throwsA(isA<FormatException>().having((e) => e.message, 'texto', avisoEhExtrato)));
+    }
+  });
 }

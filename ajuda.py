@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 12
+TOUR_VERSAO = 13
 NOVIDADES = (
+    "- **🔁 Trocou uma, muda as iguais**: os lançamentos de mesma descrição acompanham, inclusive os antigos. "
+    "O que você classificou de outro jeito fica, e dá para desfazer.\n"
     "- **🗂️ Agrupar na revisão do extrato**: junte por descrição, pessoa ou categoria e marque ou troque o "
     "grupo inteiro de uma vez.\n"
     "- **➕ Categoria na hora**: não achou uma que sirva? Crie ali mesmo na revisão e os lançamentos já vão "

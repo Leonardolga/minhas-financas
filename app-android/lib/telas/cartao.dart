@@ -38,9 +38,13 @@ class TelaCartao extends StatelessWidget {
       ),
     );
     if (r == null) return;
+    if (!context.mounted) return;
+    final m = ScaffoldMessenger.of(context);
     await e.banco.mudarCategoriaItem(it.id, r);
     if (lembrar) await e.banco.aprenderRegra(it.descricao, r);
+    await e.banco.mudarIguais(it.descricao, 'saida', it.categoriaId, r, aprender: lembrar);
     e.mudou();
+    avisarIguais(m, e.banco, e.mudou);
   }
 
   @override

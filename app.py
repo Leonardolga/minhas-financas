@@ -7,6 +7,7 @@ import streamlit as st
 import hashlib
 import html
 import json
+from collections import Counter
 import logging
 import os
 
@@ -209,6 +210,8 @@ def cabecalho(chave, titulo, extra=None):
     """Título da página + botão "❓ Como usar" + uma linha dizendo para que serve a página.
     extra(coluna): desenha um botão a mais no canto de cima (ex.: baixar o PDF)."""
     sobre, dicas_pg = ajuda.PAGINAS[chave]
+    if chave != "importar":  # no Importar o aviso aparece junto do resultado
+        aviso_iguais()
     if e_celular():
         with st.container(key="cabecalho"):
             cols = st.columns([4, 1, 1] if extra else [4, 1], vertical_alignment="center")
@@ -240,6 +243,34 @@ def cabecalho(chave, titulo, extra=None):
         nome = next((c["nome"] for c in banco().listar_contas() if c["id"] == conta_filtro()), "")
         st.info(f"Mostrando só a conta **{nome}**. Para ver tudo, escolha *Todas as contas* na barra lateral.",
                 icon="🏦")
+
+
+def mudar_iguais(trocas):
+    """trocas: [(descrição, tipo, categoria antiga, categoria nova)]. Leva junto os lançamentos que se
+    repetem e guarda para o botão de desfazer."""
+    b = banco()
+    for desc, tipo, de, para in trocas:
+        feito = b.mudar_iguais(desc, tipo, de, para)
+        if feito["lancamentos"] or feito["itens"]:
+            st.session_state.setdefault("iguais_feitos", []).append(feito)
+
+
+def aviso_iguais(chave="topo"):
+    """Conta quantos iguais mudaram junto e deixa voltar atrás."""
+    feitos = st.session_state.get("iguais_feitos")
+    if not feitos:
+        return
+    n = sum(len(f["lancamentos"]) + len(f["itens"]) for f in feitos)
+
+    def desfazer():
+        for f in reversed(st.session_state.pop("iguais_feitos", [])):
+            banco().desfazer_iguais(f)
+
+    with st.container(border=True):
+        st.markdown(f"🔁 **{n} lançamento(s) igual(is)** de antes também mudaram de categoria.")
+        c1, c2 = st.columns(2)
+        c1.button("↩️ Deixar só o que eu troquei", on_click=desfazer, key=f"iguais_{chave}_desfazer")
+        c2.button("✅ Ok", on_click=lambda: st.session_state.pop("iguais_feitos", None), key=f"iguais_{chave}_ok")
 
 
 def vazio(titulo, texto="Para começar, traga seus lançamentos do banco ou anote um gasto à mão."):
@@ -600,6 +631,7 @@ def pagina_lancamentos():
         if dados:
             try:
                 b.atualizar_lancamento(escolhido, **dados)
+                mudar_iguais([(dados["descricao"], dados["tipo"], l["categoria_id"], dados["categoria_id"])])
                 b.aplicar_transferencias_internas()
                 st.toast("Lançamento atualizado. Os totais e gráficos já mudaram.", icon="✅")
                 st.rerun()
@@ -634,16 +666,14 @@ def editar_varios(b, escolhidos, chave):
                               placeholder="Escolha a categoria",
                               format_func=lambda i: visual.rotulo(next(c["nome"] for c in cats if c["id"] == i)),
                               key=f"{chave}_lote_cat")
-        lembrar = st.checkbox("Lembrar nas próximas importações (o app cria uma regra para cada descrição)",
-                              key=f"{chave}_lote_regra")
+        st.caption("Os outros de mesma descrição, de qualquer mês, mudam junto e o app lembra nas próximas "
+                   "importações. Dá para desfazer.")
         if saidas and entradas:
             st.caption(f"Como há entradas e saídas marcadas, só as {len(saidas)} saída(s) mudam de categoria.")
         if c2.button(f"Aplicar a {len(saidas) or len(entradas)}", type="primary", disabled=cat_id is None,
                      width="stretch", key=f"{chave}_lote_ok"):
             mudou = b.mudar_categoria_lancamentos([l["id"] for l in escolhidos], cat_id)
-            if lembrar:
-                for desc in {l["descricao"] for l in escolhidos if l["tipo"] == tipo}:
-                    b.aprender_regra(desc, cat_id)
+            mudar_iguais({(l["descricao"], tipo, l["categoria_id"], cat_id) for l in escolhidos if l["tipo"] == tipo})
             b.aplicar_transferencias_internas()
             nome = next(c["nome"] for c in cats if c["id"] == cat_id)
             st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
@@ -1307,6 +1337,8 @@ def secao_cartao(b, ano, mes):
         if st.button(f"Salvar {len(mudou)} categoria(s) alterada(s)", type="primary"):
             for _, linha in mudou.iterrows():
                 b.mudar_categoria_item_fatura(int(linha["id"]), id_cat[linha["Categoria"]])
+            mudar_iguais({(linha["Descrição"], "saida", id_cat[tabela.loc[n, "Categoria"]], id_cat[linha["Categoria"]])
+                          for n, linha in mudou.iterrows()})
             st.rerun()
     st.caption("Valores negativos são estornos ou devoluções. A data é a da compra (nas parceladas, "
                "o dia da compra original).")
@@ -1697,6 +1729,7 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
                 if dados:
                     try:
                         b.atualizar_lancamento(i["id"], **dados)
+                        mudar_iguais([(dados["descricao"], dados["tipo"], l["categoria_id"], dados["categoria_id"])])
                         st.toast("Lançamento alterado.", icon="✅")
                         st.rerun()
                     except ValueError as e:
@@ -2867,10 +2900,14 @@ def importar_faturas():
                                               fat.vencimento.year, fat.vencimento.month, pasta, chave_atual())
                 b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP),
                                 categorias=[id_saida.get(respostas.get((k, n))) for n in range(len(fat.itens))])
+            mudar_iguais({(lidas[k][2].itens[n].descricao, "saida",
+                           id_saida["Outras despesas"],
+                           id_saida[cat]) for (k, n), cat in respostas.items()})
             ultima = max(fat.vencimento for _, _, fat in lidas)
             definir_periodo(ultima.year, ultima.month)
             st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que for paga. "
                        "As compras aparecem na aba **💳 Cartão de crédito** do Painel.", icon="✅")
+            aviso_iguais("fatura")
             st.page_link(PAGINAS["painel"], label="Ver a fatura no Painel", icon="💳")
 
     salvas = b.listar_faturas()
@@ -3071,6 +3108,25 @@ def revisar_lancamentos(df, chave, categorias, respostas):
             if (a != d) and not (pd.isna(a) and pd.isna(d)):
                 mudancas[(i, coluna)] = d
     estado["mudancas"] = mudancas
+    if modo == AGRUPAR[0]:  # trocou numa linha: as iguais da tabela mudam na hora
+        novas = {}
+        for (i, coluna), valor in mudancas.items():
+            if coluna != "Categoria" or estado["base"].get((i, coluna)) == valor:
+                continue  # só o que mudou agora
+            padrao = importador.normalizar(str(df.loc[i, "Descrição"]))
+            de = atual.loc[i, "Categoria"]
+            for j in df.index:
+                if (j != i and len(padrao) >= 3 and (j, coluna) not in mudancas
+                        and (df.loc[j, "Valor"] > 0) == (df.loc[i, "Valor"] > 0)
+                        and editado.loc[j, "Categoria"] in (de, *INCERTAS)
+                        and importador.normalizar(str(df.loc[j, "Descrição"])) == padrao):
+                    novas[(j, coluna)] = valor
+        if novas:
+            estado["mudancas"] = {**mudancas, **novas}
+            estado["modo"] = None
+            st.rerun()
+    st.caption("Trocou a categoria de uma linha? As de mesma descrição mudam junto. Troque de novo uma "
+               "delas se for exceção.")
     criar_categoria_na_revisao(f"cat_{chave}", grupos_novos, associar)
     return editado
 
@@ -3229,6 +3285,18 @@ def importar_extrato():
             finais = importador.chave_importacao(extrato.transacoes, conta_id)
             for it, i in zip(itens, selecionados.index):
                 it["chave"] = finais[i]
+        # o que a pessoa trocou em relação à sugestão vale também para os lançamentos antigos iguais
+        sugerida = dict(enumerate(sugestoes))
+        trocas = Counter()
+        for it, i in zip(itens, selecionados.index):
+            de = id_cat.get((sugerida[i], it["tipo"]))
+            if de and de != it["categoria_id"]:
+                trocas[(it["descricao"], it["tipo"], de, it["categoria_id"])] += 1
+        # uma escolha por descrição (a mais usada): a exceção de uma linha só não leva os antigos
+        por_descricao = {}
+        for troca, _ in trocas.most_common():
+            por_descricao.setdefault((importador.normalizar(troca[0]), troca[1]), troca)
+        mudar_iguais(por_descricao.values())
         n = b.importar(itens, origem=extrato.banco, conta_id=conta_id)
         b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
                          extrato.saldo_data.isoformat() if extrato.saldo_data else None)
@@ -3238,6 +3306,7 @@ def importar_extrato():
         st.success(f"**{n} lançamento(s) importado(s)** de {importador.MESES[mes - 1].lower()}/{ano}. "
                    f"O arquivo ficou guardado em {destino.relative_to(perfis.PASTA_APP)}."
                    + ("" if n else " Nada novo: esses lançamentos já estavam no app."), icon="✅")
+        aviso_iguais("importado")
         c1, c2, c3 = st.columns(3)
         c1.page_link(PAGINAS["resumo"], label="Ver o resumo do mês", icon="🏠")
         c2.page_link(PAGINAS["lancamentos"], label="Ver os lançamentos", icon="📒")

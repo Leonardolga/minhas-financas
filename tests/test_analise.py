@@ -113,3 +113,27 @@ def test_vencimento_pelo_nome_do_arquivo():
     assert faturas.vencimento_do_nome("baixado-2025-01-03.csv", ultima) is None  # não combina com as compras
     csv = "date,title,amount\n2026-11-20,Loja Exemplo,10.00\n2026-11-24,Outra Loja,5.00\n".encode()
     assert faturas.ler_fatura(csv, "Nubank_2026-12-01.csv").vencimento == date(2026, 12, 1)
+
+
+def test_trocar_categoria_leva_os_iguais_mas_nao_as_excecoes(tmp_path):
+    import db
+    from datetime import date
+
+    b = db.Banco(tmp_path / "f.db")
+    c = {x["nome"]: x["id"] for x in b.listar_categorias("saida")}
+
+    def novo(desc, cat, mes):
+        b.criar_lancamento(data_=date(2026, mes, 5), descricao=desc, valor=10.0, tipo="saida", categoria_id=c[cat])
+
+    novo("LOJA EXEMPLO 01/10", "Compras", 9)
+    novo("LOJA EXEMPLO 02/10", "Outras despesas", 10)
+    novo("LOJA EXEMPLO 03/10", "Lazer", 11)  # exceção feita à mão
+    novo("OUTRA LOJA", "Compras", 11)
+    cats = lambda: {l["descricao"]: l["categoria"] for l in b.listar_lancamentos()}  # noqa: E731
+    antes = cats()
+    feito = b.mudar_iguais("LOJA EXEMPLO 04/10", "saida", c["Compras"], c["Mercado"])
+    assert cats() == {**antes, "LOJA EXEMPLO 01/10": "Mercado", "LOJA EXEMPLO 02/10": "Mercado"}
+    assert b.sugerir_categoria("LOJA EXEMPLO 05/10", "saida") == c["Mercado"]
+    b.desfazer_iguais(feito)
+    assert cats() == antes
+    assert b.sugerir_categoria("LOJA EXEMPLO 05/10", "saida") != c["Mercado"]

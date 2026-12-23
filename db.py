@@ -1408,6 +1408,56 @@ class Banco:
                               (categoria_id, r[0], *ids))
             return cur.rowcount
 
+    # ---------------- lançamentos que se repetem ----------------
+    def mudar_iguais(self, descricao, tipo, de_id, para_id, aprender=True):
+        """A pessoa trocou a categoria de um item: os outros de mesma descrição (números não contam), no
+        extrato e nas faturas, vão junto. Só mudam os que estavam na categoria antiga ou em "Outras": o
+        que ela classificou de outro jeito é exceção e fica. Devolve o que dá para desfazer."""
+        from importador import POUPANCA, classificar_forma, normalizar
+
+        feito = {"lancamentos": [], "itens": [], "regra": None}
+        padrao = normalizar(descricao)
+        sem_nome = ("Desconhecido", POUPANCA)  # PIX/transferência sem nome: podem ser coisas diferentes
+        if de_id == para_id or len(padrao) < 3 or classificar_forma(descricao)[1] in sem_nome:
+            return feito
+        with self._conexao() as con:
+            antigas = {de_id} | {r[0] for r in con.execute(
+                "SELECT id FROM categorias WHERE tipo = ? AND nome LIKE 'Outras %'", (tipo,))}
+            antigas -= {para_id, None}
+            for i, desc, cat, pessoa, par in con.execute(
+                    "SELECT id, descricao, categoria_id, pessoa, par_id FROM lancamentos WHERE tipo = ?",
+                    (tipo,)).fetchall():
+                if cat in antigas and not par and pessoa not in sem_nome and normalizar(desc) == padrao:
+                    feito["lancamentos"].append((i, cat))
+            if tipo == "saida":
+                for i, desc, cat in con.execute("SELECT id, descricao, categoria_id FROM fatura_itens").fetchall():
+                    if cat in antigas and normalizar(desc) == padrao:
+                        feito["itens"].append((i, cat))
+            for tabela, chave in (("lancamentos", "lancamentos"), ("fatura_itens", "itens")):
+                con.executemany(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?",
+                                [(para_id, i) for i, _ in feito[chave]])
+            if aprender:  # as próximas importações também
+                antes = con.execute("SELECT categoria_id, automatica FROM regras WHERE padrao = ?",
+                                    (padrao,)).fetchone()
+                feito["regra"] = (padrao, tuple(antes) if antes else None)
+        if aprender:
+            self.aprender_regra(descricao, para_id)
+        return feito
+
+    def desfazer_iguais(self, feito):
+        """Volta os outros para a categoria de antes (fica só o que a pessoa trocou) e a regra também."""
+        with self._conexao() as con:
+            for tabela, chave in (("lancamentos", "lancamentos"), ("fatura_itens", "itens")):
+                con.executemany(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?",
+                                [(cat, i) for i, cat in feito[chave]])
+            if feito["regra"]:
+                padrao, antes = feito["regra"]
+                if antes is None:
+                    con.execute("DELETE FROM regras WHERE padrao = ? AND automatica = 1", (padrao,))
+                else:
+                    con.execute("UPDATE regras SET categoria_id = ?, automatica = ? WHERE padrao = ?",
+                                (*antes, padrao))
+
     def excluir_lancamentos(self, ids):
         ids = [int(i) for i in ids]
         if not ids:

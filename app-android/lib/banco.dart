@@ -140,6 +140,13 @@ Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, d
   return datas;
 }
 
+class Iguais {
+  final lancamentos = <(int, int)>[], itens = <(int, int)>[]; // (id, categoria de antes)
+  String? padrao;
+  List<Map<String, Object?>> regras = [];
+  int get total => lancamentos.length + itens.length;
+}
+
 class ItemSalvo {
   final int id;
   final DateTime data;
@@ -536,6 +543,67 @@ class Banco {
     await db.rawDelete('DELETE FROM regras WHERE padrao = ? AND categoria_id IN '
         '(SELECT id FROM categorias WHERE tipo = ?)', [p, tipo]);
     await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId, 'automatica': 1});
+  }
+
+  // ---------------------------------------------------------------- lançamentos que se repetem
+  /// Trocas que levaram outros junto e ainda podem ser desfeitas (a tela avisa e limpa).
+  final iguaisFeitos = <Iguais>[];
+
+  /// A pessoa trocou a categoria de um item: os outros de mesma descrição (números não contam), no extrato e
+  /// nas faturas, vão junto. Só mudam os que estavam na categoria antiga ou em "Outras": o que ela classificou
+  /// de outro jeito é exceção e fica. Igual ao mudar_iguais do computador.
+  Future<void> mudarIguais(String descricao, String tipo, int de, int para, {bool aprender = true}) async {
+    String chave(String d) => normalizar(d.replaceAll(RegExp(r'\d+'), ' '));
+    const semNome = {desconhecido, poupanca};
+    final padrao = chave(descricao);
+    if (de == para || padrao.length < 3 || semNome.contains(classificarForma(descricao).$2)) return;
+    final antigas = {
+      de,
+      for (final r in await db.query('categorias', where: "tipo = ? AND nome LIKE 'Outras %'", whereArgs: [tipo]))
+        r['id'] as int
+    }..remove(para);
+    final feito = Iguais();
+    for (final r in await db.query('lancamentos', where: 'tipo = ?', whereArgs: [tipo])) {
+      final cat = r['categoria_id'] as int;
+      if (antigas.contains(cat) && r['par_id'] == null && !semNome.contains(r['pessoa']) &&
+          chave(r['descricao'] as String) == padrao) {
+        feito.lancamentos.add((r['id'] as int, cat));
+      }
+    }
+    if (tipo == 'saida') {
+      for (final r in await db.query('fatura_itens')) {
+        final cat = r['categoria_id'] as int;
+        if (antigas.contains(cat) && chave(r['descricao'] as String) == padrao) feito.itens.add((r['id'] as int, cat));
+      }
+    }
+    for (final (tabela, lista) in [('lancamentos', feito.lancamentos), ('fatura_itens', feito.itens)]) {
+      for (final (id, _) in lista) {
+        await db.update(tabela, {'categoria_id': para}, where: 'id = ?', whereArgs: [id]);
+      }
+    }
+    if (aprender) {
+      feito.padrao = normalizar(descricao.replaceAll(RegExp(r'\d+'), ' '));
+      feito.regras = [for (final r in await db.query('regras', where: 'padrao = ?', whereArgs: [feito.padrao])) {...r}];
+      await aprenderRegra(descricao, para);
+    }
+    if (feito.total > 0) iguaisFeitos.add(feito);
+  }
+
+  /// Volta os outros para a categoria de antes (fica só o que a pessoa trocou) e a regra também.
+  Future<void> desfazerIguais(List<Iguais> feitos) async {
+    for (final f in feitos.reversed) {
+      for (final (tabela, lista) in [('lancamentos', f.lancamentos), ('fatura_itens', f.itens)]) {
+        for (final (id, cat) in lista) {
+          await db.update(tabela, {'categoria_id': cat}, where: 'id = ?', whereArgs: [id]);
+        }
+      }
+      if (f.padrao != null) {
+        await db.delete('regras', where: 'padrao = ?', whereArgs: [f.padrao]);
+        for (final r in f.regras) {
+          await db.insert('regras', r);
+        }
+      }
+    }
   }
 
   // ---------------------------------------------------------------- lançamentos

@@ -127,9 +127,17 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
         await e.banco.aprenderRegra(d, escolhida.id);
       }
     }
+    for (final (d, t, de) in {for (final l in sel) (l.descricao, l.tipo, l.categoriaId)}) {
+      await e.banco.mudarIguais(d, t, de, escolhida.id, aprender: lembrar);
+    }
     setState(_marcados.clear);
     e.mudou();
-    if (mounted) avisar(context, '${qtd(sel.length, 'lançamento')} agora em ${escolhida.nome}.');
+    if (!mounted) return;
+    if (e.banco.iguaisFeitos.isEmpty) {
+      avisar(context, '${qtd(sel.length, 'lançamento')} agora em ${escolhida.nome}.');
+    } else {
+      avisarIguais(ScaffoldMessenger.of(context), e.banco, e.mudou);
+    }
   }
 
   Future<void> _excluirMarcados(Estado e) async {

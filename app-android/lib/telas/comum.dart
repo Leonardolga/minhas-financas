@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../cores.dart';
 
+import '../banco.dart';
 import '../formato.dart';
 
 /// Pede um valor em reais. Devolve null se cancelar; 0 se apagar.
@@ -32,6 +33,26 @@ Future<double?> pedirValor(BuildContext context, String titulo, {double? inicial
 void avisar(BuildContext context, Object erro) {
   final msg = erro is ArgumentError ? '${erro.message}' : '$erro';
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+}
+
+/// Avisa quantos lançamentos iguais mudaram junto, com o botão para deixar só o que a pessoa trocou.
+void avisarIguais(ScaffoldMessengerState m, Banco b, VoidCallback mudou) {
+  final feitos = List.of(b.iguaisFeitos);
+  b.iguaisFeitos.clear();
+  if (feitos.isEmpty) return;
+  final n = feitos.fold<int>(0, (s, f) => s + f.total);
+  m.clearSnackBars();
+  m.showSnackBar(SnackBar(
+    duration: const Duration(seconds: 8),
+    persist: false,
+    content: Text(n == 1 ? '1 lançamento igual também mudou.' : '$n lançamentos iguais também mudaram.'),
+    action: SnackBarAction(
+        label: 'Só este',
+        onPressed: () async {
+          await b.desfazerIguais(feitos);
+          mudou();
+        }),
+  ));
 }
 
 class Vazio extends StatelessWidget {

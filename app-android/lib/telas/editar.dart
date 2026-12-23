@@ -11,10 +11,14 @@ import '../formato.dart';
 /// Abre a tela de novo lançamento (ou de edição, se [l] vier).
 /// [data]: dia já escolhido para um lançamento novo (ex.: o dia tocado no calendário).
 Future<void> abrirEditor(BuildContext context, Estado e, [Lancamento? l, DateTime? data]) async {
+  final m = ScaffoldMessenger.of(context);
   final salvou = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => TelaEditar(
           banco: e.banco, lancamento: l, ano: e.ano, mes: e.mes, contaPadrao: e.contaId, dataInicial: data)));
-  if (salvou == true) e.mudou();
+  if (salvou == true) {
+    e.mudou();
+    avisarIguais(m, e.banco, e.mudou);
+  }
 }
 
 class TelaEditar extends StatefulWidget {
@@ -102,6 +106,10 @@ class _TelaEditarState extends State<TelaEditar> {
           id: widget.lancamento?.id, data: _data, descricao: _desc.text, valor: v, tipo: _tipo,
           categoriaId: _categoria!, pessoa: _pessoa.text, contaId: _conta));
       if (_lembrar) await widget.banco.aprenderRegra(_desc.text, _categoria!);
+      final antigo = widget.lancamento;
+      if (antigo != null && antigo.tipo == _tipo) {
+        await widget.banco.mudarIguais(_desc.text, _tipo, antigo.categoriaId, _categoria!, aprender: _lembrar);
+      }
       if (mounted) Navigator.pop(context, true);
     } on ArgumentError catch (e) {
       setState(() => _erro = e.message.toString());

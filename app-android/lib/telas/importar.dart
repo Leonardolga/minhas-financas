@@ -46,6 +46,7 @@ class TelaImportar extends StatelessWidget {
     final sair = await _carregando(context, () => lerFatura(Uint8List.fromList(a.$2), a.$1));
     if (sair == null || !context.mounted) return;
     final partes = dividirPorCartao(sair);
+    final m = ScaffoldMessenger.of(context);
     var ok = false;
     for (final f in partes) {
       if (!context.mounted) return;
@@ -57,6 +58,7 @@ class TelaImportar extends StatelessWidget {
     if (ok) {
       estado.irPara(sair.vencimento.year, sair.vencimento.month);
       estado.mudou();
+      avisarIguais(m, estado.banco, estado.mudou);
       if (context.mounted) Navigator.pop(context);
     }
   }
@@ -138,6 +140,7 @@ Future<void> abrirExtrato(BuildContext context, Estado estado, String nome, List
     return;
   }
   if (!context.mounted) return;
+  final m = ScaffoldMessenger.of(context);
   final ok = await Navigator.of(context)
       .push<bool>(MaterialPageRoute(builder: (_) => TelaConferirExtrato(banco: estado.banco, extrato: ext!)));
   if (ok == true) {
@@ -146,6 +149,7 @@ Future<void> abrirExtrato(BuildContext context, Estado estado, String nome, List
     estado.mudou();
     final sem = (await estado.banco.lancamentos(ultima.year, ultima.month)).where(semCategoria).length;
     if (sem > 0) estado.verSemCategoria();
+    avisarIguais(m, estado.banco, estado.mudou);
     if (context.mounted) Navigator.pop(context);
   }
 }
@@ -223,6 +227,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   Set<String> _ja = {};
   int _consertados = 0; // lançamentos antigos com palavras coladas que ganharam o texto certo
   List<int> _cats = [];
+  List<int> _sugeridas = []; // como o app sugeriu, antes de a pessoa trocar
   final Set<int> _mudou = {};
   bool _lembrar = true;
   String _agrupar = ''; // '' = lista; 'descricao' ou 'categoria'
@@ -252,6 +257,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
       for (final t in ts)
         (ext.ehPoupanca(t) && poup != null) ? poup.id : await widget.banco.categoriaPara(t.descricao, t.tipo)
     ];
+    _sugeridas = List.of(_cats);
     _todas = {for (final c in await widget.banco.categorias()) c.id: c};
     for (var i = 0; i < ts.length; i++) {
       if (_outras(i) && ts[i].tipo == 'saida') _palpites[i] = await widget.banco.palpiteEmpresa(ts[i].descricao);
@@ -388,6 +394,18 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         if (feitos.add(normalizar(ts[i].descricao))) await widget.banco.aprenderRegra(ts[i].descricao, _cats[i]);
       }
     }
+    // o que foi trocado vale também para os lançamentos antigos iguais
+    // uma escolha por descrição (a mais usada): a exceção de um só não leva os antigos
+    final porDescricao = <(String, String), Map<int, List<int>>>{};
+    for (final i in _mudou) {
+      if (novos.contains(i)) {
+        ((porDescricao[(normalizar(ts[i].descricao), ts[i].tipo)] ??= {})[_cats[i]] ??= []).add(i);
+      }
+    }
+    for (final escolhas in porDescricao.values) {
+      final i = escolhas.values.reduce((a, b) => b.length > a.length ? b : a).first;
+      await widget.banco.mudarIguais(ts[i].descricao, ts[i].tipo, _sugeridas[i], _cats[i], aprender: _lembrar);
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n == 1 ? '1 lançamento importado.' : '$n lançamentos importados.')));
     Navigator.pop(context, true);
@@ -501,6 +519,7 @@ class TelaConferirFatura extends StatefulWidget {
 class _TelaConferirFaturaState extends State<TelaConferirFatura> {
   List<int> _cats = [];
   Map<int, Categoria> _todas = {};
+  List<int> _sugeridas = [];
   bool _conferi = false;
   bool _existe = false;
   final Set<int> _mudou = {};
@@ -515,6 +534,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
       final existe = await widget.banco.faturaExiste(f);
       setState(() {
         _cats = cats;
+        _sugeridas = List.of(cats);
         _todas = todas;
         _existe = existe;
       });
@@ -559,6 +579,9 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
 
   Future<void> _salvar() async {
     final f = widget.fatura;
+    for (final i in _mudou) {
+      await widget.banco.mudarIguais(f.itens[i].descricao, 'saida', _sugeridas[i], _cats[i]);
+    }
     await widget.banco.salvarFatura(f, _cats);
     final feitos = <String>{};
     for (final i in _mudou) {
@@ -621,6 +644,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
             onDismissed: (_) => setState(() {
               f.itens.removeAt(i);
               _cats.removeAt(i);
+              _sugeridas.removeAt(i);
               _mudou.clear();
               f.totalLancamentos = f.somaItens;
             }),

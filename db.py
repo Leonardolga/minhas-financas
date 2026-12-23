@@ -694,9 +694,13 @@ class Banco:
         return self._salvar_nomes_internos([n for n in self.nomes_internos() if n != nome])
 
     def _eh_interno(self, pessoa, internos_norm):
+        """Compara sem "de/da/do/dos/das/e": alguns bancos tiram essas palavras do nome no Pix."""
         from importador import normalizar_texto
 
-        return bool(pessoa) and normalizar_texto(pessoa) in internos_norm
+        def sem_particulas(nome):
+            return " ".join(p for p in nome.split() if p not in ("DE", "DA", "DO", "DOS", "DAS", "E"))
+
+        return bool(pessoa) and sem_particulas(normalizar_texto(pessoa)) in {sem_particulas(n) for n in internos_norm}
 
     def aplicar_transferencias_internas(self):
         """Move PIX/transferências dos nomes internos para "Transferência entre contas" e

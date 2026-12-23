@@ -13,7 +13,7 @@ TOUR = [
     ("📥", "1. Traga seus gastos",
      "O jeito mais rápido é **importar o extrato do banco**: no menu, clique em **📥 Importar**.\n\n"
      "- **Qualquer banco** (Santander, Bradesco, BB, Caixa, Nubank...): baixe em **OFX**, CSV ou Excel.\n"
-     "- **Itaú**: também aceita o PDF.\n"
+     "- **Itaú** e **Banco do Brasil**: também aceitam o PDF.\n"
      "- **Fatura do cartão** (qualquer banco): em PDF, na aba *Fatura do cartão*.\n\n"
      "Não tem o arquivo? Dá para anotar à mão no botão **➕ Novo lançamento**, na barra da esquerda."),
     ("🏷️", "2. O app separa por categoria",
@@ -161,7 +161,7 @@ FAQ = [
     ("Bancos", "Em que formato eu baixo o extrato?",
      "Prefira **OFX**. Às vezes ele aparece com o nome **Money** ou **Quicken**. Funciona com qualquer banco e "
      "traz os lançamentos certinhos. Se o banco não tiver OFX, use **CSV** ou **Excel (.xlsx)**. PDF, por "
-     "enquanto, só o do Itaú.\n\n"
+     "enquanto, só o do Itaú e o do Banco do Brasil.\n\n"
      "Dica: o **site do banco no computador** costuma ter mais opções de formato que o app do celular. Muitos "
      "bancos só deixam baixar uns 60 a 90 dias por vez."),
     ("Bancos", "Como baixo o extrato do Itaú?",
@@ -203,7 +203,7 @@ FAQ = [
      "\"Itaú salário\"."),
     ("Importar", "Como importo a fatura do cartão?",
      "Baixe a fatura em PDF e, em **📥 Importar**, abra a aba **💳 Fatura do cartão**. Dá para escolher "
-     "várias faturas de uma vez. A do **Itaú** é lida com precisão. A de **outros bancos** passa por um "
+     "várias faturas de uma vez. A do **Itaú** e a do **Nubank** são lidas com precisão (a do Nubank confere a soma com o resumo da fatura). A de **outros bancos** passa por um "
      "leitor genérico, que procura data, descrição e valor em cada linha: ele mostra o que achou, você "
      "corrige banco, final do cartão, vencimento e itens (dá para editar, apagar ou adicionar linhas), "
      "marca **Conferi** e importa. O app avisa quando a soma dos itens não bate com o total da fatura. "

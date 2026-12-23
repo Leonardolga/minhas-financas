@@ -48,4 +48,47 @@ Pagamento recebido 10/12 500,00''';
     expect(f.itens.first.parcela, '02/03');
     expect(f.confere, isTrue);
   });
+
+  // Fatura do Nubank (texto inventado no mesmo formato da fatura real)
+  test('fatura do Nubank confere com o resumo', () {
+    const texto = '''Olá, Fulano.
+Data de vencimento: 22 MAI 2026
+FULANO DE TAL TESTE
+FATURA 22 MAI 2026 EMISSÃO E ENVIO 15 MAI 2026
+RESUMO DA FATURA ATUAL
+Fatura anterior R\$ 1.000,00
+Pagamento recebido −R\$ 1.000,00
+Total de compras de todos os cartões, 15 ABR a 15 MAI R\$ 453,00
+Outros lançamentos −R\$ 3,00
+Total a pagar R\$ 450,00
+Nu Pagamentos S.A.
+TRANSAÇÕES DE 15 ABR A 15 MAI
+Fulano T Teste R\$ 433,00
+16 ABR •••• 1111 Loja Inventada - Parcela 2/10 R\$ 120,00
+18 ABR •••• 1111 Pizzaria Exemplo R\$ 45,90
+20 ABR Desconto Antecipação Farmácia Teste −R\$ 3,00
+20 ABR •••• 2222 Antecipada - Farmácia Teste - Parcela 3/3 R\$ 30,00
+02 MAI •••• 1111 Ifd*Restaurante Ficticio R\$ 237,10
+Compras de Beltrana Teste R\$ 20,00
+25 ABR •••• 3333 Apple.Com/Bill R\$ 20,00
+Pagamentos -R\$ 1.000,00
+20 ABR Pagamento em 20 ABR −R\$ 1.000,00''';
+    expect(eFaturaNubank(texto), isTrue);
+    final f = lerFaturaNubankTexto(texto);
+    expect(f.banco, 'Nubank');
+    expect(f.generica, isFalse);
+    expect(f.confere, isTrue);
+    expect(f.vencimento, DateTime(2026, 5, 22));
+    expect(f.totalFatura, 450.0);
+    expect(f.itens.length, 6);
+    expect(f.itens.first.parcela, '02/10');
+    expect(f.itens.first.descricao, 'Loja Inventada');
+    expect(f.itens.first.data, DateTime(2026, 4, 16));
+    expect(f.itens[2].valor, -3.0);
+    expect(f.itens.map((i) => i.cartao).toList(), ['1111', '1111', '1111', '1111', '1111', '3333']);
+    expect(dividirPorCartao(f).map((p) => p.cartao).toList(), ['1111', '3333']);
+    final errada = lerFaturaNubankTexto(texto.replaceFirst('R\$ 237,10', 'R\$ 200,00'));
+    expect(errada.generica, isTrue);
+  });
 }
+

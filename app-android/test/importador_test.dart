@@ -78,4 +78,48 @@ Data Lançamentos Valor (R\$)
     expect(dataFlex('05/11/26'), DateTime(2026, 11, 5));
     expect(dataFlex('2026-11-05'), DateTime(2026, 11, 5));
   });
+
+  // Extrato do Banco do Brasil em PDF (texto inventado, na ordem em que o pdfium lê o PDF real)
+  test('extrato do Banco do Brasil', () {
+    const texto = '''Extrato de Conta Corrente
+Cliente: FULANO DE TAL TESTE*
+Período: 01 a 31/12/2026 Agência: 1234-5 Conta: 67890-1
+Lançamentos
+Dia Lote Documento Histórico Valor
+00/00/0000 Saldo Anterior 1.000,00 (+)
+02/12/2026 13105 111111 150,00 (-) Pagamento de Boleto
+SEGURADORA EXEMPLO SA
+02/12/2026 13105 222222 80,00 (-) Pagamento de Impostos
+DAS - SIMPLES NACIONAL
+02/12/2026 13105 Saldo do dia 770,00 (+)
+03/12/2026 14397 11122233344455 500,00 (+) Pix - Recebido
+03/12 10:15 11122233344455 CLIENTE INVENT
+03/12/2026 14397 333333 200,00 (-) Pix - Enviado
+03/12 11:20 Fulano de Tal Tes
+04/12/2026 14397 444444 60,00 (-)
+Pix - Enviado
+04/12 09:00 PROCESSADOCOMSUCESSO
+LTDA
+04/12/2026 13105 55555 99,90 (-) INTERNET EXEMPLO
+TV EXEMPLO SERVIçOS
+04/12/2026 13105 Saldo do dia 910,10 (+)
+31/12/2026 S A L D O 910,10 (+)
+00/00/0000 0,00 (+)''';
+    expect(eExtratoBB(texto), isTrue);
+    final e = lerBbPdf(texto);
+    expect(e.banco, 'Banco do Brasil');
+    expect(e.titular, 'Fulano de Tal Teste');
+    expect(e.numero, '1234-5/67890-1');
+    expect(e.saldo, 910.10);
+    expect(e.transacoes.map((t) => '${t.data.day} ${t.descricao} ${t.valor}').toList(), [
+      '2 Pagamento de Boleto SEGURADORA EXEMPLO SA -150.0',
+      '2 Pagamento de Impostos DAS - SIMPLES NACIONAL -80.0',
+      '3 Pix - Recebido CLIENTE INVENT 500.0',
+      '3 Pix - Enviado Fulano de Tal Teste -200.0',
+      '4 Pix - Enviado -60.0',
+      '4 INTERNET EXEMPLO TV EXEMPLO SERVIçOS -99.9',
+    ]);
+    expect(double.parse((1000 + soma(e)).toStringAsFixed(2)), e.saldo);
+  });
 }
+

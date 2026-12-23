@@ -444,6 +444,84 @@ Fatura lerFaturaTexto(String texto, [String? lancamentos]) {
   return f;
 }
 
+// ------------------------------------------------------------------ Nubank
+// Mesmo resultado do app do computador (faturas.ler_fatura_nubank_texto).
+final _reItemNu = RegExp(
+    r'^(\d{1,2})\s+(' + _mes + r')\s+(?:[•*.]{4}\s*(\d{4})\s+)?(.+?)\s+([-−–])?\s*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})$',
+    caseSensitive: false);
+final _reBlocoNu = RegExp(r'^([^\d•].*?)\s+[-−–]?\s*R\$\s*\d{1,3}(?:\.\d{3})*,\d{2}$');
+
+bool eFaturaNubank(String texto) =>
+    RegExp(r'nu pagamentos', caseSensitive: false).hasMatch(texto) &&
+    RegExp(r'TRANSA[ÇC][ÕO]ES\s+DE').hasMatch(texto);
+
+double? _valorRotuloNu(String rotulo, String texto) {
+  final m = RegExp(rotulo + r'[^\n]*?([-−–])?\s*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})', caseSensitive: false)
+      .firstMatch(texto);
+  if (m == null) return null;
+  return valorBr(m.group(2)!) * (m.group(1) != null ? -1 : 1);
+}
+
+Fatura lerFaturaNubankTexto(String texto) {
+  final vencimento = _dataRotulo([r'data\s*de\s*vencimento'], texto) ?? _dataRotulo([r'vencimento'], texto);
+  if (vencimento == null) throw const FormatException('Não achei a data de vencimento desta fatura do Nubank.');
+  var emissao = _dataRotulo([r'emiss[aã]o\s*e\s*envio', r'emiss[aã]o'], texto);
+  if (emissao == null || emissao.isAfter(vencimento)) emissao = vencimento.subtract(const Duration(days: 7));
+  final f = Fatura('Nubank', '', vencimento, emissao, 0, 0);
+  var dentro = false, pagamentos = false;
+  var cartaoBloco = '';
+  for (final bruta in texto.split('\n')) {
+    final linha = bruta.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (RegExp(r'^TRANSA[ÇC][ÕO]ES\s+DE').hasMatch(linha)) {
+      dentro = true;
+      continue;
+    }
+    if (!dentro || linha.isEmpty) continue;
+    final m = _reItemNu.firstMatch(linha);
+    if (m == null) {
+      final mb = _reBlocoNu.firstMatch(linha);
+      if (mb != null && !RegExp(r'^(fatura|total|saldo|limite)\b', caseSensitive: false).hasMatch(mb.group(1)!)) {
+        pagamentos = RegExp(r'^pagamentos?$', caseSensitive: false).hasMatch(mb.group(1)!.trim());
+        cartaoBloco = '';
+      }
+      continue;
+    }
+    var desc = m.group(4)!;
+    if (pagamentos || RegExp(r'^pagamento\s+em\b', caseSensitive: false).hasMatch(desc)) continue;
+    final fin = m.group(3) ?? '';
+    if (fin.isNotEmpty && cartaoBloco.isEmpty) cartaoBloco = fin;
+    final quando = _dataCompra(int.parse(m.group(1)!), mesesAbrev[m.group(2)!.substring(0, 3).toLowerCase()]!, emissao);
+    var parcela = '';
+    final mp = RegExp(r'\s*-\s*parcela\s+(\d{1,2})\s*/\s*(\d{1,2})\s*$', caseSensitive: false).firstMatch(desc);
+    if (mp != null) {
+      parcela = '${mp.group(1)!.padLeft(2, '0')}/${mp.group(2)!.padLeft(2, '0')}';
+      desc = desc.substring(0, mp.start);
+    }
+    desc = desc.trim().replaceAll(RegExp(r'^[\s-]+|[\s-]+$'), '');
+    final valor = valorBr(m.group(6)!) * (m.group(5) != null ? -1 : 1);
+    f.itens.add(ItemFatura(quando, desc, valor,
+        parcela: parcela,
+        internacional: RegExp(r'US\$|USD|EUR|€|internacional', caseSensitive: false).hasMatch(desc),
+        cartao: cartaoBloco));
+  }
+  if (f.itens.isEmpty) throw const FormatException('Não encontrei as compras desta fatura do Nubank.');
+  f.cartao = f.itens.firstWhere((i) => i.cartao.isNotEmpty, orElse: () => f.itens.first).cartao;
+  for (final i in f.itens) {
+    if (i.cartao.isEmpty) i.cartao = f.cartao;
+  }
+  final compras = _valorRotuloNu(r'total\s*de\s*compras', texto);
+  final outros = _valorRotuloNu(r'outros\s*lan[cç]amentos', texto) ?? 0;
+  final total = _valorRotuloNu(r'total\s*a\s*pagar', texto);
+  f.totalFatura = total ?? f.somaItens;
+  f.totalLancamentos = compras != null ? _r2(compras + outros) : f.somaItens;
+  if (!f.confere) {
+    f.generica = true;
+    f.avisos.add('A soma das compras (${reais(f.somaItens)}) é diferente do resumo da fatura '
+        '(${reais(f.totalLancamentos)}). Confira os itens com a fatura.');
+  }
+  return f;
+}
+
 List<Fatura> dividirPorCartao(Fatura f) {
   final cartoes = f.cartoes;
   if (cartoes.length <= 1) return [f];
@@ -472,5 +550,6 @@ Fatura lerFaturaDasPaginas(List<PaginaPdf> paginas) {
     final colunas = paginas.expand((p) => [p.texto(x1: divisaItau), p.texto(x0: divisaItau)]).join('\n');
     return lerFaturaItau(texto, colunas);
   }
+  if (eFaturaNubank(texto)) return lerFaturaNubankTexto(texto);
   return lerFaturaTexto(texto, textoLancamentos(paginas));
 }

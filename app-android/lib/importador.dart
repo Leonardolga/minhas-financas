@@ -1,4 +1,4 @@
-// Leitura de extratos: OFX de qualquer banco, CSV (Nubank e qualquer banco) e PDF do Itaú.
+// Leitura de extratos: OFX de qualquer banco, CSV (Nubank e qualquer banco) e PDF do Itaú e do Banco do Brasil.
 // Mesmo funcionamento do app do computador (importador.py).
 import 'dart:convert';
 import 'dart:typed_data';
@@ -117,6 +117,105 @@ Extrato lerItauPdf(String texto) {
   fechar();
   final lista = fim == null ? transacoes : transacoes.where((t) => !t.data.isAfter(fim!)).toList();
   return Extrato('Itaú', lista, periodoFim: fim, valoresPoupanca: poupanca, titular: titularItau(texto));
+}
+
+// ------------------------------------------------------------------ Banco do Brasil PDF
+// Mesmo resultado do app do computador (importador.ler_bb_pdf), lendo o texto na ordem do pdfium:
+// "02/12/2026 13105 111111 150,00 (-) Pagamento de Boleto" (o histórico às vezes vem na linha seguinte)
+// e depois o detalhe (de quem/para quem) em uma ou mais linhas.
+final _reLinhaBB = RegExp(r'^(\d{2})/(\d{2})/(\d{4})\s+(.*?)\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s*\(([+-])\)\s*(.*)$');
+final _reSaldoBB = RegExp(r'saldo\s+(anterior|do\s+dia)|^s\s*a\s*l\s*d\s*o$', caseSensitive: false);
+const _siglasBB = {'LTDA', 'S/A', 'SA', 'ME', 'EPP', 'EIRELI'};
+
+bool eExtratoBB(String texto) =>
+    texto.contains('Extrato de Conta Corrente') &&
+    RegExp(r'Dia\s+Lote\s+Documento\s+Hist[óo]rico').hasMatch(texto);
+
+String _limparDetalheBB(String t) {
+  t = t.replaceAll(RegExp(r'\b\d{2}/\d{2}\s+\d{2}:\d{2}\b'), ' ');
+  t = t.replaceAll(RegExp(r'\b\d{5,}\b'), ' ');
+  t = t.replaceAll(RegExp(r'PROCESSADO\s*COM\s*SUCESSO', caseSensitive: false), ' ');
+  t = t.replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (t.split(' ').every((p) => _siglasBB.contains(p.toUpperCase().replaceAll('.', '')))) return '';
+  return t;
+}
+
+/// O BB corta o nome no Pix: se é o começo do nome do titular, usa o nome inteiro.
+String nomeTitularBB(String nome, String? titular) {
+  if (nome.isEmpty || titular == null) return nome;
+  const sem = {'DE', 'DA', 'DO', 'DAS', 'DOS', 'E'};
+  final a = normalizar(nome).split(' ').where((p) => p.isNotEmpty && !sem.contains(p)).toList();
+  final b = normalizar(titular).split(' ').where((p) => p.isNotEmpty && !sem.contains(p)).toList();
+  if (a.length < 2 || a.length > b.length) return nome;
+  for (var i = 0; i < a.length - 1; i++) {
+    if (a[i] != b[i]) return nome;
+  }
+  return b[a.length - 1].startsWith(a.last) ? titular : nome;
+}
+
+Extrato lerBbPdf(String texto) {
+  final ls = texto.split(RegExp(r'\r?\n')).map((l) => l.replaceAll(RegExp(r'\s+'), ' ').trim()).toList();
+  final mt = RegExp(r'Cliente:\s*([^\n*]+)').firstMatch(texto);
+  final titular = mt == null ? null : formatarPessoa(mt.group(1)!.trim());
+  final ts = <Transacao>[];
+  double? saldo;
+  DateTime? saldoData;
+  var dentro = false;
+  // (data, histórico, detalhes, valor, histórico ainda por vir na próxima linha)
+  (DateTime, String, List<String>, double)? atual;
+  var esperaHistorico = false;
+  void fechar() {
+    final a = atual;
+    if (a == null) return;
+    var detalhe = _limparDetalheBB(a.$3.join(' '));
+    if (a.$2.toLowerCase().startsWith('pix') && detalhe.isNotEmpty) detalhe = nomeTitularBB(detalhe, titular);
+    final desc = a.$2.isEmpty ? detalhe : '${a.$2} $detalhe'.trim();
+    ts.add(Transacao(a.$1, desc.isEmpty ? 'Lançamento' : desc, a.$4));
+  }
+
+  for (final l in ls) {
+    if (l.startsWith('Dia Lote Documento')) {
+      dentro = true;
+      continue;
+    }
+    if (!dentro || l.isEmpty || l.startsWith('Extrato de Conta Corrente') || l.startsWith('Cliente:') ||
+        l.startsWith('Período:') || l == 'Lançamentos') {
+      continue;
+    }
+    final m = _reLinhaBB.firstMatch(l);
+    if (m != null) {
+      fechar();
+      atual = null;
+      if (m.group(3) == '0000') continue; // "00/00/0000 Saldo Anterior"
+      final d = DateTime(int.parse(m.group(3)!), int.parse(m.group(2)!), int.parse(m.group(1)!));
+      final valor = _valorBr(m.group(5)!) * (m.group(6) == '+' ? 1 : -1);
+      final meio = m.group(4)!;
+      final semLote = meio.replaceFirst(RegExp(r'^\d+\s*'), '');
+      if (_reSaldoBB.hasMatch(semLote) || _reSaldoBB.hasMatch(meio)) {
+        saldo = valor;
+        saldoData = d;
+        if (meio.replaceAll(' ', '').toUpperCase() == 'SALDO') break; // saldo final: acabaram os lançamentos
+        continue;
+      }
+      final resto = meio.replaceFirst(RegExp(r'^\d+\s+\d+\s*'), '');
+      final historico = m.group(7)!.trim();
+      atual = (d, historico, [if (resto.isNotEmpty) resto], valor);
+      esperaHistorico = historico.isEmpty;
+      continue;
+    }
+    final a = atual;
+    if (a == null) continue;
+    if (esperaHistorico) {
+      atual = (a.$1, l, a.$3, a.$4);
+      esperaHistorico = false;
+    } else {
+      a.$3.add(l);
+    }
+  }
+  fechar();
+  final mc = RegExp(r'Ag[êe]ncia:\s*([\d-]+)\s+Conta:\s*([\d-]+)').firstMatch(texto);
+  return Extrato('Banco do Brasil', ts,
+      titular: titular, numero: mc == null ? '' : '${mc.group(1)}/${mc.group(2)}', saldo: saldo, saldoData: saldoData);
 }
 
 /// No Itaú o nome do titular vem na linha logo antes de "CPF: ...".
@@ -414,7 +513,8 @@ Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String
     final paginas = await lerPdf(bytes, espacosSemLargura: true);
     final texto = paginas.map((p) => p.texto()).join('\n');
     if (eExtratoItau(texto)) return lerItauPdf(texto);
-    throw const FormatException('Ainda não sei ler o PDF de extrato deste banco. Baixe o extrato em OFX ou CSV '
+    if (eExtratoBB(texto)) return lerBbPdf(paginas.map((p) => p.bruto).join('\n'));
+    throw const FormatException('Ainda não sei ler o PDF de extrato deste banco (leio o do Itaú e o do Banco do Brasil). Baixe o extrato em OFX ou CSV '
         '(funcionam com qualquer banco). Se for fatura de cartão, use "Fatura do cartão".');
   }
   if (ext == '.xlsx' || ext == '.xls') {

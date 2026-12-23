@@ -15,15 +15,20 @@ class Letra {
 class PaginaPdf {
   final double largura, altura;
   final List<Letra> letras;
-  const PaginaPdf(this.largura, this.altura, this.letras);
+  /// Texto na ordem em que o pdfium lê (com as quebras de linha dele). No extrato do Banco do Brasil
+  /// é o jeito certo: lá as linhas montadas pela posição das letras se misturam.
+  final String bruto;
+  const PaginaPdf(this.largura, this.altura, this.letras, [this.bruto = '']);
 
   /// Texto da faixa [x0, x1) da página (a página inteira se não informar).
-  String texto({double x0 = 0, double? x1}) {
+  /// [porTopo]: linhas pelo topo das letras (±3 pt), como o pdfplumber. Serve para tabelas em que o texto
+  /// de uma célula fica em duas linhas apertadas ao lado de uma linha só (extrato do Banco do Brasil).
+  String texto({double x0 = 0, double? x1, bool porTopo = false}) {
     final fim = x1 ?? largura;
     return montarTexto(letras.where((l) {
       final meio = (l.x0 + l.x1) / 2;
       return meio >= x0 && meio < fim;
-    }).toList());
+    }).toList(), porTopo: porTopo);
   }
 
   /// Palavras (texto e posição), para achar colunas.
@@ -69,9 +74,28 @@ List<List<Letra>> _linhas(List<Letra> letras) {
   return linhas;
 }
 
-String montarTexto(List<Letra> letras) {
+/// Linhas pelo topo das letras: uma letra entra na linha se o topo dela está a até 3 pt do topo da anterior.
+List<List<Letra>> _linhasPorTopo(List<Letra> letras) {
+  final ordem = [...letras]..sort((a, b) => a.top.compareTo(b.top));
+  final linhas = <List<Letra>>[];
+  double ultimo = -1e9;
+  for (final l in ordem) {
+    if (linhas.isEmpty || l.top - ultimo > 3) {
+      linhas.add([l]);
+    } else {
+      linhas.last.add(l);
+    }
+    ultimo = l.top;
+  }
+  for (final linha in linhas) {
+    linha.sort((a, b) => a.x0.compareTo(b.x0));
+  }
+  return linhas;
+}
+
+String montarTexto(List<Letra> letras, {bool porTopo = false}) {
   final saida = <String>[];
-  for (final linha in _linhas(letras)) {
+  for (final linha in porTopo ? _linhasPorTopo(letras) : _linhas(letras)) {
     final b = StringBuffer();
     Letra? ant;
     for (final l in linha) {
@@ -128,7 +152,7 @@ Future<List<PaginaPdf>> lerPdf(Uint8List bytes, {bool espacosSemLargura = false}
           letras.add(Letra(c, r.left, r.right, p.height - r.top, p.height - r.bottom));
         }
       }
-      paginas.add(PaginaPdf(p.width, p.height, letras));
+      paginas.add(PaginaPdf(p.width, p.height, letras, t?.fullText ?? ''));
     }
     return paginas;
   } finally {

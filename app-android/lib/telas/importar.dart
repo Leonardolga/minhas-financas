@@ -70,7 +70,7 @@ class TelaImportar extends StatelessWidget {
             contentPadding: const EdgeInsets.all(16),
             leading: const Icon(Icons.account_balance, size: 36),
             title: const Text('Extrato da conta'),
-            subtitle: const Text('OFX ou CSV de qualquer banco, ou PDF do Itaú. '
+            subtitle: const Text('OFX ou CSV de qualquer banco, ou PDF do Itaú e do Banco do Brasil. '
                 'O que já foi importado antes não entra de novo.'),
             onTap: () => _extrato(context),
           ),

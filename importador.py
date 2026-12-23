@@ -124,6 +124,102 @@ def ler_itau_pdf(texto):
     return Extrato("Itaú", transacoes, periodo_fim, titular_itau(texto), valores_poupanca)
 
 
+# ---------------- Banco do Brasil (PDF de conta corrente) ----------------
+# Cada lançamento tem o histórico numa linha ("Pix - Enviado"), a linha com data/lote/documento/valor e,
+# depois, o detalhe (de quem/para quem). O detalhe às vezes vem na própria linha da data e continua na seguinte.
+_RE_LINHA_BB = re.compile(r"^(\d{2}/\d{2}/\d{4})\s+(.*?)\s*(\d{1,3}(?:\.\d{3})*,\d{2})\s*\(([+-])\)\s*$")
+_RE_SALDO_BB = re.compile(r"saldo\s+(anterior|do\s+dia)|^s\s*a\s*l\s*d\s*o$", re.I)
+
+
+def e_extrato_bb(texto):
+    return "Extrato de Conta Corrente" in texto and re.search(r"Dia\s+Lote\s+Documento\s+Hist[óo]rico", texto)
+
+
+def _limpar_detalhe_bb(txt):
+    txt = re.sub(r"\b\d{2}/\d{2}\s+\d{2}:\d{2}\b", " ", txt)  # data e hora do Pix
+    txt = re.sub(r"\b\d{5,}\b", " ", txt)  # CPF/CNPJ, lote, documento
+    txt = re.sub(r"PROCESSADO\s*COM\s*SUCESSO", " ", txt, flags=re.I)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    if all(p.upper().strip(".") in _SIGLAS for p in txt.split()):
+        return ""  # sobrou só "LTDA": o nome não veio no extrato
+    return txt
+
+
+def _nome_titular_bb(nome, titular):
+    """O BB corta o nome no Pix ("Fulano de Tal Sil"): se é o começo do nome do titular, usa o nome inteiro,
+    para o app reconhecer como transferência entre as próprias contas."""
+    if not nome or not titular:
+        return nome
+    sem = {"DE", "DA", "DO", "DAS", "DOS", "E"}
+    a = [p for p in normalizar_texto(nome).split() if p not in sem]
+    b = [p for p in normalizar_texto(titular).split() if p not in sem]
+    if len(a) < 2 or len(a) > len(b):
+        return nome
+    if all(x == y for x, y in zip(a[:-1], b)) and b[len(a) - 1].startswith(a[-1]):
+        return titular
+    return nome
+
+
+def ler_bb_pdf(texto):
+    linhas = [re.sub(r"\s+", " ", l).strip() for l in texto.splitlines()]
+    m = re.search(r"Cliente:\s*([^\n*]+)", texto)
+    titular = _formatar_pessoa(m.group(1).strip()) if m else None
+    def eh_saldo(l):
+        m = _RE_LINHA_BB.match(l)
+        return bool(m) and bool(_RE_SALDO_BB.search(re.sub(r"^\d+\s*", "", m.group(2))) or _RE_SALDO_BB.search(m.group(2)))
+
+    eh_data = [bool(_RE_LINHA_BB.match(l)) for l in linhas]
+    transacoes, atual, saldo, saldo_data, dentro = [], None, None, None, False
+    historico = ""
+
+    def fechar():
+        if atual:
+            d, hist, detalhes, valor = atual
+            detalhe = _limpar_detalhe_bb(" ".join(detalhes))
+            if hist.lower().startswith("pix") and detalhe:
+                detalhe = _nome_titular_bb(detalhe, titular)
+            desc = f"{hist} {detalhe}".strip() if hist else detalhe
+            transacoes.append(Transacao(d, desc or "Lançamento", valor))
+
+    for i, l in enumerate(linhas):
+        if l.startswith("Dia Lote Documento"):
+            dentro = True
+            continue
+        if not dentro or not l or l.startswith(("Extrato de Conta Corrente", "Cliente:", "Período:", "Lançamentos")):
+            continue
+        mm = _RE_LINHA_BB.match(l)
+        if mm:
+            fechar()
+            atual = None
+            try:
+                d = datetime.strptime(mm.group(1), "%d/%m/%Y").date()
+            except ValueError:  # "00/00/0000 Saldo Anterior"
+                historico = ""
+                continue
+            valor = valor_br(mm.group(3)) * (1 if mm.group(4) == "+" else -1)
+            meio = mm.group(2)
+            if eh_saldo(l):
+                saldo, saldo_data = valor, d
+                historico = ""
+                continue
+            meio = re.sub(r"^\d+\s+\d+\s*", "", meio)  # lote e documento
+            atual = (d, historico, [meio] if meio else [], valor)
+            historico = ""
+            continue
+        # linha sem data: histórico do próximo lançamento (se a seguinte é a linha da data) ou detalhe do atual
+        if i + 1 < len(linhas) and eh_data[i + 1] and not eh_saldo(linhas[i + 1]):
+            historico = l
+        elif atual:
+            atual[2].append(l)
+    fechar()
+    ex = Extrato("Banco do Brasil", transacoes, None, titular)
+    ex.saldo, ex.saldo_data = saldo, saldo_data
+    m = re.search(r"Ag[êe]ncia:\s*([\d-]+)\s+Conta:\s*([\d-]+)", texto)
+    if m:
+        ex.numero = f"{m.group(1)}/{m.group(2)}"
+    return ex
+
+
 def titular_itau(texto):
     """No Itaú o nome do titular vem na linha logo antes de "CPF: ..."."""
     linhas = [l.strip() for l in texto.splitlines()]
@@ -388,7 +484,9 @@ def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
             texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
         if re.search(r"ita[uú]", texto, re.I) and "Data Lançamentos" in texto:
             return ler_itau_pdf(texto)
-        raise ValueError("Ainda não sei ler o PDF deste banco. Baixe o extrato em OFX (todos os bancos "
+        if e_extrato_bb(texto):
+            return ler_bb_pdf(texto)
+        raise ValueError("Ainda não sei ler o PDF deste banco (leio o do Itaú e o do Banco do Brasil). Baixe o extrato em OFX (todos os bancos "
                          "grandes oferecem) ou em CSV/Excel, que funcionam com qualquer banco.")
     if ext in (".xlsx", ".xls"):
         return ler_planilha(nome_arquivo, conteudo, formatos)
@@ -400,7 +498,7 @@ def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
         if cabeca.startswith(("DATA,VALOR,IDENTIFICADOR", "DATE,TITLE,AMOUNT")):
             return ler_nubank_csv(texto)
         return ler_planilha(nome_arquivo, conteudo, formatos)
-    raise ValueError("Formato não suportado. Use OFX, CSV, Excel (.xlsx) ou PDF do Itaú.")
+    raise ValueError("Formato não suportado. Use OFX, CSV, Excel (.xlsx) ou PDF do Itaú ou do Banco do Brasil.")
 
 
 def chave_importacao(transacoes, conta_id=None):

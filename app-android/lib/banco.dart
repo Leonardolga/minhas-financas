@@ -527,7 +527,7 @@ class Banco {
     }
 
     if (pixComCartao(descricao) ||
-        ((forma == 'PIX' || forma == 'Transferência') && pessoa != null && internos.contains(normalizar(pessoa)))) {
+        ((forma == 'PIX' || forma == 'Transferência') && pessoa != null && internos.contains(nomeComparavel(pessoa)))) {
       final l = await db.query('categorias', where: 'interna = 1 AND tipo = ?', whereArgs: [tipo]);
       if (l.isNotEmpty) return l.first['id'] as int;
     }
@@ -604,7 +604,7 @@ class Banco {
   Future<List<String>> nomesInternos() async =>
       List<String>.from(jsonDecode(await config('nomes_internos') ?? '[]') as List);
 
-  Future<Set<String>> _internosNorm() async => {for (final n in await nomesInternos()) normalizar(n)};
+  Future<Set<String>> _internosNorm() async => {for (final n in await nomesInternos()) nomeComparavel(n)};
 
   /// Acrescenta um nome do titular. Devolve true se era novo.
   Future<bool> adicionarNomeInterno(String nome) async {
@@ -634,7 +634,7 @@ class Banco {
       final pessoa = l['pessoa'] as String?;
       final tipo = l['tipo'] as String;
       int? novo;
-      if (pessoa != null && internos.contains(normalizar(pessoa))) {
+      if (pessoa != null && internos.contains(nomeComparavel(pessoa))) {
         novo = catInt[tipo];
       } else if (catInt.values.contains(l['categoria_id'])) {
         novo = await categoriaPara(l['descricao'] as String, tipo, internos: internos);
@@ -1102,4 +1102,11 @@ class Banco {
 
   Future<void> definirConfig(String chave, String valor) => db.insert('config', {'chave': chave, 'valor': valor},
       conflictAlgorithm: ConflictAlgorithm.replace);
+}
+
+/// Nome para comparar com os nomes do titular: sem acentos e sem "de/da/do/dos/das/e" (alguns bancos tiram
+/// essas palavras do nome no Pix).
+String nomeComparavel(String nome) {
+  const sem = {'DE', 'DA', 'DO', 'DOS', 'DAS', 'E'};
+  return normalizar(nome).split(' ').where((p) => p.isNotEmpty && !sem.contains(p)).join(' ');
 }

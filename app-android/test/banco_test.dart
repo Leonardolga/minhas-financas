@@ -226,4 +226,10 @@ void main() {
     expect(ls['PIX RECEBIDO FULANO INQUILINO TESTE'], 'Aluguel recebido');
     expect(ls['PIX RECEBIDO CICLANA PARENTE TESTE'], 'Transferência entre contas');
   });
+
+  test('nome do titular sem "de/da/do" (Banco do Brasil tira no Pix)', () {
+    expect(nomeComparavel('Fulano Tal Teste'), nomeComparavel('Fulano de Tal Teste'));
+    expect(nomeComparavel('Fulano Tal Teste') == nomeComparavel('Fulano Tal'), isFalse);
+  });
 }
+

@@ -25,14 +25,14 @@ const passosTour = [
 /// (pergunta, resposta).
 const perguntas = [
   ('Como importo o extrato do banco?',
-      'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú). Aqui, toque em "+ Adicionar" › Importar, '
+      'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú e Banco do Brasil). Aqui, toque em "+ Adicionar" › Importar, '
           'escolha o arquivo, confira as categorias e toque em Importar. Pode importar o mesmo período de novo: o '
           'que já existe fica de fora.'),
   ('Meu banco não aparece / o CSV não foi reconhecido',
       'Na primeira vez com um CSV diferente o app pergunta qual coluna é a data, a descrição e o valor. Ele '
           'lembra a resposta para as próximas vezes.'),
   ('Como importo a fatura do cartão?',
-      'Importe o PDF da fatura pelo mesmo botão. A do Itaú é lida direto. De outros bancos, confira a soma com '
+      'Importe o PDF da fatura pelo mesmo botão. As do Itaú e do Nubank são lidas direto. De outros bancos, confira a soma com '
           'o total da fatura e marque "Conferi" antes de importar.'),
   ('Como o app sabe a categoria de uma loja nova?',
       'Primeiro valem as suas regras. Depois ele procura o nome numa lista de empresas feita com os dados públicos '

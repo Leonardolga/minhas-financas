@@ -460,6 +460,84 @@ def ler_fatura_texto(texto, lancamentos=None):
     return fatura
 
 
+# ---------------- Nubank (fatura do cartão em PDF) ----------------
+# Linha de compra: "15 ABR •••• 1234 Loja X - Parcela 2/10 R$ 120,00" ou "12 ABR Desconto ... −R$ 3,10"
+_RE_ITEM_NU = re.compile(r"^(\d{1,2})\s+(" + _MES + r")\s+(?:[•*.]{4}\s*(\d{4})\s+)?(.+?)\s+([-−–])?\s*R\$\s*"
+                         r"(\d{1,3}(?:\.\d{3})*,\d{2})$", re.I)
+# Título de bloco: "Fulano F Silva R$ 1.234,56" (titular), "Compras de Fulana R$ 10,00" (adicional), "Pagamentos -R$ ..."
+_RE_BLOCO_NU = re.compile(r"^([^\d•].*?)\s+[-−–]?\s*R\$\s*\d{1,3}(?:\.\d{3})*,\d{2}$")
+_RE_DATA_NU = r"(\d{1,2}\s+" + _MES + r"\s+\d{4})"
+
+
+def e_fatura_nubank(texto):
+    return bool(re.search(r"nu pagamentos", texto, re.I)) and bool(re.search(r"TRANSA[ÇC][ÕO]ES\s+DE", texto))
+
+
+def _valor_rotulo_nu(rotulo, texto):
+    m = re.search(rotulo + r"[^\n]*?([-−–])?\s*R\$\s*(\d{1,3}(?:\.\d{3})*,\d{2})", texto, re.I)
+    if not m:
+        return None
+    return valor_br(m.group(2)) * (-1 if m.group(1) else 1)
+
+
+def ler_fatura_nubank_texto(texto):
+    """Fatura do cartão Nubank (PDF baixado do app). Conferida com uma fatura real: a soma das compras
+    bate com "Total de compras" + "Outros lançamentos" do resumo."""
+    vencimento = _data_rotulo([r"data\s*de\s*vencimento"], texto) or _data_rotulo([r"vencimento"], texto)
+    emissao = _data_rotulo([r"emiss[aã]o\s*e\s*envio", r"emiss[aã]o"], texto)
+    if not vencimento:
+        raise ValueError("Não achei a data de vencimento desta fatura do Nubank.")
+    if not emissao or emissao > vencimento:
+        emissao = vencimento - timedelta(days=7)
+    fatura = Fatura("Nubank", "", vencimento, emissao, 0.0, 0.0)
+    dentro, pagamentos, cartao_bloco = False, False, ""
+    for bruta in texto.splitlines():
+        linha = re.sub(r"\s+", " ", bruta).strip()
+        if re.match(r"TRANSA[ÇC][ÕO]ES\s+DE", linha):
+            dentro = True
+            continue
+        if not dentro or not linha:
+            continue
+        m = _RE_ITEM_NU.match(linha)
+        if not m:
+            mb = _RE_BLOCO_NU.match(linha)
+            if mb and not re.match(r"(fatura|total|saldo|limite)\b", mb.group(1), re.I):
+                pagamentos = bool(re.match(r"pagamentos?$", mb.group(1).strip(), re.I))
+                cartao_bloco = ""
+            continue
+        dia, mes, final, desc, sinal, numero = m.groups()
+        if pagamentos or re.match(r"pagamento\s+em\b", desc, re.I):
+            continue
+        final = final or ""
+        if final and not cartao_bloco:
+            cartao_bloco = final  # cada bloco (titular, adicional) é um cartão; cartões virtuais ficam juntos
+        quando = _data_compra(f"{int(dia):02d}/{MESES_ABREV[mes[:3].lower()]:02d}", emissao)
+        parcela = ""
+        mp = re.search(r"\s*-\s*parcela\s+(\d{1,2})\s*/\s*(\d{1,2})\s*$", desc, re.I)
+        if mp:
+            parcela = f"{int(mp.group(1)):02d}/{int(mp.group(2)):02d}"
+            desc = desc[:mp.start()]
+        valor = valor_br(numero) * (-1 if sinal else 1)
+        internacional = bool(re.search(r"US\$|USD|EUR|€|internacional", desc, re.I))
+        fatura.itens.append(ItemFatura(quando, desc.strip(" -"), valor, parcela, internacional, cartao_bloco))
+    if not fatura.itens:
+        raise ValueError("Não encontrei as compras desta fatura do Nubank.")
+    fatura.cartao = next((i.cartao for i in fatura.itens if i.cartao), "")
+    for i in fatura.itens:
+        i.cartao = i.cartao or fatura.cartao
+    compras = _valor_rotulo_nu(r"total\s*de\s*compras", texto)
+    outros = _valor_rotulo_nu(r"outros\s*lan[cç]amentos", texto) or 0.0
+    total = _valor_rotulo_nu(r"total\s*a\s*pagar", texto)
+    fatura.total_fatura = total if total is not None else fatura.soma_itens
+    fatura.total_lancamentos = round(compras + outros, 2) if compras is not None else fatura.soma_itens
+    if not fatura.confere:
+        # algo diferente do que já vimos: a pessoa confere antes de importar
+        fatura.generica = True
+        fatura.avisos.append(f"A soma das compras ({_reais(fatura.soma_itens)}) é diferente do resumo da fatura "
+                             f"({_reais(fatura.total_lancamentos)}). Confira os itens com a fatura.")
+    return fatura
+
+
 def dividir_por_cartao(fatura):
     """Fatura com vários cartões (titular + adicionais) vira uma fatura por cartão, para o filtro de cartão
     do Painel. Cada parte fica com o boleto = soma dos seus itens; a diferença (saldo anterior, juros...)
@@ -485,4 +563,6 @@ def ler_fatura(conteudo: bytes):
         texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
     if e_fatura(texto):
         return ler_fatura_itau(conteudo)
+    if e_fatura_nubank(texto):
+        return ler_fatura_nubank_texto(texto)
     return ler_fatura_generica(conteudo)

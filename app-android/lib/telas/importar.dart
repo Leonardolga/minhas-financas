@@ -65,27 +65,19 @@ class TelaImportar extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Importar')),
       body: Legivel(child: ListView(padding: const EdgeInsets.all(16), children: [
-        Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.all(16),
-            leading: const Icon(Icons.account_balance, size: 36),
-            title: const Text('Extrato da conta'),
-            subtitle: const Text('OFX ou CSV de qualquer banco (Inter, C6, Mercado Pago e PicPay são reconhecidos sozinhos), ou PDF do Itaú e do Banco do Brasil. '
-                'O que já foi importado antes não entra de novo.'),
-            onTap: () => _extrato(context),
-          ),
-        ),
+        _Opcao(
+            icone: Icons.account_balance,
+            titulo: 'Extrato da conta',
+            texto: 'OFX ou CSV de qualquer banco (Inter, C6, Mercado Pago e PicPay são reconhecidos sozinhos), ou PDF do Itaú e do Banco do Brasil. '
+                'O que já foi importado antes não entra de novo.',
+            aoTocar: () => _extrato(context)),
         const SizedBox(height: 8),
-        Card(
-          child: ListTile(
-            contentPadding: const EdgeInsets.all(16),
-            leading: const Icon(Icons.credit_card, size: 36),
-            title: const Text('Fatura do cartão'),
-            subtitle: const Text('PDF de qualquer banco ou CSV (Nubank, Inter, C6, XP). Os gastos aparecem por categoria no mês do vencimento, '
-                'no lugar do pagamento da fatura.'),
-            onTap: () => _fatura(context),
-          ),
-        ),
+        _Opcao(
+            icone: Icons.credit_card,
+            titulo: 'Fatura do cartão',
+            texto: 'PDF de qualquer banco ou CSV (Nubank, Inter, C6, XP). Os gastos aparecem por categoria no mês do vencimento, '
+                'no lugar do pagamento da fatura.',
+            aoTocar: () => _fatura(context)),
         const SizedBox(height: 16),
         const Text('Onde baixar: no app do banco, procure "Extrato" › "Exportar" ou "Compartilhar" e escolha OFX '
             '(ou CSV). A fatura do cartão costuma estar em "Cartão" › "Fatura" › "Baixar PDF". '
@@ -569,4 +561,35 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
       ),
     );
   }
+}
+
+
+/// Cartão de opção com o ícone ao lado do título (não numa coluna própria, que espremia o texto com letra grande).
+class _Opcao extends StatelessWidget {
+  const _Opcao({required this.icone, required this.titulo, required this.texto, required this.aoTocar});
+  final IconData icone;
+  final String titulo;
+  final String texto;
+  final VoidCallback aoTocar;
+
+  @override
+  Widget build(BuildContext context) => Card(
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: aoTocar,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                Icon(icone, size: 28, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 12),
+                Expanded(child: Text(titulo, style: Theme.of(context).textTheme.titleMedium)),
+                const Icon(Icons.chevron_right),
+              ]),
+              const SizedBox(height: 8),
+              Text(texto, style: Theme.of(context).textTheme.bodyMedium),
+            ]),
+          ),
+        ),
+      );
 }

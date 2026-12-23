@@ -117,12 +117,17 @@ class _CasaState extends State<Casa> {
         final e = EstadoScope.of(context);
         final larga = telaLarga(context);
         void irPara(int i) => widget.estado.aba.value = i;
-        final botaoAdicionar = FloatingActionButton.extended(
-          heroTag: 'novo',
-          onPressed: () => _adicionar(context, e),
-          icon: const Icon(Icons.add),
-          label: const Text('Adicionar'),
-        );
+        // com letra grande, só o "+" redondo: o botão largo cobria o fim das linhas da lista
+        final letraGrande = MediaQuery.textScalerOf(context).scale(10) > 11.5;
+        final botaoAdicionar = letraGrande
+            ? FloatingActionButton(
+                heroTag: 'novo', tooltip: 'Adicionar', onPressed: () => _adicionar(context, e), child: const Icon(Icons.add))
+            : FloatingActionButton.extended(
+                heroTag: 'novo',
+                onPressed: () => _adicionar(context, e),
+                icon: const Icon(Icons.add),
+                label: const Text('Adicionar'),
+              );
         return Scaffold(
           appBar: _aba <= 2
               ? AppBar(

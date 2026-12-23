@@ -46,6 +46,7 @@ EIXO_REAIS = alt.Axis(labelExpr="replace(format(datum.value, ',.0f'), ',', '.')"
 
 MESES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho",
          "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"]
+DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"]
 ROTULO_TIPO = {"entrada": "Entrada", "saida": "Saída"}
 
 # menu_items faz o menu ⋮ (canto de cima, à direita) aparecer com "Settings", onde se troca o tema claro/escuro
@@ -142,6 +143,20 @@ def e_celular():
     return any(p in ua for p in ("iphone", "android", "mobile", "ipod")) and "ipad" not in ua
 
 
+CSS_GERAL = """<style>
+/* envio de arquivo em português (o Streamlit só tem o texto em inglês: "Upload", "200MB per file") */
+[data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] {display: none !important}
+[data-testid="stFileUploaderDropzone"] button [data-has-shortcut]::after {content: "Escolher arquivo"}
+[data-testid="stFileUploaderDropzoneInstructions"] span {font-size: 0 !important}
+[data-testid="stFileUploaderDropzoneInstructions"] span::after {content: "ou arraste o arquivo para cá (até 200 MB)";
+  font-size: .85rem}
+/* barra do orçamento vermelha quando passa do limite, laranja quando está perto */
+.st-key-orc_red [data-testid="stProgressBarTrack"] > div {background: #ec4647 !important}
+.st-key-orc_orange [data-testid="stProgressBarTrack"] > div {background: #f5a524 !important}
+.st-key-orc_green [data-testid="stProgressBarTrack"] > div {background: #00b894 !important}
+</style>"""
+
+
 CSS_CELULAR = """<style>
 /* colunas lado a lado também no celular (o padrão empilha tudo) */
 .st-key-kpis [data-testid="stHorizontalBlock"] {flex-wrap: wrap !important; gap: .5rem !important}
@@ -157,7 +172,14 @@ CSS_CELULAR = """<style>
 .st-key-cabecalho [data-testid="stColumn"] {min-width: 0 !important; width: auto !important}
 .st-key-cabecalho [data-testid="stColumn"]:first-child {flex: 1 1 auto !important}
 .st-key-cabecalho [data-testid="stColumn"]:not(:first-child) {flex: 0 0 auto !important}
-h1 {font-size: 1.7rem !important; padding: .2rem 0 !important}
+h1 {font-size: 1.45rem !important; padding: .2rem 0 !important; word-break: normal !important;
+  overflow-wrap: normal !important; hyphens: none !important}
+[data-testid="stMetricLabel"] p, [data-testid="stMetricLabel"] div {white-space: normal !important;
+  overflow: visible !important; text-overflow: clip !important}
+[class*="st-key-maiores_"] [data-testid="stHorizontalBlock"] {flex-wrap: nowrap !important}
+[class*="st-key-maiores_"] [data-testid="stColumn"] {min-width: 0 !important; width: auto !important}
+[class*="st-key-maiores_"] [data-testid="stColumn"]:first-child {flex: 1 1 auto !important}
+[class*="st-key-maiores_"] [data-testid="stColumn"]:last-child {flex: 0 0 auto !important}
 [data-testid="stMainBlockContainer"] {padding: 4.2rem .8rem 4rem !important}
 </style>"""
 
@@ -505,6 +527,15 @@ def pagina_lancamentos():
     c2.metric("Saídas", brl(sai), border=True)
     c3.metric("Saldo", brl(ent - sai), border=True)
     c4.metric("Lançamentos", len(lancs), border=True)
+    if not conta_filtro() and not todos_meses and tipo_f != "Entradas" and not termo and forma_f == "Todas":
+        fats_p = [f for f in b.listar_faturas() if int(f["vencimento"][:4]) == ano
+                  and (not mes or int(f["vencimento"][5:7]) == mes)]
+        itens_p = [i for i in b.itens_fatura([f["id"] for f in fats_p]) if not cats_f or i["categoria"] in cats_f]
+        if itens_p:
+            st.caption(f"💳 Fora desta lista: **{brl(sum(i['valor'] for i in itens_p))}** em {len(itens_p)} compra(s) do "
+                       "cartão" + (f" de {', '.join(cats_f)}" if cats_f else "") + ", que vêm da fatura. Elas entram nos "
+                       "totais do Resumo, do Painel e do Orçamento no lugar do pagamento da fatura. Para ver uma a "
+                       "uma: Painel › 💳 Cartão de crédito.")
 
     txt_periodo = "todos os meses" if todos_meses else (f"{MESES[mes - 1].lower()}/{ano}" if mes else str(ano))
     if not lancs:
@@ -526,7 +557,7 @@ def pagina_lancamentos():
         "Valor": [l["valor"] if l["tipo"] == "entrada" else -l["valor"] for l in lancs],
         "Categoria": [visual.rotulo(l["categoria"]) for l in lancs],
         "Pessoa / empresa": [l["pessoa"] or "" for l in lancs],
-        "Tipo": [l["forma"] or "" for l in lancs],
+        "Tipo": [l["forma"] if l["forma"] and l["forma"] != "Outros" else "" for l in lancs],
     })
     if not any(tabela["Pessoa / empresa"]):
         tabela = tabela.drop(columns="Pessoa / empresa")
@@ -537,12 +568,13 @@ def pagina_lancamentos():
     um_ano = len({l["data"].year for l in lancs}) == 1
     cor_ent, cor_sai = ("#6fb1ff", "#ff9a5c") if tema_escuro() else (COR_ENTRADA, "#c4511a")
     estilo = (tabela.style
-              .format({"Valor": brl, "Data": lambda d: d.strftime("%d/%m" if um_ano else "%d/%m/%Y")})
+              .format({"Valor": brl, "Data": lambda d: (f"{DIAS_SEMANA[d.weekday()]} " if not celular else "")
+                       + d.strftime("%d/%m" if um_ano else "%d/%m/%Y")})
               .map(lambda v: f"color: {cor_ent if v > 0 else cor_sai}; font-weight: 600", subset=["Valor"]))
     versao_sel = st.session_state.get(f"{chave}_sel_versao", 0)
     sel = st.dataframe(estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row",
-                       key=f"{chave}_tabela_{versao_sel}",
-                       column_config={"Data": st.column_config.Column(width=48 if celular else "small"),
+                       key=f"{chave}_tabela_{versao_sel}", height=min(35 * (len(lancs) + 1) + 3, 35 * 21 + 3),
+                       column_config={"Data": st.column_config.Column(width=48 if celular else 90),
                                       "Descrição": st.column_config.TextColumn(width=150 if celular else "medium"),
                                       "Valor": st.column_config.Column(width=100 if celular else None),
                                       "Tipo": st.column_config.TextColumn(help="Tipo de transação: PIX, boleto, "
@@ -938,7 +970,7 @@ def resumo_orcamento(cat, orc, b):
 
 def media_mensal_por_categoria(b, meses=3):
     """Média de gasto por categoria nos últimos `meses` meses que têm lançamentos."""
-    df = analise.para_dataframe(b.listar_lancamentos())
+    df = analise.para_dataframe(b.lancamentos_com_faturas())
     df = df[df["tipo"] == "saida"]
     if df.empty:
         return {}
@@ -965,7 +997,7 @@ def pagina_orcamento():
     cats = [c for c in cats if c["nome"] != "Transferência entre contas"]
     cats.sort(key=lambda c: -media.get(c["nome"], 0.0))  # as que mais pesam primeiro
     ano, mes = periodo()
-    lancs_mes = b.listar_lancamentos(ano, mes)
+    lancs_mes = b.lancamentos_com_faturas(ano, mes)  # compras do cartão contam na categoria delas
     gasto_mes = {}
     for l in lancs_mes:
         if l["tipo"] == "saida" and not l["interna"]:
@@ -1407,16 +1439,19 @@ def kpis_do_mes(df, ano, mes, atual, ant, colunas=None, linhas=True):
     c1.metric("Entradas", brl(atual["entradas"]), delta_kpi(atual["entradas"], ant["entradas"]) if tem_ant else None,
               border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["entradas"]] or None, chart_type="area")
     c2.metric("Saídas", brl(atual["saidas"]), delta_kpi(atual["saidas"], ant["saidas"]) if tem_ant else None,
-              delta_color="inverse", border=True, help=ajuda,
+              delta_color="inverse", border=True, help=ajuda + " Nos meses com fatura importada, contam as compras "
+              "do cartão no lugar do pagamento da fatura.",
               chart_data=[round(v, 2) for v in serie["saidas"]] or None, chart_type="area")
-    c3.metric("Saldo do mês", brl(atual["saldo"]), delta_kpi(atual["saldo"], ant["saldo"]) if tem_ant else None,
-              border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["saldo"]] or None, chart_type="area")
+    c3.metric("Sobrou no mês" if atual["saldo"] >= 0 else "Faltou no mês", brl(abs(atual["saldo"])), delta_kpi(atual["saldo"], ant["saldo"]) if tem_ant else None,
+              border=True, help="Entradas menos saídas do mês. " + ajuda,
+              chart_data=[round(v, 2) for v in serie["saldo"]] or None, chart_type="area")
 
 
 def relatorio_pdf(b, ano, mes, lancs, fats, gastos):
     """Monta os dados do mês e gera o PDF (relatorio.py)."""
     import relatorio
-    df = analise.para_dataframe(lancs)
+    df = analise.para_dataframe(analise.com_faturas(lancs, [] if conta_filtro() else fats, [] if conta_filtro()
+                                                    else b.itens_fatura([f["id"] for f in fats])))
     a_ant, m_ant = analise.mes_anterior(ano, mes)
     atual, ant = analise.totais(df, ano, mes), analise.totais(df, a_ant, m_ant)
     cats = analise.despesas_por_categoria(df, ano, mes)
@@ -2173,10 +2208,11 @@ def pagina_resumo():
                   "entrou, quanto saiu e para onde foi o dinheiro no mês.")
         return
     ano, mes = periodo()
-    df = analise.para_dataframe(lancs)
+    itens_todos = b.itens_fatura([f["id"] for f in fats])
+    df = analise.para_dataframe(analise.com_faturas(lancs, [] if conta_filtro() else fats,
+                                                    [] if conta_filtro() else itens_todos))
     a_ant, m_ant = analise.mes_anterior(ano, mes)
     atual, ant = analise.totais(df, ano, mes), analise.totais(df, a_ant, m_ant)
-    itens_todos = b.itens_fatura([f["id"] for f in fats])
     gastos = insights.gastos_detalhados(lancs, [] if conta_filtro() else fats, itens_todos)
     fixas_cat = b.categorias_fixas()
     previsao = insights.previsao_mes(gastos, ano, mes, date.today(), fixas_cat)
@@ -2251,8 +2287,8 @@ def pagina_resumo():
         if cat.empty:
             st.caption("Sem despesas neste mês.")
         total = atual["saidas"] or 1
-        for _, c in cat.iterrows():
-            c_bar, c_ver = st.columns([6, 1], vertical_alignment="bottom")
+        for n_cat, (_, c) in enumerate(cat.iterrows()):
+            c_bar, c_ver = st.container(key=f"maiores_{n_cat}").columns([6, 1], vertical_alignment="bottom")
             c_bar.progress(min(c["atual"] / total, 1.0),
                            text=f"{visual.rotulo(c['categoria'])} · **{brl(c['atual'])}** · {c['atual'] / total * 100:.0f}%")
             if c_ver.button("Ver", key=f"ver_{c['categoria']}", type="tertiary",
@@ -2276,7 +2312,8 @@ def pagina_resumo():
             tot_g, tot_o = sum(g for _, g, _ in linhas), sum(v for _, _, v in linhas)
             usado = tot_g / tot_o if tot_o else 0
             cor = "red" if usado > 1 else "orange" if usado >= 0.8 else "green"
-            st.progress(min(usado, 1.0), text=f":{cor}[**{usado * 100:.0f}% usado**] · {brl(tot_g)} de {brl(tot_o)}")
+            st.container(key=f"orc_{cor}").progress(
+                min(usado, 1.0), text=f":{cor}[**{usado * 100:.0f}% usado**] · {brl(tot_g)} de {brl(tot_o)}")
             passou = [n for n, g, v in linhas if g > v]
             perto = [n for n, g, v in linhas if 0.8 * v <= g <= v]
             risco = [r for r in insights.orcamento_em_risco(previsao, {n: v for n, _, v in linhas},
@@ -2432,9 +2469,12 @@ def pagina_painel():
         vazio("Os gráficos aparecem aqui", "Importe pelo menos um extrato para ver os gastos por categoria. "
               "Com dois meses ou mais, o painel também compara um mês com o outro.")
         return
-    df = analise.para_dataframe(lancs)
+    df = analise.para_dataframe(b.lancamentos_com_faturas(conta_id=conta_filtro()))
     ano, mes = periodo()
-    st.caption(f"{MESES[mes - 1]} de {ano} · troque o mês na barra lateral")
+    st.caption(f"{MESES[mes - 1]} de {ano} · troque o mês na barra lateral"
+               + ("" if conta_filtro() or not b.listar_faturas() else
+                  " · nos meses com fatura importada, as compras do cartão entram em cada categoria no lugar do "
+                  "pagamento da fatura"))
     a_ant, m_ant = analise.mes_anterior(ano, mes)
     atual, ant = analise.totais(df, ano, mes), analise.totais(df, a_ant, m_ant)
     tem_ant = ant["tem_dados"]
@@ -2472,7 +2512,7 @@ def pagina_painel():
             st.altair_chart(graficos.grafico_ritmo(d_ritmo, cor_texto(), cor_fundo()), width="stretch")
             st.caption("Gasto somado dia a dia (sem poupança)"
                        + (f", comparado com a média dos {n_media} meses anteriores" if n_media else "")
-                       + (". O tracejado azul vai até a previsão do fim do mês." if prev else ".")
+                       + (". O tracejado laranja vai até a previsão do fim do mês." if prev else ".")
                        + " Linha azul acima da cinza = gastando mais rápido que o normal.")
         cat = analise.despesas_por_categoria(df, ano, mes)
         orc = b.obter_orcamento()
@@ -2918,8 +2958,9 @@ def ensinar_colunas(b, e, formatos):
 
 def importar_extrato():
     b = banco()
-    st.caption("Aceita **OFX, CSV ou Excel de qualquer banco** (Santander, Bradesco, Banco do Brasil, Caixa, "
-               "Nubank, Itaú...) e o PDF do Itaú. Cada extrato importado é guardado em extratos/ano/mês.")
+    st.caption("Aceita **OFX, CSV ou Excel de qualquer banco** e o **PDF do Itaú e do Banco do Brasil**. O CSV do "
+               "Inter, C6, Mercado Pago, PicPay, Nubank e Bradesco é reconhecido sozinho. Cada extrato importado é "
+               "guardado em extratos/ano/mês.")
 
     pasta_extratos = perfil_atual().extratos
     soltos = [a for a in perfis.PASTA_APP.iterdir()
@@ -3147,6 +3188,13 @@ def pagina_insights():
         else:
             total = sum(f["valor_mes"] for f in fixos)
             st.metric("Por mês", brl(total), f"{brl(total * 12)} em um ano", delta_color="off", delta_arrow="off")
+            juntos = {}  # mesmo nome (ex.: dois pedidos fixos do iFood) vira uma linha só
+            for f in fixos:
+                if f["nome"] in juntos:
+                    juntos[f["nome"]]["valor_mes"] += f["valor_mes"]
+                else:
+                    juntos[f["nome"]] = dict(f)
+            fixos = sorted(juntos.values(), key=lambda f: -f["valor_mes"])
             st.dataframe(pd.DataFrame({
                 "Gasto": [f["nome"] for f in fixos],
                 "Por mês": [brl(f["valor_mes"]) for f in fixos],
@@ -3199,7 +3247,7 @@ def parcelas_futuras(fats, itens):
                              + g.mark_text(dy=-8, color=cor_texto()).encode(text="valor_txt:N")).properties(height=220),
                             width="stretch")
             st.dataframe(pd.DataFrame({
-                "Compra": [c["descricao"] for c in compras],
+                "Compra": [insights.nome_exibicao(c["descricao"]) for c in compras],
                 "Parcela": [brl(c["valor"]) for c in compras],
                 "Faltam": [c["faltam"] for c in compras],
                 "Última": [f"{MESES[c['ultima'][1] - 1][:3]}/{c['ultima'][0]}" for c in compras],
@@ -3749,7 +3797,7 @@ pg = st.navigation({
     "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"], PAGINAS["metas"],
                   PAGINAS["calendario"], PAGINAS["calculadora"]],
     "Ajustes": [PAGINAS["categorias"], PAGINAS["contas"], PAGINAS["celular"], PAGINAS["backup"], PAGINAS["ajuda"]],
-})
+}, expanded=True)  # menu inteiro sempre à vista (senão aparece "View more", em inglês)
 
 
 def _novo_lancamento():
@@ -3799,6 +3847,7 @@ elif _visto and int(_visto) < ajuda.TOUR_VERSAO and not _ja_abriu and "codigo_re
     # quem já viu o tour antigo recebe só as novidades, uma vez
     st.session_state[f"tour_aberto_{st.session_state['perfil']}"] = True
     novidades()
+st.html(CSS_GERAL)
 if e_celular():
     barra_celular()
 pg.run()

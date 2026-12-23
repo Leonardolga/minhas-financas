@@ -936,6 +936,17 @@ class Banco:
         with self._conexao() as con:
             return [dict(r) for r in con.execute(sql + " ORDER BY vencimento, cartao", args)]
 
+    def lancamentos_com_faturas(self, ano=None, mes=None, conta_id=None):
+        """Lançamentos com o pagamento do cartão trocado pelas compras da fatura (analise.com_faturas).
+        Filtrando uma conta, as faturas ficam de fora (não são de nenhuma conta)."""
+        import analise
+        lancs = self.listar_lancamentos(ano, mes, conta_id=conta_id)
+        if conta_id:
+            return lancs
+        fats = [f for f in self.listar_faturas()
+                if ano is None or (int(f["vencimento"][:4]) == ano and (mes is None or int(f["vencimento"][5:7]) == mes))]
+        return analise.com_faturas(lancs, fats, self.itens_fatura([f["id"] for f in fats]))
+
     def itens_fatura(self, fatura_ids):
         if not fatura_ids:
             return []

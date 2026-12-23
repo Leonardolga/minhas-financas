@@ -81,7 +81,7 @@ def dados_ritmo(gastos, ano, mes, previsao=None, meses_media=6):
 
 def grafico_ritmo(d, cor_texto, cor_fundo):
     series = ["Este mês", "Média dos meses anteriores", "Previsão"]
-    cores = [AZUL, CINZA, AZUL]
+    cores = [AZUL, CINZA, LARANJA]  # previsão em laranja e tracejada, para não confundir com o gasto real
     presentes = [s for s in series if s in set(d["serie"])]
     escala = alt.Scale(domain=presentes, range=[cores[series.index(s)] for s in presentes])
     tracejado = alt.condition("datum.serie == 'Este mês'", alt.value([1, 0]), alt.value([5, 4]))

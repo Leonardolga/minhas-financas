@@ -517,7 +517,7 @@ class _Grade extends StatelessWidget {
                     color: corSaldo!.withValues(alpha: projetado ? .10 : .18), borderRadius: BorderRadius.circular(4)),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(curtoCal(saldo),
+                  child: Text(largo ? curtoCal(saldo) : curtoCal(saldo).replaceAll(' mil', 'k'),
                       maxLines: 1, style: txt.labelSmall?.copyWith(color: corSaldo, fontWeight: FontWeight.w700)),
                 ),
               ),

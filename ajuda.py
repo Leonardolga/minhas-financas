@@ -48,8 +48,12 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 9
+TOUR_VERSAO = 10
 NOVIDADES = (
+    "- **📊 Mesmos números em todas as telas**: Resumo, Painel, Orçamento e relatório agora contam as compras "
+    "do cartão em cada categoria (no lugar do pagamento da fatura), como os Insights já faziam.\n"
+    "- **Telas mais claras**: menu inteiro à vista, \"Sobrou/Faltou no mês\", orçamento em vermelho quando passa, "
+    "lançamentos com dia da semana e mais linhas, e ajustes para quem abre no celular.\n"
     "- **💳 Fatura do Itaú com cartão adicional**: as compras de cada cartão (titular e adicionais) agora "
     "entram todas, separadas por cartão.\n"
     "- **🏦 Mais bancos reconhecidos**: extrato em CSV do Inter, C6 Bank, Mercado Pago e PicPay, e fatura do "

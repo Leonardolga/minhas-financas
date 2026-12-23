@@ -5,6 +5,27 @@ MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun",
                 "jul", "ago", "set", "out", "nov", "dez"]
 
 
+CARTAO = "Cartão de crédito"
+
+
+def com_faturas(lancamentos, faturas, itens_fatura):
+    """Lançamentos do jeito que o app inteiro conta os gastos: no mês em que há fatura importada, o pagamento
+    do cartão ("Cartão de crédito") sai e entram as compras de dentro da fatura, cada uma na sua categoria,
+    no dia do vencimento. Assim Resumo, Painel, Orçamento, Insights e relatório mostram os mesmos números."""
+    meses = {(int(f["vencimento"][:4]), int(f["vencimento"][5:7])) for f in faturas}
+    saida = []
+    for l in lancamentos:
+        d = str(l["data"])[:10]
+        if l["tipo"] == "saida" and l["categoria"] == CARTAO and (int(d[:4]), int(d[5:7])) in meses:
+            continue
+        saida.append(l)
+    for i in itens_fatura:
+        saida.append({"data": str(i["vencimento"])[:10], "descricao": i["descricao"], "valor": float(i["valor"]),
+                      "tipo": "saida", "categoria": i["categoria"], "forma": "Cartão", "pessoa": "",
+                      "interna": 0, "origem": "cartão"})
+    return saida
+
+
 def para_dataframe(lancamentos):
     lancamentos = [l for l in lancamentos if not l.get("interna")]  # transferências entre contas próprias
     df = pd.DataFrame(lancamentos, columns=["data", "descricao", "valor", "tipo", "categoria", "forma", "pessoa"])

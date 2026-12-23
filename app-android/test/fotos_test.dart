@@ -161,7 +161,7 @@ void main() {
     await foto(t, '1-resumo');
     await t.tap(find.text('Lançamentos').last);
     await foto(t, '2-lancamentos');
-    await t.tap(find.text('Adicionar'));
+    await t.tap(find.byTooltip('Adicionar').evaluate().isNotEmpty ? find.byTooltip('Adicionar') : find.text('Adicionar'));
     await foto(t, '3-adicionar');
     await t.tap(find.text('Novo lançamento'));
     await foto(t, '3-novo');

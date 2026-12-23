@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 8
+TOUR_VERSAO = 9
 NOVIDADES = (
+    "- **💳 Fatura do Itaú com cartão adicional**: as compras de cada cartão (titular e adicionais) agora "
+    "entram todas, separadas por cartão.\n"
     "- **🏦 Mais bancos reconhecidos**: extrato em CSV do Inter, C6 Bank, Mercado Pago e PicPay, e fatura do "
     "cartão em CSV do Nubank, Inter, C6 Bank e XP.\n"
     "- **🔁 Contas que se repetem** (como um PIX de todo fim de mês) aparecem nos dias que faltam do mês e "

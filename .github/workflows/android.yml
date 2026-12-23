@@ -31,7 +31,7 @@ jobs:
           mkdir -p assets && cp ../empresas.bin assets/
           flutter pub get
           flutter analyze
-          flutter test test/formato_regras_test.dart test/banco_test.dart test/importador_test.dart test/faturas_test.dart test/copia_test.dart test/formas_test.dart test/contas_test.dart test/graficos_test.dart test/empresas_test.dart test/calendario_test.dart test/contas_bancarias_test.dart test/outros_bancos_test.dart
+          flutter test test/formato_regras_test.dart test/banco_test.dart test/importador_test.dart test/faturas_test.dart test/copia_test.dart test/formas_test.dart test/contas_test.dart test/graficos_test.dart test/empresas_test.dart test/calendario_test.dart test/contas_bancarias_test.dart test/outros_bancos_test.dart test/arquivos_grandes_test.dart
       - name: Chave de assinatura
         id: chave
         env:

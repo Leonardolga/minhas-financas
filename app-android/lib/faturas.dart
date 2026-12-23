@@ -111,13 +111,28 @@ Fatura lerFaturaItau(String inteiro, String colunas) {
   String? secao;
   var viuIof = false;
   final reIof = RegExp(r'^RepassedeIOFemR\$' + _reValor);
-  const fim = ['Compraspar', 'Lançamentosnocartão', 'Totaldoslançamentos', 'Totaltransações', 'Totallançamentos',
+  const fim = ['Compraspar', 'Totaldoslançamentos', 'Totaltransações', 'Totallançamentos',
     'Pagamentosefetuados', 'Limitesdecrédito', 'Encargos'];
+  var atual = ''; // final do cartão do bloco (titular e adicionais: "NOME (final 1234)")
+  final reSub = RegExp(r'^Lançamentosnocartão\(final(\d{4})\)' + _reValor);
+  final reDono = RegExp(r'^(\D.*?)\(final(\d{4})\)$');
   for (var linha in colunas.split('\n')) {
     linha = linha.trim();
     final se = linha.replaceAll(' ', '');
-    if (se.startsWith('Lançamentos:compras')) {
+    if (se.startsWith('Lançamentos:compras') || se.startsWith('Lançamentos:produtos')) {
       secao = 'nacional';
+      if (se.startsWith('Lançamentos:produtos')) atual = f.cartao; // anuidade, seguro: do cartão da fatura
+      continue;
+    }
+    final ms = reSub.firstMatch(se);
+    if (ms != null) { // subtotal do cartão: o bloco do próximo cartão continua na mesma seção
+      f.subtotais[ms.group(1)!] = _r2((f.subtotais[ms.group(1)!] ?? 0) + valorBr(ms.group(2)!));
+      continue;
+    }
+    final md = reDono.firstMatch(se);
+    if (md != null && secao != null) {
+      atual = md.group(2)!;
+      if (f.cartao.isEmpty) f.cartao = atual;
       continue;
     }
     if (se.startsWith('Lançamentosinternaci')) {
@@ -149,7 +164,7 @@ Fatura lerFaturaItau(String inteiro, String colunas) {
     desc = desc.replaceAll(RegExp(r'\s+'), ' ').trim().replaceAll(RegExp(r'^[ -]+|[ -]+$'), '');
     final v = valorBr(m.group(5)!) * (m.group(4) != null ? -1 : 1);
     f.itens.add(ItemFatura(_dataCompra(int.parse(m.group(1)!), int.parse(m.group(2)!), emissao), desc, v,
-        parcela: parcela, internacional: secao == 'internacional'));
+        parcela: parcela, internacional: secao == 'internacional', cartao: atual == f.cartao ? '' : atual));
   }
   return f;
 }

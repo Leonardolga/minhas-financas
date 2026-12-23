@@ -1,0 +1,283 @@
+{
+ "extrato.ofx": {
+  "tipo": "extrato",
+  "banco": "Bradesco",
+  "saldo": -10867.32,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "inter.csv": {
+  "tipo": "extrato",
+  "banco": "Inter",
+  "saldo": -10867.32,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "c6.csv": {
+  "tipo": "extrato",
+  "banco": "C6 Bank",
+  "saldo": null,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "mercadopago.csv": {
+  "tipo": "extrato",
+  "banco": "Mercado Pago",
+  "saldo": -10867.32,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "picpay.csv": {
+  "tipo": "extrato",
+  "banco": "PicPay",
+  "saldo": null,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "nubank.csv": {
+  "tipo": "extrato",
+  "banco": "Nubank",
+  "saldo": null,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "bradesco.csv": {
+  "tipo": "extrato",
+  "banco": "Bradesco",
+  "saldo": null,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "itau.pdf": {
+  "tipo": "extrato",
+  "banco": "Itaú",
+  "saldo": -10867.32,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "bb.pdf": {
+  "tipo": "extrato",
+  "banco": "Banco do Brasil",
+  "saldo": -10867.32,
+  "n": 1702,
+  "entradas": 355745.06,
+  "saidas": -371612.38,
+  "ultimo": "2026-12-31"
+ },
+ "fatura-itau.pdf": {
+  "tipo": "fatura",
+  "n": 166,
+  "total": 47487.48,
+  "cartoes": {
+   "1111": {
+    "n": 71,
+    "total": 21020.93
+   },
+   "2222": {
+    "n": 45,
+    "total": 13759.92
+   },
+   "3333": {
+    "n": 30,
+    "total": 7028.73
+   },
+   "4444": {
+    "n": 20,
+    "total": 5677.9
+   }
+  },
+  "banco": "Itaú",
+  "por_cartao": true
+ },
+ "fatura-1col.pdf": {
+  "tipo": "fatura",
+  "n": 165,
+  "total": 47474.58,
+  "cartoes": {
+   "1111": {
+    "n": 70,
+    "total": 21008.03
+   },
+   "2222": {
+    "n": 45,
+    "total": 13759.92
+   },
+   "3333": {
+    "n": 30,
+    "total": 7028.73
+   },
+   "4444": {
+    "n": 20,
+    "total": 5677.9
+   }
+  },
+  "banco": "Caixa",
+  "por_cartao": true
+ },
+ "fatura-2col.pdf": {
+  "tipo": "fatura",
+  "n": 165,
+  "total": 47474.58,
+  "cartoes": {
+   "1111": {
+    "n": 70,
+    "total": 21008.03
+   },
+   "2222": {
+    "n": 45,
+    "total": 13759.92
+   },
+   "3333": {
+    "n": 30,
+    "total": 7028.73
+   },
+   "4444": {
+    "n": 20,
+    "total": 5677.9
+   }
+  },
+  "banco": "Caixa",
+  "por_cartao": true
+ },
+ "fatura-nubank.pdf": {
+  "tipo": "fatura",
+  "n": 165,
+  "total": 47474.58,
+  "cartoes": {
+   "1111": {
+    "n": 70,
+    "total": 21008.03
+   },
+   "2222": {
+    "n": 45,
+    "total": 13759.92
+   },
+   "3333": {
+    "n": 30,
+    "total": 7028.73
+   },
+   "4444": {
+    "n": 20,
+    "total": 5677.9
+   }
+  },
+  "banco": "Nubank",
+  "por_cartao": true
+ },
+ "fatura-nubank.csv": {
+  "tipo": "fatura",
+  "n": 165,
+  "total": 47474.58,
+  "cartoes": {
+   "1111": {
+    "n": 70,
+    "total": 21008.03
+   },
+   "2222": {
+    "n": 45,
+    "total": 13759.92
+   },
+   "3333": {
+    "n": 30,
+    "total": 7028.73
+   },
+   "4444": {
+    "n": 20,
+    "total": 5677.9
+   }
+  },
+  "banco": "Nubank",
+  "por_cartao": false
+ },
+ "fatura-c6.csv": {
+  "tipo": "fatura",
+  "n": 165,
+  "total": 47474.58,
+  "cartoes": {
+   "1111": {
+    "n": 70,
+    "total": 21008.03
+   },
+   "2222": {
+    "n": 45,
+    "total": 13759.92
+   },
+   "3333": {
+    "n": 30,
+    "total": 7028.73
+   },
+   "4444": {
+    "n": 20,
+    "total": 5677.9
+   }
+  },
+  "banco": "C6 Bank",
+  "por_cartao": true
+ },
+ "fatura-inter.csv": {
+  "tipo": "fatura",
+  "n": 165,
+  "total": 47474.58,
+  "cartoes": {
+   "1111": {
+    "n": 70,
+    "total": 21008.03
+   },
+   "2222": {
+    "n": 45,
+    "total": 13759.92
+   },
+   "3333": {
+    "n": 30,
+    "total": 7028.73
+   },
+   "4444": {
+    "n": 20,
+    "total": 5677.9
+   }
+  },
+  "banco": "Inter",
+  "por_cartao": false
+ },
+ "fatura-xp.csv": {
+  "tipo": "fatura",
+  "n": 165,
+  "total": 47474.58,
+  "cartoes": {
+   "1111": {
+    "n": 70,
+    "total": 21008.03
+   },
+   "2222": {
+    "n": 45,
+    "total": 13759.92
+   },
+   "3333": {
+    "n": 30,
+    "total": 7028.73
+   },
+   "4444": {
+    "n": 20,
+    "total": 5677.9
+   }
+  },
+  "banco": "XP",
+  "por_cartao": false
+ }
+}

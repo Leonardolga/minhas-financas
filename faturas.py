@@ -114,11 +114,25 @@ def ler_fatura_itau(conteudo: bytes):
     fatura = Fatura("Itaú", cartao, vencimento, emissao, total_fatura, total_lanc)
     secao = None  # None, "nacional" ou "internacional"
     vistos_iof = False
+    atual = ""  # final do cartão do bloco (titular e adicionais: "NOME (final 1234)")
     for linha in colunas.splitlines():
         linha = linha.strip()
         sem_espaco = linha.replace(" ", "")
-        if sem_espaco.startswith("Lançamentos:compras"):
+        if sem_espaco.startswith("Lançamentos:compras") or sem_espaco.startswith("Lançamentos:produtos"):
             secao = "nacional"
+            if sem_espaco.startswith("Lançamentos:produtos"):  # anuidade, seguro: do cartão da fatura
+                atual = fatura.cartao
+            continue
+        m_sub = re.match(r"Lançamentosnocartão\(final(\d{4})\)" + RE_VALOR, sem_espaco)
+        if m_sub:  # subtotal do cartão: o bloco do próximo cartão continua na mesma seção
+            fatura.subtotais[m_sub.group(1)] = round(fatura.subtotais.get(m_sub.group(1), 0)
+                                                     + valor_br(m_sub.group(2)), 2)
+            continue
+        m_dono = re.match(r"^(\D.*?)\(final(\d{4})\)$", sem_espaco)
+        if m_dono and secao:
+            atual = m_dono.group(2)
+            if not fatura.cartao:
+                fatura.cartao = atual
             continue
         if sem_espaco.startswith("Lançamentosinternacionais") or sem_espaco.startswith("Lançamentosinternaci"):
             secao = "internacional"
@@ -131,7 +145,7 @@ def ler_fatura_itau(conteudo: bytes):
             vistos_iof = True
             continue
         if (sem_espaco.startswith("Compraspar")
-                or sem_espaco.startswith("Lançamentosnocartão") or sem_espaco.startswith("Totaldoslançamentos")
+                or sem_espaco.startswith("Totaldoslançamentos")
                 or sem_espaco.startswith("Totaltransações") or sem_espaco.startswith("Totallançamentos")
                 or sem_espaco.startswith("Pagamentosefetuados") or sem_espaco.startswith("Limitesdecrédito")
                 or sem_espaco.startswith("Encargos")):
@@ -152,7 +166,8 @@ def ler_fatura_itau(conteudo: bytes):
             desc = desc[: mp.start()]
         desc = re.sub(r"\s+", " ", desc).strip(" -")
         v = valor_br(valor) * (-1 if negativo else 1)
-        fatura.itens.append(ItemFatura(_data_compra(ddmm, emissao), desc, v, parcela, secao == "internacional"))
+        fatura.itens.append(ItemFatura(_data_compra(ddmm, emissao), desc, v, parcela, secao == "internacional",
+                                       cartao="" if atual == fatura.cartao else atual))
     return fatura
 
 

@@ -152,4 +152,26 @@ void main() {
     expect(p.saldoFim, closeTo(base.saldoFim - 80, 0.01));
     expect(p.dias[9].saidas, closeTo(base.dias[9].saidas + 80, 0.01));
   });
+
+  test('esperados do mês: o que se repete e ainda não veio (igual ao PC)', () {
+    final ls = <Lancamento>[
+      for (final m in [9, 10, 11]) ...[
+        L(DateTime(2026, m, 5), 'SALARIO EMPRESA X', 3000, tipo: 'entrada', cat: 'Salário'),
+        L(DateTime(2026, m, 27), 'PIX ENVIADO FULANO', 100, cat: 'PIX', pessoa: 'Fulano'),
+        L(DateTime(2026, m, 10), 'LUZ', 150, cat: 'Contas e serviços'),
+      ],
+      L(DateTime(2026, 12, 5), 'SALARIO EMPRESA X', 3000, tipo: 'entrada', cat: 'Salário'),
+    ];
+    final hoje = DateTime(2026, 12, 23);
+    final es = esperadosDoMes(ls, 2026, 12, hoje);
+    expect(es.map((e) => (e.data.day, e.descricao)), [(27, 'PIX para Fulano')]);
+    expect(es.single.esperado, isTrue);
+    final r = diasDoMes(ls, 2026, 12, const [], hoje: hoje, previstos: es);
+    expect(r.dias[26].saidas, 100);
+    expect(r.saidas, 0);
+    expect(r.saldoPrevistoFim, r.saldoFim - 100);
+    ls.add(L(DateTime(2026, 12, 20), 'PIX ENVIADO FULANO', 100, cat: 'PIX', pessoa: 'Fulano'));
+    expect(esperadosDoMes(ls, 2026, 12, hoje), isEmpty);
+    expect(esperadosDoMes(ls, 2026, 11, hoje), isEmpty);
+  });
 }

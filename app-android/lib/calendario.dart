@@ -126,8 +126,9 @@ class ContaPrevista {
   final String nome, categoria, tipo, grupo;
   final double valor, minimo, maximo;
   final int meses, deMeses;
+  final String chave; // a mesma chave dos lançamentos que se repetem
   const ContaPrevista(this.dia, this.nome, this.categoria, this.valor, this.tipo, this.grupo,
-      {this.minimo = 0, this.maximo = 0, this.meses = 0, this.deMeses = 0});
+      {this.minimo = 0, this.maximo = 0, this.meses = 0, this.deMeses = 0, this.chave = ''});
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 
@@ -209,7 +210,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     return ContaPrevista(dia, nome, categoria, _r(valor), tipo,
         tipo == 'entrada' ? 'entrada' : _grupoSaida(categoria, estavel, categoriasFixas),
         minimo: _r(somas.reduce((a, b) => a < b ? a : b)), maximo: _r(somas.reduce((a, b) => a > b ? a : b)),
-        meses: porMes.length, deMeses: nMeses);
+        meses: porMes.length, deMeses: nMeses, chave: _chave(ultimo));
   }
 
   final recorrentes = <ContaPrevista>[];
@@ -292,6 +293,32 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
 }
 
 /// Junta o que o calendário precisa do banco: o mês escolhido e a projeção do seguinte.
+/// No mês de hoje: o que costuma entrar ou sair todo mês (pelos 3 meses anteriores), cai depois de hoje
+/// e ainda não veio. Entra no saldo previsto dos dias que não chegaram (ex.: o PIX de todo fim de mês).
+List<Previsto> esperadosDoMes(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
+    {Set<String> categoriasFixas = fixasPadrao}) {
+  if (ano != hoje.year || mes != hoje.month || hoje.day >= _diasNoMes(ano, mes)) return const [];
+  final p = projecao(lancs, ano, mes, hoje, categoriasFixas: categoriasFixas);
+  if (p == null) return const [];
+  final feitos = <(String, String), int>{};
+  for (final l in lancs) {
+    if (l.data.year != ano || l.data.month != mes || l.interna) continue;
+    final k = (l.tipo, _chave(l));
+    feitos[k] = (feitos[k] ?? 0) + 1;
+  }
+  final vistos = <(String, String), int>{};
+  final out = <Previsto>[];
+  for (final r in p.recorrentes) {
+    final k = (r.tipo, r.chave);
+    vistos[k] = (vistos[k] ?? 0) + 1;
+    if (vistos[k]! <= (feitos[k] ?? 0) || r.dia <= hoje.day) continue;
+    out.add(Previsto(
+        data: DateTime(ano, mes, r.dia), descricao: r.nome, valor: r.valor, tipo: r.tipo, categoria: r.categoria,
+        esperado: true));
+  }
+  return out;
+}
+
 Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {int? contaId, DateTime? hoje}) async {
   final h = hoje ?? DateTime.now();
   var contas = await b.contas();
@@ -307,7 +334,8 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
   }
   final lancs = await b.lancamentosEntre(ini, fim, contaId: contaId);
   final prev = await b.previstos(contaId: contaId);
-  final cal = diasDoMes(lancs, ano, mes, contas, hoje: h, previstos: prev);
+  final esperados = esperadosDoMes(lancs, ano, mes, h);
+  final cal = diasDoMes(lancs, ano, mes, contas, hoje: h, previstos: [...prev, ...esperados]);
   final prox = DateTime(ano, mes + 1, 1);
   final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: prev);
   return (cal, p);

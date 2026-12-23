@@ -45,12 +45,47 @@ def _item(l):
 
 
 def _item_previsto(p):
-    return {"descricao": p["descricao"], "nome": p["descricao"], "categoria": p.get("categoria") or "",
+    item = {"descricao": p["descricao"], "nome": p["descricao"], "categoria": p.get("categoria") or "",
             "valor": float(p["valor"]), "tipo": p["tipo"], "interna": False, "pessoa": "", "previsto": True,
             "id": p.get("id"), "data": _data(p), "conta_id": p.get("conta_id")}
+    if p.get("esperado"):  # vem da média dos meses anteriores, não foi a pessoa que pôs
+        item.update(previsto=False, esperado=True, grupo=p.get("grupo"), dia_costume=p.get("dia_costume"))
+    return item
 
 
-def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=()):
+def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, n=3):
+    """No mês de hoje: o que costuma entrar ou sair todo mês (pelos `n` meses anteriores) e ainda não veio.
+    Só os que costumam cair depois de hoje (o que era para ter vindo e não veio pode ter mudado de nome
+    ou não vir mais). Cada um cai no dia de costume e conta no saldo previsto. Ex.: o PIX que a pessoa faz
+    todo fim de mês."""
+    if (ano, mes) != (hoje.year, hoje.month):
+        return []
+    n_dias = calendar.monthrange(ano, mes)[1]
+    if hoje.day >= n_dias:
+        return []
+    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, n=n)
+    if not p:
+        return []
+    feitos = {}
+    for l in lancamentos:
+        if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna"):
+            k = (l["tipo"], _chave_recorrente(l["descricao"], l.get("pessoa") or ""))
+            feitos[k] = feitos.get(k, 0) + 1
+    out, vistos = [], {}
+    for r in p["recorrentes"]:  # já vêm em ordem de dia
+        k = (r["tipo"], r.get("chave"))
+        vistos[k] = vistos.get(k, 0) + 1
+        if vistos[k] <= feitos.get(k, 0):
+            continue  # esta vez já aconteceu
+        if r["dia"] <= hoje.day:
+            continue
+        dia = r["dia"]
+        out.append({"data": date(ano, mes, dia), "descricao": r["nome"], "valor": r["valor"], "tipo": r["tipo"],
+                    "categoria": r["categoria"], "grupo": r["grupo"], "dia_costume": r["dia"]})
+    return out
+
+
+def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esperados=()):
     """Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
 
     modo "conta": saldo de verdade das contas com saldo informado (só os lançamentos delas mexem no saldo).
@@ -73,7 +108,7 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=()):
         por_dia.setdefault(_data(l).day, []).append(l)
     # previstos só contam nos dias que ainda não chegaram (depois disso vale o lançamento de verdade)
     prev_dia = {}
-    for p in previstos:
+    for p in list(previstos) + [dict(e, esperado=True) for e in esperados]:
         d = _data(p)
         if d.year == ano and d.month == mes and (hoje is None or d > hoje):
             prev_dia.setdefault(d.day, []).append(p)
@@ -169,6 +204,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         nome = f"PIX para {ultimo['pessoa']}" if tipo == "saida" and ultimo.get("pessoa") else \
             (f"PIX de {ultimo['pessoa']}" if ultimo.get("pessoa") else nome_exibicao(ultimo["descricao"]))
         return {"dia": dia, "nome": nome, "categoria": categoria, "valor": round(valor, 2), "tipo": tipo,
+                "chave": _chave_recorrente(ultimo["descricao"], ultimo.get("pessoa") or ""),
                 "grupo": "entrada" if tipo == "entrada" else _grupo_saida(categoria, estavel, categorias_fixas),
                 "estavel": estavel, "meses": len(por_mes), "de_meses": n_meses,
                 "minimo": round(min(somas), 2), "maximo": round(max(somas), 2)}

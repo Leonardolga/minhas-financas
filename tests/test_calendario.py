@@ -157,3 +157,23 @@ def test_itau_pdf_le_o_saldo_do_dia_mais_recente():
     ex = importador.ler_itau_pdf(texto)
     assert len(ex.transacoes) == 2
     assert ex.saldo == 1200 and ex.saldo_data == date(2026, 3, 5)
+
+
+def test_esperados_do_mes_traz_o_que_se_repete_e_ainda_nao_veio():
+    ls = []
+    for m in (9, 10, 11):
+        ls.append(L(date(2026, m, 5), "SALARIO EMPRESA X", 3000, "entrada", cat="Salário"))
+        ls.append(L(date(2026, m, 27), "PIX ENVIADO FULANO", 100, "saida", cat="PIX", pessoa="Fulano"))
+        ls.append(L(date(2026, m, 10), "LUZ", 150, "saida", cat="Contas e serviços"))
+    ls.append(L(date(2026, 12, 5), "SALARIO EMPRESA X", 3000, "entrada", cat="Salário"))
+    hoje = date(2026, 12, 23)
+    es = calendario.esperados_do_mes(ls, 2026, 12, hoje)
+    assert [(e["data"].day, e["descricao"]) for e in es] == [(27, "PIX para Fulano")]
+    r = calendario.dias_do_mes(ls, 2026, 12, hoje=hoje, esperados=es)
+    assert r["dias"][26]["itens"][0]["esperado"] and r["dias"][26]["saidas"] == 100
+    assert r["saidas"] == 0  # o esperado não entra nos totais do mês
+    assert r["saldo_previsto_fim"] == r["saldo_fim"] - 100
+    # já veio: não aparece de novo
+    ls.append(L(date(2026, 12, 20), "PIX ENVIADO FULANO", 100, "saida", cat="PIX", pessoa="Fulano"))
+    assert calendario.esperados_do_mes(ls, 2026, 12, hoje) == []
+    assert calendario.esperados_do_mes(ls, 2026, 11, hoje) == []  # só no mês de hoje

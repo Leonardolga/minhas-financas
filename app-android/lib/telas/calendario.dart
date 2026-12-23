@@ -186,12 +186,14 @@ class _TelaCalendarioState extends State<TelaCalendario> {
   Widget _linhaPrevisto(BuildContext context, Previsto p) => ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
-        leading: const Text('🗓️', style: TextStyle(fontSize: 20)),
+        leading: Text(p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
         title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text('Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
+        subtitle: Text(p.esperado
+            ? 'Costuma vir neste dia (média dos 3 meses anteriores) · ainda não veio'
+            : 'Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
         trailing: Text(brl(p.comSinal),
             style: TextStyle(fontWeight: FontWeight.w600, color: p.tipo == 'entrada' ? corEntrada(context) : null)),
-        onTap: () => _editarPrevisto(context, p.data, p),
+        onTap: p.esperado ? null : () => _editarPrevisto(context, p.data, p),
       );
 
   Widget _botaoAdicionar(BuildContext context, DateTime dia, {required bool real}) => Column(

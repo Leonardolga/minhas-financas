@@ -1646,8 +1646,9 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
                        format_func=lambda d: _rotulo_dia(d, dias_com),
                        help="Os dias com • têm alguma entrada ou saída.")
     x = next(x for x in dias if x["dia"] == dia)
-    reais = [i for i in x["itens"] if not i.get("previsto")]
+    reais = [i for i in x["itens"] if not i.get("previsto") and not i.get("esperado")]
     previstos = [i for i in x["itens"] if i.get("previsto")]
+    esperados = [i for i in x["itens"] if i.get("esperado")]
     do_mes = {l["id"]: l for l in b.listar_lancamentos(dia.year, dia.month)} if reais else {}
     for i in reais:
         c1, c2, c3, c4 = st.columns([5, 2, 1, 1], vertical_alignment="center")
@@ -1680,7 +1681,14 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
         if c4.button("🗑️", key=f"{chave}_del_{i['id']}", help="Tirar este previsto do calendário"):
             b.excluir_previsto(i["id"])
             st.rerun()
-    if not reais and not previstos:
+    for i in esperados:
+        c1, c2 = st.columns([5, 4], vertical_alignment="center")
+        c1.markdown(f"🔁 **{i['nome']}** · costuma vir neste dia" + (f" · {i['categoria']}" if i["categoria"] else ""))
+        c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}** (média)")
+    if esperados:
+        st.caption("🔁 = se repete todo mês nos seus extratos (pela média dos 3 meses anteriores). Entra no saldo "
+                   "previsto até o lançamento de verdade chegar.")
+    if not reais and not previstos and not esperados:
         st.caption("Nada neste dia.")
     if rotulo_saldo and x.get("saldo") is not None:
         st.caption(f"{rotulo_saldo} no fim do dia{' (previsto)' if x.get('projetado') else ''}: **{brl(x['saldo'])}**")
@@ -1786,7 +1794,8 @@ def pagina_calendario():
         lancs = [l for l in lancs if l.get("conta_id") == conta]
         contas = [c for c in contas if c["id"] == conta]
     previstos = b.listar_previstos(conta)
-    cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos)
+    esperados = calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas())
+    cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
     prox_a, prox_m = insights.somar_meses(ano, mes, 1)
     nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
     aba_mes, aba_prox = st.tabs([f"📅 {nome_mes}", f"🔮 Projeção de {nome_prox}"])
@@ -1815,8 +1824,9 @@ def pagina_calendario():
         escolhido = st.session_state.get(k, padrao)
         grade_clicavel(calendario.html_grade(cal["dias"], hoje=hoje, escolhido=escolhido), k, f"grade_{k}")
         if any(x.get("projetado") for x in cal["dias"]):
-            st.caption("Quadrinhos tracejados = dias que ainda não chegaram: o saldo de hoje mais o que você "
-                       f"colocou como previsto no calendário (fim do mês: {brl(cal['saldo_previsto_fim'])}).")
+            st.caption("Quadrinhos tracejados = dias que ainda não chegaram: o saldo de hoje mais o que se repete "
+                       "todo mês e ainda não veio (🔁) e o que você colocou como previsto "
+                       f"(fim do mês: {brl(cal['saldo_previsto_fim'])}).")
         if cal["menor"] and cal["menor"][1] < 0:
             st.error(f"O saldo fica negativo no mês. O pior dia é **{cal['menor'][0]:%d/%m}** "
                      f"({brl(cal['menor'][1])}).", icon="🔴")

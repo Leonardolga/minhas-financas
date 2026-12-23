@@ -62,8 +62,9 @@ class Previsto {
   final String descricao, tipo, categoria;
   final double valor;
   final int? contaId;
+  final bool esperado; // não foi a pessoa que pôs: se repete todo mês e ainda não veio
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
-      this.categoria = '', this.contaId});
+      this.categoria = '', this.contaId, this.esperado = false});
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 

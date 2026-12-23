@@ -142,6 +142,7 @@ class _TelaCopiaState extends State<TelaCopia> {
             ));
     if (ok != true) return;
     await restaurar(e.banco.db, dados);
+    await e.banco.carregarIcones();
     await _cofre.write(key: 'senha_copia', value: senha);
     final u = await e.banco.ultimoMesComDados();
     if (u != null) e.irPara(u.$1, u.$2);

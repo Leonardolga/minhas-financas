@@ -47,14 +47,16 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None):
     """Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
 
     modo "conta": saldo de verdade das contas com saldo informado (só os lançamentos delas mexem no saldo).
-    modo "sobra": sem saldo conhecido, mostra a sobra acumulada do mês (entradas − saídas desde o dia 1).
+    modo "sobra": sem saldo conhecido, começa com o saldo final do mês anterior (tudo o que entrou menos
+    tudo o que saiu antes do mês) e soma as entradas e saídas de cada dia.
     Dias depois de `hoje` ficam com saldo None (ainda não aconteceram)."""
     n = calendar.monthrange(ano, mes)[1]
     inicio = date(ano, mes, 1)
     saldo, usadas = saldo_no_dia(contas, lancamentos, inicio - timedelta(days=1))
     modo = "conta" if saldo is not None else "sobra"
     if saldo is None:
-        saldo = 0.0
+        # sem saldo do banco: começa com o que sobrou de todos os meses anteriores (saldo final do mês passado)
+        saldo = round(sum(_sinal(l) for l in lancamentos if _data(l) < inicio and not l.get("interna")), 2)
     saldo_inicio = saldo
     do_mes = sorted((l for l in lancamentos if _data(l).year == ano and _data(l).month == mes),
                     key=lambda l: (_data(l), l.get("id") or 0))

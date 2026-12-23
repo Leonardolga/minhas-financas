@@ -329,3 +329,23 @@ def test_categoria_comeca_com_maiuscula(tmp_path):
     b2 = Banco(caminho)
     assert {c["id"]: c["nome"] for c in b2.listar_categorias()}[cid] == "Barbearia"
     assert b2.categorias_fixas() == ["Barbearia"] or "Barbearia" in b2.categorias_fixas()
+
+
+def test_emoji_escolhido_para_a_categoria(tmp_path):
+    import visual
+    from db import Banco
+    b = Banco(tmp_path / "f.db")
+    cid = b.criar_categoria("viagens da família", "saida", "🧳")
+    assert b.icones_categorias() == {"Viagens da família": "🧳"}
+    b.renomear_categoria(cid, "Passeios")
+    assert b.icones_categorias() == {"Passeios": "🧳"}
+    visual.definir_escolhidos(b.icones_categorias())
+    assert visual.icone("Passeios") == "🧳" and visual.icone("Mercado") == "🛒"
+    b.definir_icone_categoria(cid, None)
+    assert b.icones_categorias() == {}
+    mercado = next(c for c in b.listar_categorias("saida") if c["nome"] == "Mercado")
+    b.definir_icone_categoria(mercado["id"], "🍎")
+    visual.definir_escolhidos(b.icones_categorias())
+    assert visual.icone("Mercado") == "🍎"
+    visual.definir_escolhidos({})
+    assert len(visual.todos_emojis()) >= 150

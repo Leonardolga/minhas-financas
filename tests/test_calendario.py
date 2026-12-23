@@ -106,3 +106,13 @@ def test_entrada_que_vem_duas_vezes_por_mes_vira_duas_contas():
     assert entradas == [(15, 1600), (30, 2400)]
     assert p["entradas"] == 4000
     assert p["dia_a_dia"] == 300  # mercado 2x por mês continua no dia a dia
+
+
+def test_sem_saldo_do_banco_comeca_com_o_saldo_final_do_mes_anterior():
+    ls = [L(date(2026, 2, 5), "SALARIO", 3000, "entrada", "Salário"), L(date(2026, 2, 10), "LOJA", 1000),
+          L(date(2026, 2, 11), "ENTRE CONTAS", 500, interna=1),
+          L(date(2026, 3, 2), "LOJA", 500)]
+    fev = calendario.dias_do_mes(ls, 2026, 2, contas=[])
+    mar = calendario.dias_do_mes(ls, 2026, 3, contas=[])
+    assert fev["saldo_fim"] == 2000
+    assert mar["saldo_inicio"] == 2000 and mar["dias"][0]["saldo"] == 2000 and mar["dias"][1]["saldo"] == 1500

@@ -27,7 +27,7 @@ def dados_para_celular(con):
     """Converte o banco do computador para as tabelas do app do celular."""
     d = {"versao": VERSAO_CELULAR, "criada": dt.datetime.now().isoformat(timespec="seconds"),
          "origem": "computador"}
-    d["categorias"] = _linhas(con, "SELECT id, nome, tipo, COALESCE(interna, 0) AS interna FROM categorias")
+    d["categorias"] = _linhas(con, "SELECT id, nome, tipo, COALESCE(interna, 0) AS interna, icone FROM categorias")
     d["regras"] = _linhas(con, "SELECT id, padrao, categoria_id, COALESCE(automatica, 0) AS automatica FROM regras")
     d["contas"] = _linhas(con, "SELECT id, nome, COALESCE(banco, '') AS banco, COALESCE(numero, '') AS numero,"
                                " saldo, saldo_data FROM contas")

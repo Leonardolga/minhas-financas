@@ -649,17 +649,75 @@ def pagina_categorias():
         lista_categorias(b)
 
 
+def escolher_emoji(chave, sugestao, automatico=None):
+    """Botão com o emoji atual; abre uma janela com muitos emojis por grupo. Devolve o escolhido
+    (ou a sugestão do app, enquanto a pessoa não escolher)."""
+    k = f"emoji_{chave}"
+    atual = emoji_escolhido(k) or ((automatico or sugestao) if st.session_state.get(k) == "auto" else sugestao)
+
+    def _pegar(grupo):
+        st.session_state[k] = st.session_state.get(f"{k}_{grupo}")
+        st.session_state[f"{k}_proprio"] = ""
+        for g in visual.EMOJIS:
+            if g != grupo:
+                st.session_state[f"{k}_{g}"] = None
+
+    def _automatico():
+        st.session_state[k] = "auto"
+        st.session_state[f"{k}_proprio"] = ""
+        for g in visual.EMOJIS:
+            st.session_state[f"{k}_{g}"] = None
+
+    with st.popover(f"{atual} Emoji", help="Escolha o emoji que aparece junto da categoria em todo o app."):
+        abas = st.tabs(list(visual.EMOJIS))
+        for aba, (grupo, emojis) in zip(abas, visual.EMOJIS.items()):
+            with aba:
+                st.pills(grupo, emojis.split(), key=f"{k}_{grupo}", label_visibility="collapsed",
+                         on_change=_pegar, args=(grupo,))
+        st.text_input("Ou cole outro emoji", key=f"{k}_proprio", max_chars=8,
+                      placeholder="Ex.: 🦄 (no Windows: tecla Windows + ponto)")
+        st.button("Deixar o app escolher pelo nome", key=f"{k}_auto", type="tertiary", on_click=_automatico)
+    return atual
+
+
+def emoji_escolhido(k):
+    """O emoji que a pessoa escolheu no seletor `k` (o colado tem preferência), ou None."""
+    v = (st.session_state.get(f"{k}_proprio") or "").strip() or st.session_state.get(k)
+    return None if v == "auto" else (v or None)
+
+
 def lista_categorias(b):
-    with st.form("nova_cat", clear_on_submit=True):
-        c1, c2, c3 = st.columns([3, 2, 1], vertical_alignment="bottom")
-        nome = c1.text_input("Nova categoria")
-        tipo = c2.selectbox("Tipo", ["saida", "entrada"], format_func=ROTULO_TIPO.get)
-        if c3.form_submit_button("Adicionar", type="primary"):
-            try:
-                b.criar_categoria(nome, tipo)
-                st.toast(f"Categoria '{nome}' criada.")
-            except ValueError as e:
-                st.error(str(e))
+    c1, c2, c3, c4 = st.columns([3, 2, 1, 1], vertical_alignment="bottom")
+    nome = c1.text_input("Nova categoria", key=f"nova_cat_nome_{st.session_state.get('cats_versao', 0)}")
+    tipo = c2.selectbox("Tipo", ["saida", "entrada"], format_func=ROTULO_TIPO.get)
+    with c3:
+        emoji = escolher_emoji("nova_cat", visual.icone_automatico(nome) if nome.strip() else "🏷️")
+    if c4.button("Adicionar", type="primary", width="stretch"):
+        try:
+            b.criar_categoria(nome, tipo, emoji_escolhido("emoji_nova_cat"))
+            st.toast(f"Categoria {emoji} '{nome.strip()}' criada.")
+            for k in [k for k in st.session_state if str(k).startswith("emoji_nova_cat")]:
+                del st.session_state[k]
+            st.session_state["cats_versao"] = st.session_state.get("cats_versao", 0) + 1
+            st.rerun()
+        except ValueError as e:
+            st.error(str(e))
+    with st.expander("🎨 Trocar o emoji de uma categoria"):
+        todas = b.listar_categorias()
+        e1, e2, e3 = st.columns([3, 1, 1], vertical_alignment="bottom")
+        cat = e1.selectbox("Categoria", todas, format_func=lambda c: f"{visual.icone(c['nome'])} {c['nome']}",
+                           key="emoji_trocar_cat")
+        with e2:
+            escolher_emoji(f"trocar_{cat['id']}", visual.icone(cat["nome"]), visual.icone_automatico(cat["nome"]))
+        k = f"emoji_trocar_{cat['id']}"
+        if e3.button("Salvar emoji", width="stretch",
+                     disabled=not (st.session_state.get(k) or (st.session_state.get(f"{k}_proprio") or "").strip())):
+            escolhido = emoji_escolhido(k)
+            b.definir_icone_categoria(cat["id"], escolhido)
+            for kk in [kk for kk in st.session_state if str(kk).startswith(k)]:
+                del st.session_state[kk]
+            st.toast(f"Emoji de '{cat['nome']}' agora é {escolhido or visual.icone_automatico(cat['nome'])}.")
+            st.rerun()
     st.caption("Para renomear, clique duas vezes no nome. Para apagar, marque **Excluir**. Depois clique em "
                "**Salvar mudanças**. Categorias com lançamentos não podem ser excluídas.")
     col_s, col_e = st.columns(2, gap="large")
@@ -1454,7 +1512,7 @@ def pagina_calendario():
     aba_mes, aba_prox = st.tabs([f"📅 {nome_mes}", f"🔮 Projeção de {nome_prox}"])
 
     with aba_mes:
-        rotulo_saldo = "Saldo da conta" if cal["modo"] == "conta" else "Sobra do mês"
+        rotulo_saldo = "Saldo da conta" if cal["modo"] == "conta" else "Saldo acumulado"
         c1, c2, c3 = st.columns(3)
         c1.metric("Entrou", brl(cal["entradas"]), border=True)
         c2.metric("Saiu", brl(cal["saidas"]), border=True)
@@ -1462,9 +1520,10 @@ def pagina_calendario():
                   brl(cal["saldo_fim"]), border=True,
                   delta="negativo" if cal["saldo_fim"] < 0 else None, delta_color="inverse", delta_arrow="off")
         if cal["modo"] == "sobra":
-            st.caption("Sem o saldo do banco, o quadrinho de cada dia mostra a **sobra acumulada do mês** "
-                       "(o que entrou menos o que saiu desde o dia 1). Importe o extrato em OFX (ou o PDF do "
-                       "Banco do Brasil) para ver o saldo de verdade da conta.")
+            st.caption(f"Sem o saldo do banco, o mês começa com o **saldo final do mês anterior** "
+                       f"({brl(cal['saldo_inicio'])}: tudo o que entrou menos tudo o que saiu antes deste mês) e cada "
+                       "quadrinho mostra o saldo no fim do dia. Importe o extrato em OFX (ou o PDF do Banco do "
+                       "Brasil) para usar o saldo de verdade da conta.")
         else:
             st.caption("Embaixo de cada dia: o **saldo da conta** no fim do dia, em verde quando positivo e "
                        "em vermelho quando negativo.")
@@ -1488,7 +1547,7 @@ def pagina_calendario():
             st.info("Nenhum lançamento neste mês.", icon="📭")
 
     with aba_prox:
-        inicio = cal["saldo_fim"] if cal["modo"] == "conta" else 0.0
+        inicio = cal["saldo_fim"]
         p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio)
         if p is None:
             st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
@@ -1498,15 +1557,15 @@ def pagina_calendario():
         st.caption(f"Feita com a média de **{base}**. As contas que se repetem caem no dia de costume; o resto "
                    "dos gastos do dia a dia entra pela média, espalhado pelos dias. Entradas que não se repetem "
                    "não entram (não dá para contar com elas). "
-                   + (f"Começa com o saldo de {brl(inicio)}." if cal["modo"] == "conta"
-                      else "Sem saldo do banco, começa do zero: o quadrinho mostra quanto sobra ou falta."))
+                   + f"Começa com o saldo de {brl(inicio)}"
+                   + (" (saldo da conta)." if cal["modo"] == "conta" else " (saldo acumulado dos meses anteriores)."))
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Deve entrar", brl(p["entradas"]), border=True)
         c2.metric("🔒 Contas fixas", brl(p["fixas"]), border=True)
         c3.metric("🔀 Variáveis", brl(p["variaveis"]), border=True,
                   help=f"Contas que se repetem com valor que muda ({brl(p['variaveis_recorrentes'])}) + "
                        f"gastos do dia a dia ({brl(p['dia_a_dia'])}).")
-        c4.metric("Saldo no fim do mês" if cal["modo"] == "conta" else "Sobra prevista", brl(p["saldo_fim"]),
+        c4.metric("Saldo no fim do mês", brl(p["saldo_fim"]),
                   border=True, delta="negativo" if p["saldo_fim"] < 0 else None, delta_color="inverse",
                   delta_arrow="off")
         if p["negativo_em"]:
@@ -3365,6 +3424,7 @@ def _avisos_menu():
 
 
 _n_outras, _estouro = _avisos_menu()
+visual.definir_escolhidos(banco().icones_categorias())
 PAGINAS = {
     "resumo": st.Page(pagina_resumo, title="Resumo", icon="🏠", url_path="resumo", default=not _primeira_vez),
     "painel": st.Page(pagina_painel, title="Painel", icon="📊", url_path="painel"),

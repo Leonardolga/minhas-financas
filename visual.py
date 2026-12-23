@@ -1,5 +1,6 @@
 """Identidade visual: ícone e cor fixos de cada categoria, os mesmos em todas as telas."""
 import hashlib
+import threading
 
 PALETA = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"]
 CINZA = "#8b95a3"
@@ -37,12 +38,46 @@ ICONES_POR_PALAVRA = [
 ]
 
 
+# Emojis para a pessoa escolher ao criar ou editar uma categoria (os mesmos no app do celular).
+EMOJIS = {
+    "Comida": "🍔 🍕 🍟 🌭 🥪 🌮 🍣 🍜 🍝 🥗 🍗 🥩 🍳 🥐 🍞 🧀 🍎 🍌 🍇 🥦 🍰 🍩 🍫 🍦 ☕ 🧃 🍺 🍷 🥤 🍽️ 🛒 🧺",
+    "Casa": "🏠 🏡 🏢 🛏️ 🛋️ 🚿 🧹 🧺 🧼 🧽 🪴 🔑 💡 💧 🔥 🔌 📺 🧊 🪑 🔨 🔧 🪛 🧰 🏗️",
+    "Transporte": "🚗 🚙 🚕 🚌 🚇 🚆 ✈️ 🛵 🏍️ 🚲 🛴 ⛽ 🅿️ 🚦 🛞 🚘 🛳️ 🚐",
+    "Saúde": "🩺 💊 💉 🏥 🦷 👓 🧘 🏋️ 🏃 ⚕️ 🩹 🧴 💆 🫀 🧠 🌡️",
+    "Lazer": "🎉 🎬 🎮 🎵 🎧 🎸 🎨 📚 📖 ⚽ 🏀 🎾 🏖️ 🏕️ 🎡 🎲 🎭 🎤 🍿 🎳 🎟️ 📷 🧩 🃏",
+    "Compras": "🛍️ 👕 👖 👗 👟 👠 👜 🎒 💄 💅 💍 ⌚ 🕶️ 🎁 📦 🧸 💻 📱 🖥️ 🎧 🖨️ 🪒 🧢 🧦",
+    "Pessoas": "👶 🍼 👧 👦 👨‍👩‍👧 👵 👴 🧑‍🎓 💑 🐶 🐱 🐾 🐟 🐦 🐴 🙏 ⛪ 💈 💇 🧑‍⚕️ 🧑‍🏫 🤝",
+    "Trabalho e estudo": "💼 🏢 🧑‍💻 🎓 🏫 ✏️ 📝 📐 📊 📈 📉 🗂️ 📎 🖊️ 🧮 📅",
+    "Dinheiro": "💰 💵 💸 💳 🏦 🐷 🪙 💲 🧾 📃 🏛️ 🛡️ 🔁 ↩️ 📌 ⚖️ 💎 🎰",
+    "Outros": "🏷️ ⭐ ❤️ 🔔 ⚠️ ✅ ❓ 📍 🌱 🌳 🌞 🌙 ☔ ❄️ 🎄 🎂 🎈 🚀 🔒 🧭 🗑️ ➕",
+}
+
+
+def todos_emojis():
+    vistos, out = set(), []
+    for grupo in EMOJIS.values():
+        for e in grupo.split():
+            if e not in vistos:
+                vistos.add(e)
+                out.append(e)
+    return out
+
+
+# emojis escolhidos pela pessoa no perfil aberto ({nome: emoji}); um por sessão (cada sessão roda numa thread)
+_escolhidos = threading.local()
+
+
+def definir_escolhidos(icones):
+    _escolhidos.icones = dict(icones or {})
+
+
 def _sem_acento(txt):
     import unicodedata
     return "".join(c for c in unicodedata.normalize("NFD", txt.lower()) if unicodedata.category(c) != "Mn")
 
 
-def icone(nome):
+def icone_automatico(nome):
+    """Emoji que o app escolhe pelo nome (sem olhar a escolha da pessoa)."""
     if nome in CATEGORIAS:
         return CATEGORIAS[nome][0]
     simples = _sem_acento(nome or "")
@@ -54,6 +89,11 @@ def icone(nome):
         if any(p.startswith(k) if len(k) > 3 else p == k for p in palavras for k in chaves):
             return ic
     return "🏷️"
+
+
+def icone(nome):
+    escolhido = getattr(_escolhidos, "icones", {}).get(nome)
+    return escolhido or icone_automatico(nome)
 
 
 def rotulo(nome):

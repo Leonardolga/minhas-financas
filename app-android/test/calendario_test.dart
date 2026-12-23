@@ -112,4 +112,18 @@ void main() {
     expect(p.entradas, 4000);
     expect(p.diaADia, 300);
   });
+
+  test('sem saldo do banco, o mês começa com o saldo final do mês anterior', () {
+    final ls = [
+      L(DateTime(2026, 2, 5), 'SALARIO', 3000, tipo: 'entrada', cat: 'Salário'),
+      L(DateTime(2026, 2, 10), 'LOJA', 1000),
+      L(DateTime(2026, 2, 11), 'ENTRE CONTAS', 500, interna: true),
+      L(DateTime(2026, 3, 2), 'LOJA', 500),
+    ];
+    expect(diasDoMes(ls, 2026, 2, const []).saldoFim, 2000);
+    final mar = diasDoMes(ls, 2026, 3, const []);
+    expect(mar.saldoInicio, 2000);
+    expect(mar.dias[0].saldo, 2000);
+    expect(mar.dias[1].saldo, 1500);
+  });
 }

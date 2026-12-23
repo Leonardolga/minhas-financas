@@ -135,7 +135,13 @@ const _porPalavra = [
   [['INVEST'], '📈'], [['SAQUE', 'DINHEIRO'], '💵'], [['EMPRESTIMO', 'FINANCIAMENTO'], '🏦'],
 ];
 
-String iconeCategoria(String nome) {
+/// Emojis escolhidos pela pessoa no perfil aberto ({nome: emoji}); o Banco atualiza ao ler as categorias.
+final iconesEscolhidos = <String, String>{};
+
+String iconeCategoria(String nome) => iconesEscolhidos[nome] ?? iconeAutomatico(nome);
+
+/// Emoji que o app escolhe pelo nome (sem olhar a escolha da pessoa).
+String iconeAutomatico(String nome) {
   final direto = _icones[nome];
   if (direto != null) return direto;
   final n = normalizar(nome);

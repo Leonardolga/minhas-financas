@@ -76,7 +76,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
     final escolhido = _dia ??
         (comMov.any((d) => d.dia == hojeD) ? hojeD : (comMov.isNotEmpty ? comMov.last.dia : cal.dias.first.dia));
     final doDia = cal.dias.firstWhere((d) => d.dia == escolhido, orElse: () => cal.dias.first);
-    final rotulo = cal.saldoDaConta ? 'Saldo da conta' : 'Sobra do mês';
+    final rotulo = cal.saldoDaConta ? 'Saldo da conta' : 'Saldo acumulado';
     return [
       _Totais([
         ('Entrou', cal.entradas, corEntrada(context)),
@@ -88,7 +88,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         child: Text(
             cal.saldoDaConta
                 ? 'Embaixo de cada dia: o saldo da conta no fim do dia (verde positivo, vermelho negativo). Toque num dia para ver os lançamentos.'
-                : 'Sem o saldo do banco, cada dia mostra a sobra acumulada do mês (entrou − saiu desde o dia 1). Toque num dia para ver os lançamentos.',
+                : 'Sem o saldo do banco, o mês começa com o saldo final do mês anterior (${brl(cal.saldoInicio)}) e cada dia mostra o saldo no fim do dia. Toque num dia para ver os lançamentos.',
             style: Theme.of(context).textTheme.bodySmall),
       ),
       _Grade(cal.dias, hoje: hojeD, escolhido: escolhido, aoTocar: (d) => setState(() => _dia = d)),
@@ -128,14 +128,14 @@ class _TelaCalendarioState extends State<TelaCalendario> {
       Text(
           'Feita com a média de $base. As contas que se repetem caem no dia de costume; o resto dos gastos '
           'do dia a dia entra pela média, um pouco por dia. '
-          '${cal.saldoDaConta ? 'Começa com o saldo de ${brl(p.saldoInicio)}.' : 'Sem saldo do banco, começa do zero.'}',
+          'Começa com o saldo de ${brl(p.saldoInicio)}${cal.saldoDaConta ? ' (saldo da conta).' : ' (saldo acumulado dos meses anteriores).'}',
           style: tema.bodySmall),
       const SizedBox(height: 8),
       _Totais([
         ('Deve entrar', p.entradas, corEntrada(context)),
         ('🔒 Fixas', p.fixas, null),
         ('🔀 Variáveis', p.variaveis, null),
-        (cal.saldoDaConta ? 'Saldo no fim' : 'Sobra prevista', p.saldoFim,
+        ('Saldo no fim', p.saldoFim,
             p.saldoFim >= 0 ? corOk(context) : corAlerta(context)),
       ]),
       if (p.negativoEm != null)

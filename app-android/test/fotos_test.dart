@@ -9,6 +9,7 @@ import 'package:minhas_financas/cores.dart';
 import 'package:minhas_financas/bloqueio.dart';
 import 'package:minhas_financas/telas/boas_vindas.dart';
 import 'package:minhas_financas/estado.dart';
+import 'package:minhas_financas/telas/categorias.dart';
 import 'package:minhas_financas/faturas.dart';
 import 'package:minhas_financas/importador.dart';
 import 'package:minhas_financas/main.dart';
@@ -199,6 +200,24 @@ void main() {
         home: TelaConferirFatura(banco: banco, fatura: dividirPorCartao(fat).first, parte: 'Cartão 1 de 3')));
     await foto(t, '11-conferir-fatura');
     final est = Estado(banco);
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
+        home: EstadoScope(estado: est, child: const TelaAnalises())));
+    await foto(t, '12-analises');
+    final estCat = Estado(banco);
+    await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
+        home: EstadoScope(estado: estCat, child: const Scaffold(body: TelaCategorias()))));
+    await foto(t, '29-categorias');
+    await t.tap(find.text('Nova').first);
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).last, 'Viagens');
+    await t.tap(find.text('Trocar'));
+    await t.pumpAndSettle();
+    await foto(t, '30-escolher-emoji');
+    await t.tap(find.text('🍕'));
+    await t.pumpAndSettle();
+    await foto(t, '31-nova-categoria');
+    await t.tap(find.text('Cancelar'));
+    await t.pumpAndSettle();
     await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: EstadoScope(estado: est, child: const TelaAnalises())));
     await foto(t, '12-analises');

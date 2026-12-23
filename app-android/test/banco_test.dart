@@ -3,6 +3,7 @@ import 'package:minhas_financas/banco.dart';
 import 'package:minhas_financas/faturas.dart';
 import 'package:minhas_financas/importador.dart';
 import 'package:minhas_financas/insights.dart';
+import 'package:minhas_financas/regras.dart';
 import 'package:minhas_financas/relatorio.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -59,6 +60,22 @@ void main() {
     expect(() => b.excluirCategoria(s['Mercado']!), throwsArgumentError);
     expect(() => lanc(1, '', 10, 'saida', s['Mercado']!), throwsArgumentError);
     expect(() => lanc(1, 'x', 0, 'saida', s['Mercado']!), throwsArgumentError);
+  });
+
+  test('emoji escolhido para a categoria', () async {
+    final b = await novoBanco();
+    final id = await b.criarCategoria('viagens da família', 'saida', icone: '🧳');
+    expect(iconeCategoria('Viagens da família'), '🧳');
+    await b.renomearCategoria(id, 'Passeios');
+    expect(iconeCategoria('Passeios'), '🧳');
+    final mercado = (await b.categorias('saida')).firstWhere((c) => c.nome == 'Mercado');
+    expect(mercado.icone, '🛒');
+    await b.definirIconeCategoria(mercado.id, '🍎');
+    expect(iconeCategoria('Mercado'), '🍎');
+    await b.definirIconeCategoria(mercado.id, '');
+    expect(iconeCategoria('Mercado'), '🛒');
+    await b.definirIconeCategoria(id, null);
+    expect(iconesEscolhidos, isEmpty);
   });
 
   test('categoria repetida dá erro amigável', () async {

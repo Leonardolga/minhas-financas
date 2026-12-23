@@ -59,7 +59,10 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
   final n = _diasNoMes(ano, mes);
   final (inicial, usadas) = saldoNoDia(contas, lancs, DateTime(ano, mes, 0));
   final daConta = inicial != null;
-  var saldo = inicial ?? 0.0;
+  // sem saldo do banco: começa com o saldo final do mês anterior (tudo o que entrou − tudo o que saiu antes)
+  final inicioMes = DateTime(ano, mes, 1);
+  var saldo = inicial ??
+      _r(lancs.where((l) => _soDia(l.data).isBefore(inicioMes) && !l.interna).fold(0.0, (a, l) => a + l.comSinal));
   final saldoInicio = saldo;
   final porDia = <int, List<Lancamento>>{};
   final doMes = lancs.where((l) => l.data.year == ano && l.data.month == mes).toList()
@@ -267,7 +270,7 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
   var contas = await b.contas();
   if (contaId != null) contas = contas.where((c) => c.id == contaId).toList();
   // desde o mais antigo entre: 4 meses antes e a data do saldo de cada conta (para andar o saldo até o mês)
-  var ini = DateTime(ano, mes - 30, 1);
+  var ini = DateTime(1900, 1, 1); // tudo: sem saldo do banco, o saldo acumulado vem de todos os meses
   for (final c in contas) {
     if (c.saldoData != null && c.saldoData!.isBefore(ini)) ini = DateTime(c.saldoData!.year, c.saldoData!.month, 1);
   }
@@ -278,6 +281,6 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
   final lancs = await b.lancamentosEntre(ini, fim, contaId: contaId);
   final cal = diasDoMes(lancs, ano, mes, contas, hoje: h);
   final prox = DateTime(ano, mes + 1, 1);
-  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoDaConta ? cal.saldoFim : 0);
+  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoFim);
   return (cal, p);
 }

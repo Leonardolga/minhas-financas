@@ -320,6 +320,11 @@ class Banco:
                 if "parte" not in [c[1] for c in con.execute("PRAGMA table_info(metas)")]:
                     con.execute("ALTER TABLE metas ADD COLUMN parte REAL NOT NULL DEFAULT 100")
                 con.execute("PRAGMA user_version = 18")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 19:
+                # emoji escolhido pela pessoa para a categoria (vazio = o app escolhe pelo nome)
+                if "icone" not in [c[1] for c in con.execute("PRAGMA table_info(categorias)")]:
+                    con.execute("ALTER TABLE categorias ADD COLUMN icone TEXT")
+                con.execute("PRAGMA user_version = 19")
             self._sincronizar_comunidade(con)
 
     def _migrar_v17(self, con):
@@ -772,7 +777,7 @@ class Banco:
             nome = maiuscula(r["categoria"].strip())
             cid = next((c["id"] for c in self.listar_categorias(tipo) if c["nome"] == nome), None)
             if cid is None:
-                cid = self.criar_categoria(nome, tipo)
+                cid = self.criar_categoria(nome, tipo, r.get("icone"))
             self.criar_regra(r["padrao"], cid)
             n_regras += 1
         n_nomes = 0
@@ -806,17 +811,17 @@ class Banco:
         internos = [normalizar_texto(n) for n in self.nomes_internos()]
         with self._conexao() as con:
             linhas = con.execute(
-                "SELECT r.padrao, c.nome, c.tipo FROM regras r JOIN categorias c ON c.id = r.categoria_id"
+                "SELECT r.padrao, c.nome, c.tipo, c.icone FROM regras r JOIN categorias c ON c.id = r.categoria_id"
                 " WHERE r.automatica IN (0, 1) AND c.tipo = 'saida' AND COALESCE(c.interna, 0) = 0"
                 " ORDER BY c.nome, r.padrao").fetchall()
         saida = []
-        for padrao, cat, tipo in linhas:
+        for padrao, cat, tipo, icone in linhas:
             forma, pessoa = classificar_forma(padrao)
             if (padrao in ja_no_app or cat in excluir_cat or len(padrao.strip("* ")) < 3
                     or forma in ("PIX", "Transferência") or pessoa
                     or any(n and n in padrao for n in internos)):
                 continue
-            saida.append({"padrao": padrao, "categoria": cat, "tipo": tipo})
+            saida.append({"padrao": padrao, "categoria": cat, "tipo": tipo, **({"icone": icone} if icone else {})})
         return saida
 
     def _sincronizar_regras_padrao(self, con):
@@ -1035,7 +1040,7 @@ class Banco:
 
     # ---------- Categorias ----------
     def listar_categorias(self, tipo=None):
-        sql = "SELECT id, nome, tipo FROM categorias"
+        sql = "SELECT id, nome, tipo, icone FROM categorias"
         args = ()
         if tipo:
             sql += " WHERE tipo = ?"
@@ -1044,7 +1049,7 @@ class Banco:
         with self._conexao() as con:
             return [dict(r) for r in con.execute(sql, args)]
 
-    def criar_categoria(self, nome, tipo):
+    def criar_categoria(self, nome, tipo, icone=None):
         nome = maiuscula(nome.strip())
         if not nome:
             raise ValueError("Informe o nome da categoria.")
@@ -1053,11 +1058,21 @@ class Banco:
         with self._conexao() as con:
             try:
                 cur = con.execute(
-                    "INSERT INTO categorias (nome, tipo) VALUES (?, ?)", (nome, tipo)
+                    "INSERT INTO categorias (nome, tipo, icone) VALUES (?, ?, ?)", (nome, tipo, icone or None)
                 )
             except sqlite3.IntegrityError:
                 raise ValueError(f"A categoria '{nome}' já existe.")
             return cur.lastrowid
+
+    def definir_icone_categoria(self, categoria_id, icone):
+        """Emoji escolhido para a categoria (None ou vazio = volta ao automático pelo nome)."""
+        with self._conexao() as con:
+            con.execute("UPDATE categorias SET icone = ? WHERE id = ?", ((icone or "").strip() or None, categoria_id))
+
+    def icones_categorias(self):
+        """{nome: emoji} das categorias com emoji escolhido pela pessoa."""
+        with self._conexao() as con:
+            return dict(con.execute("SELECT nome, icone FROM categorias WHERE icone IS NOT NULL AND icone != ''"))
 
     def renomear_categoria(self, categoria_id, novo_nome):
         novo_nome = maiuscula(novo_nome.strip())

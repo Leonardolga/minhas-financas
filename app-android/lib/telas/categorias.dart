@@ -3,6 +3,8 @@ import 'comum.dart';
 
 import '../banco.dart';
 import '../estado.dart';
+import '../regras.dart';
+import 'escolher_emoji.dart';
 
 class TelaCategorias extends StatelessWidget {
   const TelaCategorias({super.key});
@@ -38,6 +40,67 @@ Future<String?> _pedirTexto(BuildContext context, String titulo, {String inicial
           ));
 }
 
+/// Nome e emoji de uma categoria nova. Devolve (nome, emoji escolhido ou null = automático).
+Future<(String, String?)?> _pedirCategoria(BuildContext context, String titulo) {
+  final ctl = TextEditingController();
+  String? emoji;
+  return showDialog<(String, String?)>(
+    context: context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) {
+        final auto = iconeAutomatico(ctl.text.trim());
+        return AlertDialog(
+          scrollable: true,
+          title: Text(titulo),
+          content: Row(children: [
+            Tooltip(
+              message: 'Escolher o emoji',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: () async {
+                  final r = await escolherEmoji(c, atual: emoji ?? auto, automatico: auto);
+                  if (r != null) set(() => emoji = r.isEmpty ? null : r);
+                },
+                child: Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                      border: Border.all(color: Theme.of(c).colorScheme.outlineVariant),
+                      borderRadius: BorderRadius.circular(12)),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text(emoji ?? auto, style: const TextStyle(fontSize: 28)),
+                    Text('Trocar', style: Theme.of(c).textTheme.labelSmall),
+                  ]),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: TextField(
+                controller: ctl,
+                autofocus: true,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'Nome', hintText: 'Ex.: Viagens'),
+                onChanged: (_) => set(() {}),
+              ),
+            ),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, (ctl.text, emoji)), child: const Text('Salvar')),
+          ],
+        );
+      },
+    ),
+  );
+}
+
+Future<void> _trocarEmoji(BuildContext context, Estado e, Categoria cat) async {
+  final r = await escolherEmoji(context, atual: cat.icone, automatico: iconeAutomatico(cat.nome));
+  if (r == null) return;
+  await e.banco.definirIconeCategoria(cat.id, r);
+  e.mudou();
+}
+
 void _aviso(BuildContext context, Object erro) {
   final msg = erro is ArgumentError ? erro.message.toString() : '$erro';
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
@@ -61,10 +124,10 @@ class _Categorias extends StatelessWidget {
                 icon: const Icon(Icons.add),
                 label: const Text('Nova'),
                 onPressed: () async {
-                  final nome = await _pedirTexto(context, 'Nova categoria de $titulo'.toLowerCase().replaceFirst('n', 'N'));
-                  if (nome == null || nome.trim().isEmpty) return;
+                  final r = await _pedirCategoria(context, 'Nova categoria de $titulo'.toLowerCase().replaceFirst('n', 'N'));
+                  if (r == null || r.$1.trim().isEmpty) return;
                   try {
-                    await e.banco.criarCategoria(nome, tipo);
+                    await e.banco.criarCategoria(r.$1, tipo, icone: r.$2);
                     e.mudou();
                   } catch (erro) {
                     if (context.mounted) _aviso(context, erro);
@@ -74,11 +137,19 @@ class _Categorias extends StatelessWidget {
             ),
             for (final cat in cats)
               ListTile(
-                leading: Text(cat.icone, style: const TextStyle(fontSize: 22)),
+                leading: IconButton(
+                  tooltip: 'Trocar o emoji',
+                  onPressed: () => _trocarEmoji(context, e, cat),
+                  icon: Text(cat.icone, style: const TextStyle(fontSize: 22)),
+                ),
                 title: Text(cat.nome),
                 trailing: PopupMenuButton<String>(
                   onSelected: (acao) async {
                     try {
+                      if (acao == 'emoji') {
+                        await _trocarEmoji(context, e, cat);
+                        return;
+                      }
                       if (acao == 'renomear') {
                         final nome = await _pedirTexto(context, 'Renomear', inicial: cat.nome);
                         if (nome == null) return;
@@ -92,6 +163,7 @@ class _Categorias extends StatelessWidget {
                     }
                   },
                   itemBuilder: (_) => const [
+                    PopupMenuItem(value: 'emoji', child: Text('Trocar o emoji')),
                     PopupMenuItem(value: 'renomear', child: Text('Renomear')),
                     PopupMenuItem(value: 'excluir', child: Text('Excluir')),
                   ],

@@ -48,8 +48,9 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 3
+TOUR_VERSAO = 4
 NOVIDADES = (
+    "- **🎨 Emoji à sua escolha** em cada categoria: em Categorias, escolha entre mais de 200 emojis.\n"
     "- **📅 Calendário** (no menu, em Dia a dia): o que entra e sai em cada dia do mês e o saldo da conta, "
     "em verde ou vermelho.\n"
     "- **🔮 Projeção do próximo mês** pelos 3 meses anteriores, com cada conta marcada como fixa ou variável "
@@ -128,7 +129,7 @@ PAGINAS = {
         "**verde** se positivo e **vermelho** se negativo.",
         "Escolha um dia na lista abaixo do calendário para ver cada lançamento daquele dia.",
         "O saldo de verdade aparece quando o extrato tem o saldo do banco (OFX ou PDF do Banco do Brasil). "
-        "Sem ele, o quadrinho mostra a sobra acumulada do mês.",
+        "Sem ele, o mês começa com o saldo final do mês anterior (tudo o que entrou menos tudo o que saiu antes).",
         "A aba **Projeção** usa os 3 meses anteriores: as contas que se repetem caem no dia de costume e o "
         "resto entra pela média.",
         "🔒 **Fixa** = valor quase igual todo mês. 🔀 **Variável** = se repete, mas o valor muda (como a fatura "
@@ -252,6 +253,10 @@ FAQ = [
      "**🏷️ Categorias › Entre contas próprias**."),
     ("Categorias", "Como crio uma categoria nova?",
      "Em **🏷️ Categorias**, na primeira aba, digite o nome, escolha se é Saída ou Entrada e clique em **Adicionar**."),
+    ("Categorias", "Como escolho o emoji de uma categoria?",
+     "Em **🏷️ Categorias**, ao criar uma categoria clique em **Emoji** e escolha um dos grupos (comida, casa, "
+     "transporte, saúde, lazer…), ou cole outro emoji. Para trocar o de uma categoria que já existe, abra "
+     "**🎨 Trocar o emoji de uma categoria**. Sem escolher, o app põe um emoji pelo nome."),
     ("Planejar", "Como vejo o que cai em cada dia do mês e o saldo da conta?",
      "Abra **📅 Calendário** (grupo Dia a dia). Cada dia mostra o que entrou (+), o que saiu (−) e o saldo no "
      "fim do dia: verde quando positivo, vermelho quando negativo. Escolha um dia embaixo para ver os lançamentos."),

@@ -36,10 +36,13 @@ const perguntas = [
       'Não precisa. Com "Somar as transferências para a poupança" ligado, o que cair em Poupança depois de criar '
           'a meta soma nela sozinho. Com várias metas, escolha quanto de cada transferência vai para cada uma (ex.: '
           '60% Viagem, 40% Reserva). "Guardei mais" serve para o dinheiro guardado por fora.'),
+  ('Como escolho o emoji de uma categoria?',
+      'Em Mais › Categorias e regras, ao criar uma categoria toque no emoji ao lado do nome e escolha um dos grupos '
+          '(comida, casa, transporte, saúde, lazer…). Para trocar depois, toque no emoji da categoria na lista.'),
   ('Como vejo o que cai em cada dia e o saldo da conta?',
       'Em Planejar › Calendário, cada dia mostra embaixo o saldo no fim do dia: verde se positivo, vermelho se '
           'negativo. Toque num dia para ver os lançamentos. O saldo de verdade aparece quando o extrato traz o saldo '
-          'do banco (OFX ou PDF do Banco do Brasil); sem ele, mostra a sobra acumulada do mês.'),
+          'do banco (OFX ou PDF do Banco do Brasil); sem ele, o mês começa com o saldo final do mês anterior.'),
   ('Como o app projeta o próximo mês?',
       'Em Calendário › Projeção, o app olha os 3 meses completos anteriores. O que se repete todo mês (salário, '
           'aluguel, internet, fatura) cai no dia de costume. O resto dos gastos entra pela média, um pouco por dia. '

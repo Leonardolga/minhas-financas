@@ -154,7 +154,9 @@ class Banco {
   static Future<Banco> paraTeste(Database db) async {
     await _criar(db, versaoBanco);
     await _sincronizarRegrasNovas(db);
-    return Banco._(db);
+    final b = Banco._(db);
+    await b.carregarIcones();
+    return b;
   }
   final Database db;
 
@@ -182,12 +184,15 @@ class Banco {
       if (de < 2) await _v2(db);
       if (de < 3) await _v3(db);
       if (de < 4) await _v4(db);
+      if (de < 5) await _v5(db);
     });
     await _sincronizarRegrasNovas(db);
-    return _abertos[arquivo] = Banco._(db);
+    final b = _abertos[arquivo] = Banco._(db);
+    await b.carregarIcones();
+    return b;
   }
 
-  static const versaoBanco = 4;
+  static const versaoBanco = 5;
 
   /// Versão 2: importação (chave para não repetir), faturas do cartão, orçamento, metas e calculadora.
   static Future<void> _v2(Database db) async {
@@ -278,9 +283,25 @@ class Banco {
     await _v2(db);
     await _v3(db);
     await _v4(db);
+    await _v5(db);
   }
 
   // ---------------------------------------------------------------- categorias
+  /// Lê os emojis escolhidos pela pessoa (iconeCategoria passa a usá-los em todas as telas).
+  Future<void> carregarIcones() async {
+    final l = await db.rawQuery("SELECT nome, icone FROM categorias WHERE icone IS NOT NULL AND icone != ''");
+    iconesEscolhidos
+      ..clear()
+      ..addAll({for (final r in l) r['nome'] as String: r['icone'] as String});
+  }
+
+  /// Emoji da categoria ([icone] null ou vazio = volta ao automático pelo nome).
+  Future<void> definirIconeCategoria(int id, String? icone) async {
+    final v = (icone ?? '').trim();
+    await db.update('categorias', {'icone': v.isEmpty ? null : v}, where: 'id = ?', whereArgs: [id]);
+    await carregarIcones();
+  }
+
   Future<List<Categoria>> categorias([String? tipo]) async {
     final linhas = await db.query('categorias',
         where: tipo == null ? null : 'tipo = ?', whereArgs: tipo == null ? null : [tipo], orderBy: 'nome');
@@ -290,11 +311,14 @@ class Banco {
     ];
   }
 
-  Future<int> criarCategoria(String nome, String tipo) async {
+  Future<int> criarCategoria(String nome, String tipo, {String? icone}) async {
     nome = maiuscula(nome.trim());
     if (nome.isEmpty) throw ArgumentError('Informe o nome da categoria.');
     try {
-      return await db.insert('categorias', {'nome': nome, 'tipo': tipo});
+      final id = await db.insert('categorias',
+          {'nome': nome, 'tipo': tipo, if ((icone ?? '').trim().isNotEmpty) 'icone': icone!.trim()});
+      await carregarIcones();
+      return id;
     } on DatabaseException {
       throw ArgumentError('A categoria "$nome" já existe.');
     }
@@ -308,6 +332,7 @@ class Banco {
     } on DatabaseException {
       throw ArgumentError('A categoria "$nome" já existe.');
     }
+    await carregarIcones();
   }
 
   Future<void> excluirCategoria(int id) async {
@@ -356,7 +381,7 @@ class Banco {
       final tipo = r['tipo'] == 'entrada' ? 'entrada' : 'saida';
       final nome = maiuscula((r['categoria'] as String).trim());
       final c = await db.query('categorias', where: 'nome = ? AND tipo = ?', whereArgs: [nome, tipo]);
-      final cid = c.isNotEmpty ? c.first['id'] as int : await criarCategoria(nome, tipo);
+      final cid = c.isNotEmpty ? c.first['id'] as int : await criarCategoria(nome, tipo, icone: r['icone'] as String?);
       final p = normalizar(r['padrao'] as String);
       if (p.replaceAll('*', '').length < 2) continue;
       await db.delete('regras', where: 'padrao = ?', whereArgs: [p]);
@@ -805,7 +830,7 @@ class Banco {
     final jaNoApp = {for (final r in regrasIniciais) normalizar(r[0])};
     const excluirCat = {'PIX', 'Poupança', 'Provável poupança', categoriaInterna, 'Outras despesas'};
     final internos = (await nomesInternos()).map(normalizar).toList();
-    final linhas = await db.rawQuery("SELECT r.padrao, c.nome FROM regras r JOIN categorias c ON c.id = r.categoria_id "
+    final linhas = await db.rawQuery("SELECT r.padrao, c.nome, c.icone FROM regras r JOIN categorias c ON c.id = r.categoria_id "
         "WHERE r.automatica IN (0, 1) AND c.tipo = 'saida' AND c.interna = 0 ORDER BY c.nome, r.padrao");
     final saida = <Map<String, String>>[];
     for (final l in linhas) {
@@ -820,7 +845,8 @@ class Banco {
           internos.any((n) => n.isNotEmpty && padrao.contains(n))) {
         continue;
       }
-      saida.add({'padrao': padrao, 'categoria': cat, 'tipo': 'saida'});
+      final icone = l['icone'] as String?;
+      saida.add({'padrao': padrao, 'categoria': cat, 'tipo': 'saida', if (icone != null && icone.isNotEmpty) 'icone': icone});
     }
     return saida;
   }
@@ -1049,6 +1075,12 @@ class Banco {
       (await resumo(d.year, d.month)).saidasPorCategoria.forEach((k, v) => soma[k] = (soma[k] ?? 0) + v);
     }
     return soma.map((k, v) => MapEntry(k, v / 3));
+  }
+
+  /// Versão 5: emoji escolhido pela pessoa para cada categoria (vazio = o app escolhe pelo nome).
+  static Future<void> _v5(Database db) async {
+    final cols = await db.rawQuery('PRAGMA table_info(categorias)');
+    if (!cols.any((c) => c['name'] == 'icone')) await db.execute('ALTER TABLE categorias ADD COLUMN icone TEXT');
   }
 
   /// Versão 4: metas somam as transferências para a poupança (como no computador), com a parte de cada meta.

@@ -29,3 +29,5 @@ instalador/embutido/
 !app-android/android/app/src/main/res/**/*.png
 # arquivos INVENTADOS para os testes do app Android
 !app-android/test/amostras/*
+!app-android/test/amostras/grandes/
+!app-android/test/amostras/grandes/*

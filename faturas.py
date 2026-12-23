@@ -555,9 +555,12 @@ def dividir_por_cartao(fatura):
     return partes
 
 
-def ler_fatura(conteudo: bytes):
-    """Usa o leitor do Itaú quando é fatura do Itaú; senão, o genérico."""
+def ler_fatura(conteudo: bytes, nome=""):
+    """Usa o leitor do Itaú quando é fatura do Itaú; senão, o genérico. CSV: Nubank, Inter, C6 e XP."""
     import pdfplumber
+
+    if nome.lower().endswith((".csv", ".txt")) or not conteudo.lstrip()[:5].startswith(b"%PDF"):
+        return ler_fatura_csv(conteudo)
 
     with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
         texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
@@ -566,3 +569,83 @@ def ler_fatura(conteudo: bytes):
     if e_fatura_nubank(texto):
         return ler_fatura_nubank_texto(texto)
     return ler_fatura_generica(conteudo)
+
+
+# ---------------- Faturas em CSV (Nubank, Inter, C6, XP) ----------------
+# Formatos tirados de projetos abertos que leem esses arquivos; testados só com arquivos inventados.
+# Em todos, a compra vem POSITIVA e o pagamento/estorno negativo (igual ao ItemFatura).
+CABECALHOS_FATURA_CSV = {
+    "Nubank": (",", ["date", "title", "amount"]),
+    "Inter": (";", ["Data", "Lançamento", "Categoria", "Tipo", "Valor"]),
+    "C6 Bank": (";", ["Data de Compra", "Final do Cartão", "Descrição", "Parcela", "Valor (em R$)"]),
+    "XP": (";", ["Data", "Estabelecimento", "Portador", "Valor", "Parcela"]),
+}
+RE_PAGAMENTO = re.compile(r"PAGAMENTO|PAGTO|INCLUSAO DE PAGAMENTO", re.I)
+
+
+def banco_fatura_csv(texto):
+    """Qual dos formatos conhecidos de fatura em CSV é este texto (ou None)."""
+    from importador import _achar_cabecalho, _linhas_csv
+    for banco, (sep, nomes) in CABECALHOS_FATURA_CSV.items():
+        i, col = _achar_cabecalho(_linhas_csv(texto[:20000], sep), nomes)
+        if i is not None and not (banco == "Inter" and "SALDO" in col):  # não confundir com o extrato
+            return banco
+    return None
+
+
+def _parcela_csv(txt):
+    """'6/12', '1 de 2', 'Única' -> '06/12' ou ''."""
+    m = re.search(r"(\d{1,2})\s*(?:/|de)\s*(\d{1,2})", txt or "", re.I)
+    if not m or m.group(2) in ("1", "01"):
+        return ""
+    return f"{int(m.group(1)):02d}/{int(m.group(2)):02d}"
+
+
+def ler_fatura_csv(conteudo: bytes, hoje=None):
+    """Fatura de cartão em CSV. O arquivo não traz o vencimento: a tela pede para a pessoa conferir."""
+    from importador import _achar_cabecalho, _linhas_csv, data_flex, decodificar, normalizar_texto, valor_flex
+    texto = decodificar(conteudo)
+    banco = banco_fatura_csv(texto)
+    if not banco:
+        raise ValueError("Não reconheci esta fatura em CSV (leio as do Nubank, Inter, C6 e XP).")
+    sep, nomes = CABECALHOS_FATURA_CSV[banco]
+    linhas = _linhas_csv(texto, sep)
+    i, col = _achar_cabecalho(linhas, nomes)
+    c = lambda nome: col[normalizar_texto(nome)]  # noqa: E731
+    itens, finais = [], []
+    for l in linhas[i + 1:]:
+        if len(l) < len(col):
+            continue
+        cartao, parcela = "", ""
+        if banco == "Nubank":
+            d, desc, v = data_flex(l[c("date")]), l[c("title")], valor_flex(l[c("amount")])
+        elif banco == "Inter":
+            d, desc, v = data_flex(l[c("Data")]), l[c("Lançamento")], valor_flex(l[c("Valor")])
+            parcela = _parcela_csv(l[c("Tipo")])
+        elif banco == "C6 Bank":
+            d, desc, v = data_flex(l[c("Data de Compra")]), l[c("Descrição")], valor_flex(l[c("Valor (em R$)")])
+            cartao, parcela = re.sub(r"\D", "", l[c("Final do Cartão")])[-4:], _parcela_csv(l[c("Parcela")])
+        else:  # XP
+            d, desc, v = data_flex(l[c("Data")]), l[c("Estabelecimento")], valor_flex(l[c("Valor")])
+            parcela = _parcela_csv(l[c("Parcela")])
+        desc = re.sub(r"\s+", " ", desc or "").strip()
+        if not d or not v or not desc:
+            continue
+        if v < 0 and RE_PAGAMENTO.search(normalizar_texto(desc)):
+            continue  # pagamento da fatura anterior: não é gasto
+        itens.append(ItemFatura(d, desc, round(v, 2), parcela, cartao=cartao))
+        if cartao and cartao not in finais:
+            finais.append(cartao)
+    if not itens:
+        raise ValueError("A fatura em CSV não tem nenhuma compra.")
+    ultima = max(i.data for i in itens)
+    emissao = ultima
+    vencimento = emissao + timedelta(days=7)
+    soma = round(sum(i.valor for i in itens), 2)
+    f = Fatura(banco, finais[0] if finais else "", vencimento, emissao, soma, soma, itens, generica=True,
+               avisos=["O arquivo CSV não traz o vencimento: confira a data de vencimento antes de importar "
+                       "(a fatura entra no mês do vencimento)."])
+    for it in itens:  # só o primeiro cartão fica vazio (é o da fatura)
+        if it.cartao == f.cartao:
+            it.cartao = ""
+    return f

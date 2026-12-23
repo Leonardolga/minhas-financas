@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 7
+TOUR_VERSAO = 8
 NOVIDADES = (
+    "- **🏦 Mais bancos reconhecidos**: extrato em CSV do Inter, C6 Bank, Mercado Pago e PicPay, e fatura do "
+    "cartão em CSV do Nubank, Inter, C6 Bank e XP.\n"
     "- **🔁 Contas que se repetem** (como um PIX de todo fim de mês) aparecem nos dias que faltam do mês e "
     "entram no saldo previsto até o lançamento de verdade chegar.\n"
     "- **🏦 Saldo de verdade no calendário**: o app lê o saldo do PDF do Itaú (também dos extratos já guardados) "
@@ -213,6 +215,12 @@ FAQ = [
      "Funciona, se o banco exportar **OFX, CSV ou Excel**, o que quase todos fazem. Na primeira vez com uma "
      "planilha de formato novo, o app pergunta qual coluna é a data, a descrição e o valor. Ele guarda a "
      "resposta e, nas próximas vezes, importa direto."),
+    ("Bancos", "Quais bancos o app reconhece sozinho em CSV?",
+     "Extrato da conta: **Inter**, **C6 Bank**, **Mercado Pago**, **PicPay**, **Nubank** e **Bradesco** "
+     "(o Inter e o Mercado Pago trazem também o saldo). Fatura do cartão em CSV: **Nubank**, **Inter**, "
+     "**C6 Bank** e **XP**; importe em **📥 Importar › 💳 Fatura do cartão** e confira o vencimento, que o "
+     "CSV não traz. Se escolher a fatura na aba do extrato, o app avisa. Os formatos foram montados a partir "
+     "de projetos abertos e testados com arquivos inventados: se algo sair estranho, conte para a gente."),
     ("Bancos", "O app pediu para eu indicar as colunas da planilha. O que faço?",
      "Olhe a amostra que aparece na tela e escolha: a coluna com a **data**, a com o **texto** do lançamento "
      "(histórico, descrição) e a do **valor**. Se o banco separa entradas e saídas em duas colunas, marque "
@@ -233,7 +241,8 @@ FAQ = [
      "Em **🏦 Contas** (no menu, em Ajustes), troque o nome e clique em **Salvar**. Ex.: \"Itaú\" para "
      "\"Itaú salário\"."),
     ("Importar", "Como importo a fatura do cartão?",
-     "Baixe a fatura em PDF e, em **📥 Importar**, abra a aba **💳 Fatura do cartão**. Dá para escolher "
+     "Baixe a fatura em PDF (ou CSV do Nubank, Inter, C6 ou XP) e, em **📥 Importar**, abra a aba "
+     "**💳 Fatura do cartão**. Dá para escolher "
      "várias faturas de uma vez. A do **Itaú** e a do **Nubank** são lidas com precisão (a do Nubank confere a soma com o resumo da fatura). A de **outros bancos** passa por um "
      "leitor genérico, que procura data, descrição e valor em cada linha: ele mostra o que achou, você "
      "corrige banco, final do cartão, vencimento e itens (dá para editar, apagar ou adicionar linhas), "

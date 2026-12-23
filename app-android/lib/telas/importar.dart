@@ -40,9 +40,9 @@ class TelaImportar extends StatelessWidget {
   }
 
   Future<void> _fatura(BuildContext context) async {
-    final a = await _escolher(context, ['pdf']);
+    final a = await _escolher(context, ['pdf', 'csv']);
     if (a == null || !context.mounted) return;
-    final sair = await _carregando(context, () => lerFatura(Uint8List.fromList(a.$2)));
+    final sair = await _carregando(context, () => lerFatura(Uint8List.fromList(a.$2), a.$1));
     if (sair == null || !context.mounted) return;
     final partes = dividirPorCartao(sair);
     var ok = false;
@@ -70,7 +70,7 @@ class TelaImportar extends StatelessWidget {
             contentPadding: const EdgeInsets.all(16),
             leading: const Icon(Icons.account_balance, size: 36),
             title: const Text('Extrato da conta'),
-            subtitle: const Text('OFX ou CSV de qualquer banco, ou PDF do Itaú e do Banco do Brasil. '
+            subtitle: const Text('OFX ou CSV de qualquer banco (Inter, C6, Mercado Pago e PicPay são reconhecidos sozinhos), ou PDF do Itaú e do Banco do Brasil. '
                 'O que já foi importado antes não entra de novo.'),
             onTap: () => _extrato(context),
           ),
@@ -81,7 +81,7 @@ class TelaImportar extends StatelessWidget {
             contentPadding: const EdgeInsets.all(16),
             leading: const Icon(Icons.credit_card, size: 36),
             title: const Text('Fatura do cartão'),
-            subtitle: const Text('PDF de qualquer banco. Os gastos aparecem por categoria no mês do vencimento, '
+            subtitle: const Text('PDF de qualquer banco ou CSV (Nubank, Inter, C6, XP). Os gastos aparecem por categoria no mês do vencimento, '
                 'no lugar do pagamento da fatura.'),
             onTap: () => _fatura(context),
           ),

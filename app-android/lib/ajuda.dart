@@ -56,7 +56,12 @@ const perguntas = [
           'previsto ficar negativo, aparece um aviso com o dia.'),
   ('Como importo a fatura do cartão?',
       'Importe o PDF da fatura pelo mesmo botão. As do Itaú e do Nubank são lidas direto. De outros bancos, confira a soma com '
-          'o total da fatura e marque "Conferi" antes de importar.'),
+          'o total da fatura e marque "Conferi" antes de importar. Fatura em CSV do Nubank, Inter, C6 e XP também '
+          'funciona: confira o vencimento, que o CSV não traz.'),
+  ('Quais bancos o app reconhece sozinho em CSV?',
+      'Extrato: Inter, C6 Bank, Mercado Pago, PicPay, Nubank e Bradesco (o Inter e o Mercado Pago trazem o saldo). '
+          'Fatura do cartão: Nubank, Inter, C6 Bank e XP. Os formatos vêm de projetos abertos e foram testados com '
+          'arquivos inventados.'),
   ('Como o app sabe a categoria de uma loja nova?',
       'Primeiro valem as suas regras. Depois ele procura o nome numa lista de empresas feita com os dados públicos '
           'da Receita Federal, que vem dentro do app: nada do seu extrato vai para a internet. Na dúvida, mostra '

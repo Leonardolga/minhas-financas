@@ -2705,10 +2705,10 @@ def perguntar_duvidas(duvidas, cats, chave, historico=(), limite=15):
 
 def importar_faturas():
     b = banco()
-    st.caption("Faturas do cartão em PDF, uma por mês, de **qualquer banco**. Pode escolher várias de uma vez. "
-               "A do Itaú é lida com precisão; as dos outros bancos passam por um leitor genérico e você "
-               "confere os itens antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento.")
-    arquivos = st.file_uploader("Escolha as faturas (PDF)", type=["pdf"], accept_multiple_files=True,
+    st.caption("Faturas do cartão em PDF, uma por mês, de **qualquer banco**, ou em CSV (Nubank, Inter, C6 e "
+               "XP). Pode escolher várias de uma vez. As do Itaú e do Nubank em PDF são lidas com precisão; as "
+               "outras você confere antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento.")
+    arquivos = st.file_uploader("Escolha as faturas (PDF ou CSV)", type=["pdf", "csv"], accept_multiple_files=True,
                                 key=f"up_faturas_{st.session_state.get('perfil', '')}")
     if arquivos:
         lidas, vistas, linhas = [], {}, []
@@ -2717,7 +2717,7 @@ def importar_faturas():
         for arq in arquivos:
             conteudo = arq.getvalue()
             try:
-                lidos.append((arq, conteudo, faturas.ler_fatura(conteudo)))
+                lidos.append((arq, conteudo, faturas.ler_fatura(conteudo, arq.name)))
             except Exception as e:
                 linhas.append({"Arquivo": arq.name, "Vencimento": "–", "Cartão": "–", "Itens": 0,
                                "Gastos": "–", "Situação": f"❌ {e}"})

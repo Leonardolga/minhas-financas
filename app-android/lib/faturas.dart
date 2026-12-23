@@ -2,6 +2,8 @@
 // leitor próprio do Itaú e leitor genérico (qualquer banco) que a pessoa confere antes de importar.
 import 'dart:typed_data';
 
+import 'formato.dart';
+import 'importador.dart';
 import 'pdf_texto.dart';
 
 class ItemFatura {
@@ -535,8 +537,11 @@ List<Fatura> dividirPorCartao(Fatura f) {
   return partes;
 }
 
-/// Lê a fatura do PDF: leitor do Itaú quando é do Itaú, senão o genérico.
-Future<Fatura> lerFatura(Uint8List pdf) async {
+/// Lê a fatura: CSV dos bancos conhecidos; PDF pelo leitor do Itaú, do Nubank ou o genérico.
+Future<Fatura> lerFatura(Uint8List pdf, [String nome = '']) async {
+  final n = nome.toLowerCase();
+  final ehPdf = pdf.length >= 4 && String.fromCharCodes(pdf.sublist(0, 4)) == '%PDF';
+  if (n.endsWith('.csv') || n.endsWith('.txt') || !ehPdf) return lerFaturaCsv(decodificar(pdf));
   final paginas = await lerPdf(pdf);
   return lerFaturaDasPaginas(paginas);
 }
@@ -552,4 +557,73 @@ Fatura lerFaturaDasPaginas(List<PaginaPdf> paginas) {
   }
   if (eFaturaNubank(texto)) return lerFaturaNubankTexto(texto);
   return lerFaturaTexto(texto, textoLancamentos(paginas));
+}
+
+
+// ------------------------------------------------------------------ fatura em CSV (Nubank, Inter, C6, XP)
+final _rePagamentoCsv = RegExp(r'PAGAMENTO|PAGTO|INCLUSAO DE PAGAMENTO');
+
+/// '6/12', '1 de 2', 'Única' -> '06/12' ou ''.
+String parcelaCsv(String txt) {
+  final m = RegExp(r'(\d{1,2})\s*(?:/|de)\s*(\d{1,2})', caseSensitive: false).firstMatch(txt);
+  if (m == null || int.parse(m.group(2)!) == 1) return '';
+  String dois(String g) => int.parse(g).toString().padLeft(2, '0');
+  return '${dois(m.group(1)!)}/${dois(m.group(2)!)}';
+}
+
+/// Fatura de cartão em CSV. O arquivo não traz o vencimento: a tela pede para a pessoa conferir.
+Fatura lerFaturaCsv(String texto) {
+  final banco = bancoFaturaCsv(texto);
+  if (banco == null) {
+    throw const FormatException('Não reconheci esta fatura em CSV (leio as do Nubank, Inter, C6 e XP).');
+  }
+  final (linhas, c) = linhasDoCsv(texto, cabecalhosFaturaCsv[banco]!);
+  final itens = <ItemFatura>[];
+  final finais = <String>[];
+  for (final l in linhas) {
+    var cartao = '', parcela = '';
+    DateTime? d;
+    double? v;
+    String desc;
+    switch (banco) {
+      case 'Nubank':
+        d = dataFlex(l[c('date')]);
+        desc = l[c('title')];
+        v = valorFlex(l[c('amount')]);
+      case 'Inter':
+        d = dataFlex(l[c('Data')]);
+        desc = l[c('Lançamento')];
+        v = valorFlex(l[c('Valor')]);
+        parcela = parcelaCsv(l[c('Tipo')]);
+      case 'C6 Bank':
+        d = dataFlex(l[c('Data de Compra')]);
+        desc = l[c('Descrição')];
+        v = valorFlex(l[c('Valor (em R\$)')]);
+        final dig = l[c('Final do Cartão')].replaceAll(RegExp(r'\D'), '');
+        cartao = dig.length > 4 ? dig.substring(dig.length - 4) : dig;
+        parcela = parcelaCsv(l[c('Parcela')]);
+      default: // XP
+        d = dataFlex(l[c('Data')]);
+        desc = l[c('Estabelecimento')];
+        v = valorFlex(l[c('Valor')]);
+        parcela = parcelaCsv(l[c('Parcela')]);
+    }
+    desc = desc.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (d == null || v == null || v == 0 || desc.isEmpty) continue;
+    if (v < 0 && _rePagamentoCsv.hasMatch(normalizar(desc))) continue; // pagamento da fatura anterior
+    itens.add(ItemFatura(d, desc, _r2(v), parcela: parcela, cartao: cartao));
+    if (cartao.isNotEmpty && !finais.contains(cartao)) finais.add(cartao);
+  }
+  if (itens.isEmpty) throw const FormatException('A fatura em CSV não tem nenhuma compra.');
+  final emissao = itens.map((i) => i.data).reduce((a, b) => a.isAfter(b) ? a : b);
+  final vencimento = emissao.add(const Duration(days: 7));
+  final soma = _r2(itens.fold<double>(0, (a, i) => a + i.valor));
+  final f = Fatura(banco, finais.isEmpty ? '' : finais.first, vencimento, emissao, soma, soma,
+      itens: itens, generica: true);
+  f.avisos.add('O arquivo CSV não traz o vencimento: confira a data de vencimento antes de importar '
+      '(a fatura entra no mês do vencimento).');
+  for (final it in itens) {
+    if (it.cartao == f.cartao) it.cartao = '';
+  }
+  return f;
 }

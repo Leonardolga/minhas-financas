@@ -328,6 +328,111 @@ Extrato lerOfx(String texto) {
   return Extrato(banco, transacoes, periodoFim: periodoFim, numero: numero, saldo: saldo, saldoData: saldoData);
 }
 
+// ------------------------------------------------------------------ CSV com formato conhecido de outros bancos
+// Formatos tirados de projetos abertos que leem esses arquivos; testados só com arquivos inventados.
+List<List<String>> _linhasCsv(String texto, String sep) =>
+    lerCsv(texto.startsWith('\ufeff') ? texto.substring(1) : texto, sep);
+
+/// Índice da linha de títulos e o mapa nome normalizado -> coluna.
+(int, Map<String, int>)? acharCabecalho(List<List<String>> linhas, List<String> nomes) {
+  final alvo = nomes.map(normalizar).toList();
+  for (var i = 0; i < linhas.length && i < 40; i++) {
+    final cols = linhas[i].map(normalizar).toList();
+    if (alvo.every(cols.contains)) return (i, {for (final a in alvo) a: cols.indexOf(a)});
+  }
+  return null;
+}
+
+/// Saldo do dia mais recente. Arquivo do mais novo para o mais antigo: 1ª linha do dia; senão, a última.
+(double?, DateTime?) _saldoMaisRecente(List<(DateTime, double)> ls) {
+  if (ls.isEmpty) return (null, null);
+  final ultimo = ls.map((e) => e.$1).reduce((a, b) => a.isAfter(b) ? a : b);
+  final doDia = [for (final e in ls) if (e.$1 == ultimo) e.$2];
+  final decrescente = ls.first.$1.isAfter(ls.last.$1);
+  return (decrescente ? doDia.first : doDia.last, ultimo);
+}
+
+const cabecalhosCsv = <String, (String, List<String>)>{
+  'Inter': (';', ['Data Lançamento', 'Histórico', 'Descrição', 'Valor', 'Saldo']),
+  'C6 Bank': (',', ['Data Lançamento', 'Data Contábil', 'Título', 'Entrada(R\$)', 'Saída(R\$)']),
+  'Mercado Pago': (';', ['RELEASE_DATE', 'TRANSACTION_TYPE', 'TRANSACTION_NET_AMOUNT', 'PARTIAL_BALANCE']),
+  'PicPay': (',', ['Data', 'Hora', 'Tipo', 'Origem / Destino', 'Valor']),
+};
+
+const cabecalhosFaturaCsv = <String, (String, List<String>)>{
+  'Nubank': (',', ['date', 'title', 'amount']),
+  'Inter': (';', ['Data', 'Lançamento', 'Categoria', 'Tipo', 'Valor']),
+  'C6 Bank': (';', ['Data de Compra', 'Final do Cartão', 'Descrição', 'Parcela', 'Valor (em R\$)']),
+  'XP': (';', ['Data', 'Estabelecimento', 'Portador', 'Valor', 'Parcela']),
+};
+
+String _inicio(String t) => t.length > 20000 ? t.substring(0, 20000) : t;
+
+/// Qual dos formatos conhecidos de extrato é este CSV (ou null).
+String? bancoDoCsv(String texto) {
+  for (final e in cabecalhosCsv.entries) {
+    if (acharCabecalho(_linhasCsv(_inicio(texto), e.value.$1), e.value.$2) != null) return e.key;
+  }
+  return null;
+}
+
+/// Qual dos formatos conhecidos de fatura de cartão é este CSV (ou null).
+String? bancoFaturaCsv(String texto) {
+  for (final e in cabecalhosFaturaCsv.entries) {
+    final r = acharCabecalho(_linhasCsv(_inicio(texto), e.value.$1), e.value.$2);
+    if (r != null && !(e.key == 'Inter' && r.$2.containsKey('SALDO'))) return e.key;
+  }
+  return null;
+}
+
+/// Linhas de dados (depois dos títulos) e o acesso por nome de coluna.
+(List<List<String>>, int Function(String)) linhasDoCsv(String texto, (String, List<String>) formato) {
+  final linhas = _linhasCsv(texto, formato.$1);
+  final (i, col) = acharCabecalho(linhas, formato.$2)!;
+  return ([for (final l in linhas.skip(i + 1)) if (l.length >= col.length) l], (String n) => col[normalizar(n)]!);
+}
+
+String _espacos(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+Extrato lerCsvConhecido(String texto, String banco) {
+  final (linhas, c) = linhasDoCsv(texto, cabecalhosCsv[banco]!);
+  final transacoes = <Transacao>[];
+  final saldos = <(DateTime, double)>[];
+  for (final l in linhas) {
+    DateTime? d;
+    double? v, s;
+    String desc;
+    switch (banco) {
+      case 'Inter':
+        d = dataFlex(l[c('Data Lançamento')]);
+        v = valorFlex(l[c('Valor')]);
+        final hist = l[c('Histórico')], det = l[c('Descrição')];
+        desc = det.isNotEmpty && !normalizar(hist).contains(normalizar(det)) ? '$hist $det' : hist;
+        s = valorFlex(l[c('Saldo')]);
+      case 'C6 Bank':
+        d = dataFlex(l[c('Data Lançamento')]);
+        v = (valorFlex(l[c('Entrada(R\$)')]) ?? 0) - (valorFlex(l[c('Saída(R\$)')]) ?? 0);
+        desc = l[c('Título')];
+      case 'Mercado Pago':
+        d = dataFlex(l[c('RELEASE_DATE')]);
+        v = valorFlex(l[c('TRANSACTION_NET_AMOUNT')]);
+        desc = l[c('TRANSACTION_TYPE')];
+        s = valorFlex(l[c('PARTIAL_BALANCE')]);
+      default: // PicPay
+        d = dataFlex(l[c('Data')]);
+        v = valorFlex(l[c('Valor')]);
+        desc = '${l[c('Tipo')]} ${l[c('Origem / Destino')]}';
+    }
+    desc = _espacos(desc);
+    final n = normalizar(desc);
+    if (d == null || v == null || v == 0 || desc.isEmpty || n.startsWith('SALDO') || n.startsWith('TOTAL')) continue;
+    transacoes.add(Transacao(d, desc, (v * 100).roundToDouble() / 100));
+    if (s != null) saldos.add((d, s));
+  }
+  final (saldo, data) = _saldoMaisRecente(saldos);
+  return Extrato(banco, transacoes, saldo: saldo, saldoData: data);
+}
+
 // ------------------------------------------------------------------ CSV
 List<List<String>> lerCsv(String texto, String sep) {
   final linhas = <List<String>>[];
@@ -537,9 +642,13 @@ Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String
   final texto = decodificar(bytes);
   if (ext == '.ofx' || texto.toUpperCase().contains('<OFX>')) return lerOfx(texto);
   final cabeca = normalizar(texto.substring(0, texto.length.clamp(0, 200)));
-  if (cabeca.startsWith('DATA,VALOR,IDENTIFICADOR') || cabeca.startsWith('DATE,TITLE,AMOUNT')) {
-    return lerNubankCsv(texto);
+  if (cabeca.startsWith('DATA,VALOR,IDENTIFICADOR')) return lerNubankCsv(texto);
+  if (bancoFaturaCsv(texto) != null) {
+    throw const FormatException('Este arquivo é a fatura do cartão, não o extrato da conta. '
+        'Importe em "Fatura do cartão".');
   }
+  final banco = bancoDoCsv(texto);
+  if (banco != null) return lerCsvConhecido(texto, banco);
   return lerPlanilha(nome, texto, formatos);
 }
 

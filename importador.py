@@ -334,6 +334,88 @@ def ler_nubank_csv(texto):
     return Extrato("Nubank", transacoes)
 
 
+# ---------------- CSV com formato conhecido de outros bancos ----------------
+# Formatos tirados de projetos abertos que leem esses arquivos; testados só com arquivos inventados.
+def _linhas_csv(texto, sep):
+    return [[c.strip() for c in l] for l in csv.reader(io.StringIO(texto.lstrip("\ufeff")), delimiter=sep)]
+
+
+def _achar_cabecalho(linhas, nomes):
+    """Índice da linha cujo começo bate com `nomes` (normalizados) e o mapa nome -> coluna."""
+    alvo = [normalizar_texto(n) for n in nomes]
+    for i, l in enumerate(linhas[:40]):
+        cols = [normalizar_texto(c) for c in l]
+        if all(a in cols for a in alvo):
+            return i, {a: cols.index(a) for a in alvo}
+    return None, None
+
+
+def _saldo_mais_recente(linhas_com_saldo):
+    """[(data, saldo)] na ordem do arquivo -> (saldo, data) do dia mais recente. Se o arquivo vem do mais
+    novo para o mais antigo, o saldo do fim do dia é o da primeira linha daquele dia; senão, o da última."""
+    if not linhas_com_saldo:
+        return None, None
+    datas = [d for d, _ in linhas_com_saldo]
+    ultimo = max(datas)
+    do_dia = [s for d, s in linhas_com_saldo if d == ultimo]
+    decrescente = datas[0] > datas[-1]
+    return (do_dia[0] if decrescente else do_dia[-1]), ultimo
+
+
+CABECALHOS_CSV = {
+    # banco: (separador, colunas que identificam o arquivo)
+    "Inter": (";", ["Data Lançamento", "Histórico", "Descrição", "Valor", "Saldo"]),
+    "C6 Bank": (",", ["Data Lançamento", "Data Contábil", "Título", "Entrada(R$)", "Saída(R$)"]),
+    "Mercado Pago": (";", ["RELEASE_DATE", "TRANSACTION_TYPE", "TRANSACTION_NET_AMOUNT", "PARTIAL_BALANCE"]),
+    "PicPay": (",", ["Data", "Hora", "Tipo", "Origem / Destino", "Valor"]),
+}
+
+
+def banco_do_csv(texto):
+    """Qual dos formatos conhecidos é este CSV (ou None)."""
+    for banco, (sep, nomes) in CABECALHOS_CSV.items():
+        i, _ = _achar_cabecalho(_linhas_csv(texto[:20000], sep), nomes)
+        if i is not None:
+            return banco
+    return None
+
+
+def ler_csv_conhecido(texto, banco):
+    sep, nomes = CABECALHOS_CSV[banco]
+    linhas = _linhas_csv(texto, sep)
+    i, col = _achar_cabecalho(linhas, nomes)
+    c = lambda nome: col[normalizar_texto(nome)]  # noqa: E731
+    transacoes, saldos = [], []
+    for l in linhas[i + 1:]:
+        if len(l) < len(col):
+            continue
+        if banco == "Inter":
+            d, v = data_flex(l[c("Data Lançamento")]), valor_flex(l[c("Valor")])
+            hist, det = l[c("Histórico")], l[c("Descrição")]
+            desc = f"{hist} {det}".strip() if det and normalizar_texto(det) not in normalizar_texto(hist) else hist
+            s = valor_flex(l[c("Saldo")])
+        elif banco == "C6 Bank":
+            d = data_flex(l[c("Data Lançamento")])
+            v = (valor_flex(l[c("Entrada(R$)")]) or 0) - (valor_flex(l[c("Saída(R$)")]) or 0)
+            desc, s = l[c("Título")], None
+        elif banco == "Mercado Pago":
+            d, v = data_flex(l[c("RELEASE_DATE")]), valor_flex(l[c("TRANSACTION_NET_AMOUNT")])
+            desc, s = l[c("TRANSACTION_TYPE")], valor_flex(l[c("PARTIAL_BALANCE")])
+        else:  # PicPay
+            d, v = data_flex(l[c("Data")]), valor_flex(l[c("Valor")])
+            desc = f"{l[c('Tipo')]} {l[c('Origem / Destino')]}".strip()
+            s = None
+        desc = re.sub(r"\s+", " ", desc or "").strip()
+        if not d or not v or not desc or normalizar_texto(desc).startswith(("SALDO", "TOTAL")):
+            continue
+        transacoes.append(Transacao(d, desc, round(v, 2)))
+        if s is not None:
+            saldos.append((d, s))
+    ex = Extrato(banco, transacoes)
+    ex.saldo, ex.saldo_data = _saldo_mais_recente(saldos)
+    return ex
+
+
 # ---------------- CSV e Excel de qualquer banco ----------------
 class PrecisaColunas(ValueError):
     """O app não reconheceu sozinho as colunas da planilha: a pessoa indica uma vez e o formato fica salvo."""
@@ -482,6 +564,12 @@ def ler_planilha(nome_arquivo, conteudo: bytes, formatos=None):
     return Extrato(banco, transacoes)
 
 
+def e_fatura_csv(texto):
+    """CSV de fatura de cartão de um formato conhecido (Nubank, Inter, C6, XP)."""
+    from faturas import banco_fatura_csv
+    return banco_fatura_csv(texto) is not None
+
+
 def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
     """Lê o extrato. `formatos`: colunas de planilhas já ensinadas pela pessoa ({assinatura: mapa})."""
     ext = Path(nome_arquivo).suffix.lower()
@@ -502,8 +590,15 @@ def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
         return ler_ofx(texto)
     if ext in (".csv", ".txt"):
         cabeca = normalizar_texto(texto[:200])
-        if cabeca.startswith(("DATA,VALOR,IDENTIFICADOR", "DATE,TITLE,AMOUNT")):
+        if cabeca.startswith("DATA,VALOR,IDENTIFICADOR"):
             return ler_nubank_csv(texto)
+        if e_fatura_csv(texto):
+            raise ValueError("Este arquivo é a fatura do cartão, não o extrato da conta. Importe em "
+                             "**Importar › 💳 Fatura do cartão**: assim as compras não contam em dobro com o "
+                             "pagamento da fatura.")
+        banco = banco_do_csv(texto)
+        if banco:
+            return ler_csv_conhecido(texto, banco)
         return ler_planilha(nome_arquivo, conteudo, formatos)
     raise ValueError("Formato não suportado. Use OFX, CSV, Excel (.xlsx) ou PDF do Itaú ou do Banco do Brasil.")
 

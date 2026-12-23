@@ -325,6 +325,12 @@ class Banco:
                 if "icone" not in [c[1] for c in con.execute("PRAGMA table_info(categorias)")]:
                     con.execute("ALTER TABLE categorias ADD COLUMN icone TEXT")
                 con.execute("PRAGMA user_version = 19")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 20:
+                # entradas e saídas que a pessoa espera num dia que ainda não chegou (Calendário)
+                con.execute("CREATE TABLE IF NOT EXISTS previstos (id INTEGER PRIMARY KEY, data TEXT NOT NULL,"
+                            " descricao TEXT NOT NULL, valor REAL NOT NULL, tipo TEXT NOT NULL,"
+                            " categoria TEXT NOT NULL DEFAULT '', conta_id INTEGER)")
+                con.execute("PRAGMA user_version = 20")
             self._sincronizar_comunidade(con)
 
     def _migrar_v17(self, con):
@@ -420,6 +426,39 @@ class Banco:
             return con.execute("INSERT INTO calculadora (tipo, nome, valor, dia, grupo, criado)"
                                " VALUES (?, ?, ?, ?, ?, ?)",
                                valores + (date.today().isoformat(),)).lastrowid
+
+    # ---------- Previstos (Calendário) ----------
+    def listar_previstos(self, conta_id=None):
+        """Entradas e saídas que a pessoa colocou no calendário para dias que ainda não chegaram."""
+        sql, args = "SELECT * FROM previstos", ()
+        if conta_id:
+            sql, args = sql + " WHERE conta_id = ?", (conta_id,)
+        with self._conexao() as con:
+            linhas = [dict(r) for r in con.execute(sql + " ORDER BY data, id", args)]
+        for l in linhas:
+            l["data"] = date.fromisoformat(l["data"])
+        return linhas
+
+    def salvar_previsto(self, data_, descricao, valor, tipo, categoria="", conta_id=None, previsto_id=None):
+        descricao = (descricao or "").strip()
+        if not descricao:
+            raise ValueError("Diga o que é, por exemplo: Salário, Conta de luz, Presente.")
+        if valor is None or float(valor) <= 0:
+            raise ValueError("O valor precisa ser maior que zero.")
+        if tipo not in TIPOS:
+            raise ValueError("Tipo inválido.")
+        valores = (data_.isoformat(), descricao, round(float(valor), 2), tipo, categoria or "", conta_id)
+        with self._conexao() as con:
+            if previsto_id:
+                con.execute("UPDATE previstos SET data=?, descricao=?, valor=?, tipo=?, categoria=?, conta_id=?"
+                            " WHERE id=?", valores + (previsto_id,))
+                return previsto_id
+            return con.execute("INSERT INTO previstos (data, descricao, valor, tipo, categoria, conta_id)"
+                               " VALUES (?, ?, ?, ?, ?, ?)", valores).lastrowid
+
+    def excluir_previsto(self, previsto_id):
+        with self._conexao() as con:
+            con.execute("DELETE FROM previstos WHERE id = ?", (previsto_id,))
 
     def excluir_item_calculadora(self, item_id):
         with self._conexao() as con:

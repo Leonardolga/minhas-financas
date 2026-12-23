@@ -126,4 +126,28 @@ void main() {
     expect(mar.dias[0].saldo, 2000);
     expect(mar.dias[1].saldo, 1500);
   });
+
+  test('previstos entram nos dias que ainda não chegaram e na projeção', () {
+    final ls = [L(DateTime(2026, 3, 5), 'SALARIO', 1000, tipo: 'entrada', cat: 'Salário')];
+    final prev = [
+      Previsto(id: 1, data: DateTime(2026, 3, 20), descricao: 'Conserto do carro', valor: 300, tipo: 'saida'),
+      Previsto(id: 2, data: DateTime(2026, 3, 2), descricao: 'Já passou', valor: 50, tipo: 'saida'),
+      Previsto(id: 3, data: DateTime(2026, 4, 10), descricao: 'Presente', valor: 80, tipo: 'saida'),
+    ];
+    final r = diasDoMes(ls, 2026, 3, const [], hoje: DateTime(2026, 3, 15), previstos: prev);
+    expect(r.saldoFim, 1000);
+    expect(r.saidas, 0);
+    expect(r.dias[1].saidas, 0);
+    expect(r.dias[15].saldo, 1000);
+    expect(r.dias[15].projetado, isTrue);
+    expect(r.dias[19].saldo, 700);
+    expect(r.dias[19].postos.single.descricao, 'Conserto do carro');
+    expect(r.saldoPrevistoFim, 700);
+    expect(diasDoMes(ls, 2026, 3, const [], hoje: DateTime(2026, 3, 15)).dias[19].saldo, isNull);
+    final base = projecao(tresMeses(), 2026, 4, DateTime(2026, 4, 2), saldoInicio: 1000)!;
+    final p = projecao(tresMeses(), 2026, 4, DateTime(2026, 4, 2), saldoInicio: 1000, previstos: prev)!;
+    expect(p.postos.map((x) => x.descricao), ['Presente']);
+    expect(p.saldoFim, closeTo(base.saldoFim - 80, 0.01));
+    expect(p.dias[9].saidas, closeTo(base.dias[9].saidas + 80, 0.01));
+  });
 }

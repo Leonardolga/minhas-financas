@@ -78,6 +78,19 @@ void main() {
     expect(iconesEscolhidos, isEmpty);
   });
 
+  test('previstos do calendário: salvar, mudar e excluir', () async {
+    final b = await novoBanco();
+    final id = await b.salvarPrevisto(Previsto(data: DateTime(2027, 1, 10), descricao: 'Presente', valor: 80, tipo: 'saida'));
+    expect((await b.previstos()).single.valor, 80);
+    await b.salvarPrevisto(Previsto(id: id, data: DateTime(2027, 1, 12), descricao: 'Presente', valor: 95, tipo: 'saida'));
+    final p = (await b.previstos()).single;
+    expect((p.data.day, p.valor), (12, 95.0));
+    expect(() => b.salvarPrevisto(Previsto(data: DateTime(2027, 1, 1), descricao: ' ', valor: 1, tipo: 'saida')),
+        throwsArgumentError);
+    await b.excluirPrevisto(id);
+    expect(await b.previstos(), isEmpty);
+  });
+
   test('categoria repetida dá erro amigável', () async {
     final b = await novoBanco();
     expect(() => b.criarCategoria('mercado', 'saida'), throwsArgumentError);

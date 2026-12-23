@@ -41,7 +41,9 @@ const perguntas = [
           '(comida, casa, transporte, saúde, lazer…). Para trocar depois, toque no emoji da categoria na lista.'),
   ('Como vejo o que cai em cada dia e o saldo da conta?',
       'Em Planejar › Calendário, cada dia mostra embaixo o saldo no fim do dia: verde se positivo, vermelho se '
-          'negativo. Toque num dia para ver os lançamentos. O saldo de verdade aparece quando o extrato traz o saldo '
+          'negativo. Toque num dia para ver os lançamentos (toque num deles para mudar ou excluir) e em "Adicionar" '
+          'para pôr uma entrada ou saída. Em dia que ainda não chegou, ela fica como prevista e já conta no saldo '
+          'e na projeção. O saldo de verdade aparece quando o extrato traz o saldo '
           'do banco (OFX ou PDF do Banco do Brasil); sem ele, o mês começa com o saldo final do mês anterior.'),
   ('Como o app projeta o próximo mês?',
       'Em Calendário › Projeção, o app olha os 3 meses completos anteriores. O que se repete todo mês (salário, '

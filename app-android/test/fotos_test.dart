@@ -41,6 +41,9 @@ String pastaFotos() => tablet
     ? (deitado ? 'fotos-tablet-deitado' : 'fotos-tablet')
     : grande ? 'fotos-grande' : escuro ? 'fotos-escuro' : 'fotos';
 
+final _listaRolavel = find.byWidgetPredicate((w) =>
+    w is Scrollable && w.axisDirection == AxisDirection.down && w.physics is! NeverScrollableScrollPhysics).last;
+
 void main() {
   const f = '/opt/flutter/bin/cache/artifacts/material_fonts';
   late Banco banco;
@@ -174,8 +177,29 @@ void main() {
     await foto(t, '6-metas');
     await t.tap(find.text('Calendário'));
     await foto(t, '7a-calendario');
+    await t.scrollUntilVisible(find.textContaining('Adicionar entrada ou saída'), 300,
+        scrollable: _listaRolavel);
+    await t.tap(find.textContaining('Adicionar entrada ou saída'));
+    await t.pumpAndSettle();
+    await foto(t, '7c-calendario-adicionar');
+    await t.pageBack();
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.textContaining('Projeção de'), -300,
+        scrollable: _listaRolavel);
     await t.tap(find.textContaining('Projeção de'));
     await foto(t, '7b-projecao');
+    final dia10 = find.descendant(of: find.byType(GridView), matching: find.text('10'));
+    await t.ensureVisible(dia10);
+    await t.pumpAndSettle();
+    await t.tap(dia10);
+    await t.pump();
+    await t.scrollUntilVisible(find.textContaining('Adicionar entrada ou saída'), 300,
+        scrollable: _listaRolavel);
+    await t.tap(find.textContaining('Adicionar entrada ou saída'));
+    await t.pumpAndSettle();
+    await foto(t, '7d-projecao-previsto');
+    await t.tap(find.text('Cancelar'));
+    await t.pumpAndSettle();
     await t.tap(find.text('Calculadora'));
     await foto(t, '7-calculadora');
     await t.tap(find.text('Mais').last);

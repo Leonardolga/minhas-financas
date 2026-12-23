@@ -9,16 +9,20 @@ import '../formas.dart';
 import '../formato.dart';
 
 /// Abre a tela de novo lançamento (ou de edição, se [l] vier).
-Future<void> abrirEditor(BuildContext context, Estado e, [Lancamento? l]) async {
-  final salvou = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(builder: (_) => TelaEditar(banco: e.banco, lancamento: l, ano: e.ano, mes: e.mes, contaPadrao: e.contaId)));
+/// [data]: dia já escolhido para um lançamento novo (ex.: o dia tocado no calendário).
+Future<void> abrirEditor(BuildContext context, Estado e, [Lancamento? l, DateTime? data]) async {
+  final salvou = await Navigator.of(context).push<bool>(MaterialPageRoute(
+      builder: (_) => TelaEditar(
+          banco: e.banco, lancamento: l, ano: e.ano, mes: e.mes, contaPadrao: e.contaId, dataInicial: data)));
   if (salvou == true) e.mudou();
 }
 
 class TelaEditar extends StatefulWidget {
   const TelaEditar(
-      {super.key, required this.banco, this.lancamento, required this.ano, required this.mes, this.contaPadrao});
+      {super.key, required this.banco, this.lancamento, required this.ano, required this.mes, this.contaPadrao,
+      this.dataInicial});
   final int? contaPadrao;
+  final DateTime? dataInicial;
   final Banco banco;
   final Lancamento? lancamento;
   final int ano, mes;
@@ -48,6 +52,7 @@ class _TelaEditarState extends State<TelaEditar> {
     _tipo = l?.tipo ?? 'saida';
     final hoje = DateTime.now();
     _data = l?.data ??
+        widget.dataInicial ??
         (hoje.year == widget.ano && hoje.month == widget.mes ? DateTime(hoje.year, hoje.month, hoje.day)
             : DateTime(widget.ano, widget.mes, 1));
     if (l != null) {

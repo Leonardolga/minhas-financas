@@ -13,7 +13,7 @@ const _magico = 'MFBK1';
 const iteracoes = 150000;
 const tabelasCopia = [
   'categorias', 'regras', 'lancamentos', 'config', 'faturas', 'fatura_itens', 'orcamento', 'orcamento_historico',
-  'metas', 'calculadora', 'contas',
+  'metas', 'calculadora', 'contas', 'previstos',
 ];
 
 class SenhaErrada implements Exception {

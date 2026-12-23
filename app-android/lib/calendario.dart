@@ -41,21 +41,27 @@ class DiaCalendario {
   final List<Lancamento> itens;
   final List<ContaPrevista> previstas; // só na projeção
   final double variavelDoDia; // só na projeção: gastos do dia a dia pela média
+  final List<Previsto> postos; // o que a pessoa pôs no calendário para este dia
+  final bool projetado; // dia que ainda não chegou, com saldo previsto
   const DiaCalendario(this.dia, this.entradas, this.saidas, this.saldo,
-      {this.itens = const [], this.previstas = const [], this.variavelDoDia = 0});
+      {this.itens = const [], this.previstas = const [], this.variavelDoDia = 0, this.postos = const [],
+      this.projetado = false});
 }
 
 class MesCalendario {
   final List<DiaCalendario> dias;
   final bool saldoDaConta; // false = sobra acumulada do mês (sem saldo do banco)
   final double saldoInicio, saldoFim, entradas, saidas;
+  final double saldoPrevistoFim; // fim do mês contando o que a pessoa pôs no calendário
   final (DateTime, double)? menor;
   const MesCalendario(this.dias, this.saldoDaConta, this.saldoInicio, this.saldoFim, this.entradas, this.saidas,
-      this.menor);
+      this.menor, this.saldoPrevistoFim);
 }
 
 /// Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
-MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> contas, {DateTime? hoje}) {
+/// Previstos ([previstos]) só contam nos dias que ainda não chegaram; com eles, esses dias mostram o saldo previsto.
+MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> contas,
+    {DateTime? hoje, List<Previsto> previstos = const []}) {
   final n = _diasNoMes(ano, mes);
   final (inicial, usadas) = saldoNoDia(contas, lancs, DateTime(ano, mes, 0));
   final daConta = inicial != null;
@@ -70,6 +76,12 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
   for (final l in doMes) {
     porDia.putIfAbsent(l.data.day, () => []).add(l);
   }
+  final prevDia = <int, List<Previsto>>{};
+  for (final p in previstos) {
+    if (p.data.year == ano && p.data.month == mes && (hoje == null || _soDia(p.data).isAfter(_soDia(hoje)))) {
+      prevDia.putIfAbsent(p.data.day, () => []).add(p);
+    }
+  }
   final dias = <DiaCalendario>[];
   (DateTime, double)? menor;
   var ent = 0.0, sai = 0.0;
@@ -82,14 +94,20 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
     ent += e;
     sai += s;
     saldo += daConta ? ls.where((l) => usadas.contains(l.contaId)).fold(0.0, (a, l) => a + l.comSinal) : e - s;
+    final ps = prevDia[d] ?? const <Previsto>[];
+    final pe = ps.where((p) => p.tipo == 'entrada').fold(0.0, (a, p) => a + p.valor);
+    final psai = ps.where((p) => p.tipo == 'saida').fold(0.0, (a, p) => a + p.valor);
+    saldo += pe - psai;
     final futuro = hoje != null && dia.isAfter(_soDia(hoje));
-    final v = futuro ? null : _r(saldo);
+    final projetado = futuro && prevDia.isNotEmpty;
+    final v = futuro && !projetado ? null : _r(saldo);
     if (v != null && (menor == null || v < menor.$2)) menor = (dia, v);
-    dias.add(DiaCalendario(dia, _r(e), _r(s), v, itens: ls));
+    dias.add(DiaCalendario(dia, _r(e + pe), _r(s + psai), v, itens: ls, postos: ps, projetado: projetado));
   }
-  final feitos = dias.where((x) => x.saldo != null).toList();
-  return MesCalendario(dias, daConta, _r(saldoInicio), feitos.isEmpty ? _r(saldoInicio) : feitos.last.saldo!,
-      _r(ent), _r(sai), menor);
+  final feitos = dias.where((x) => x.saldo != null && !x.projetado).toList();
+  final fim = feitos.isEmpty ? _r(saldoInicio) : feitos.last.saldo!;
+  return MesCalendario(dias, daConta, _r(saldoInicio), fim, _r(ent), _r(sai), menor,
+      prevDia.isEmpty ? fim : _r(saldo));
 }
 
 /// Os [n] meses antes de (ano, mes) usados na projeção, pulando o mês de hoje e os seguintes.
@@ -118,13 +136,15 @@ class Projecao {
   final List<(int, int)> base;
   final List<DiaCalendario> dias;
   final List<ContaPrevista> recorrentes;
+  final List<Previsto> postos; // o que a pessoa pôs no calendário para o mês
   final double entradas, fixas, variaveisRecorrentes, diaADia, poupanca, outrasEntradasMedia;
   final double saldoInicio, saldoFim;
   final List<(String, double)> diaADiaPorCategoria;
   final (DateTime, double)? menor;
   final DateTime? negativoEm;
   const Projecao(this.ano, this.mes, this.base, this.dias, this.recorrentes,
-      {required this.entradas, required this.fixas, required this.variaveisRecorrentes, required this.diaADia,
+      {this.postos = const [],
+      required this.entradas, required this.fixas, required this.variaveisRecorrentes, required this.diaADia,
       required this.poupanca, required this.outrasEntradasMedia, required this.saldoInicio,
       required this.saldoFim, required this.diaADiaPorCategoria, this.menor, this.negativoEm});
   double get variaveis => _r(variaveisRecorrentes + diaADia);
@@ -160,7 +180,7 @@ String _grupoSaida(String categoria, bool estavel, Set<String> fixas) {
 
 /// Projeção de (ano, mes) pelos [n] meses anteriores completos (veja calendario.projecao no PC).
 Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
-    {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = 3}) {
+    {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = 3, List<Previsto> previstos = const []}) {
   final base = mesesBase(ano, mes, hoje, n: n).toSet();
   final ls = lancs.where((l) => base.contains((l.data.year, l.data.month)) && !l.interna).toList();
   final comDados = {for (final l in ls) (l.data.year, l.data.month)}.toList()
@@ -233,6 +253,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     porCat[l.categoria] = (porCat[l.categoria] ?? 0) + l.valor / nMeses;
   }
   final porDiaVar = diaADia / nDias;
+  final postos = [for (final p in previstos) if (p.data.year == ano && p.data.month == mes) p];
 
   var saldo = saldoInicio;
   final dias = <DiaCalendario>[];
@@ -240,17 +261,23 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   DateTime? negativoEm;
   for (var d = 1; d <= nDias; d++) {
     final doDia = recorrentes.where((r) => r.dia == d).toList();
-    final e = doDia.where((r) => r.tipo == 'entrada').fold(0.0, (a, r) => a + r.valor);
-    final s = doDia.where((r) => r.tipo == 'saida').fold(0.0, (a, r) => a + r.valor) + porDiaVar;
+    final ps = postos.where((p) => p.data.day == d).toList();
+    final e = doDia.where((r) => r.tipo == 'entrada').fold(0.0, (a, r) => a + r.valor) +
+        ps.where((p) => p.tipo == 'entrada').fold(0.0, (a, p) => a + p.valor);
+    final s = doDia.where((r) => r.tipo == 'saida').fold(0.0, (a, r) => a + r.valor) +
+        ps.where((p) => p.tipo == 'saida').fold(0.0, (a, p) => a + p.valor) +
+        porDiaVar;
     saldo += e - s;
     final dia = DateTime(ano, mes, d);
     if (menor == null || saldo < menor.$2) menor = (dia, _r(saldo));
     if (saldo < 0 && negativoEm == null) negativoEm = dia;
-    dias.add(DiaCalendario(dia, _r(e), _r(s), _r(saldo), previstas: doDia, variavelDoDia: _r(porDiaVar)));
+    dias.add(DiaCalendario(dia, _r(e), _r(s), _r(saldo), previstas: doDia, variavelDoDia: _r(porDiaVar), postos: ps));
   }
   double soma(String g) => _r(recorrentes.where((r) => r.grupo == g).fold(0.0, (a, r) => a + r.valor));
+  final postosEnt = postos.where((p) => p.tipo == 'entrada').fold(0.0, (a, p) => a + p.valor);
   return Projecao(ano, mes, comDados, dias, recorrentes,
-      entradas: soma('entrada'),
+      postos: postos,
+      entradas: _r(soma('entrada') + postosEnt),
       fixas: soma('fixa'),
       variaveisRecorrentes: soma('variavel'),
       diaADia: _r(diaADia),
@@ -279,8 +306,9 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
     if (c.saldoData != null && !c.saldoData!.isBefore(fim)) fim = DateTime(c.saldoData!.year, c.saldoData!.month + 1, 1);
   }
   final lancs = await b.lancamentosEntre(ini, fim, contaId: contaId);
-  final cal = diasDoMes(lancs, ano, mes, contas, hoje: h);
+  final prev = await b.previstos(contaId: contaId);
+  final cal = diasDoMes(lancs, ano, mes, contas, hoje: h, previstos: prev);
   final prox = DateTime(ano, mes + 1, 1);
-  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoFim);
+  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: prev);
   return (cal, p);
 }

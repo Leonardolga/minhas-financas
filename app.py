@@ -1481,16 +1481,131 @@ def formulario_meta(b, m=None, metas=()):
         st.rerun()
 
 
-GRUPO_CAL = {"fixa": "🔒 Fixa", "variavel": "🔀 Variável", "poupanca": "🐷 Guardar", "entrada": "💰 Entrada"}
+GRUPO_CAL = {"fixa": "🔒 Fixa", "variavel": "🔀 Variável", "poupanca": "🐷 Guardar", "entrada": "💰 Entrada",
+             "previsto": "🗓️ Você colocou"}
 
 
-def _tabela_itens_dia(itens):
-    linhas = [{"O quê": (f"PIX {'de' if i['tipo'] == 'entrada' else 'para'} {i['pessoa']}" if i.get("pessoa")
-                         else i["nome"]) + (" ↔" if i.get("interna") else ""),
-               "Categoria": i["categoria"],
-               "Valor": brl(i["valor"] if i["tipo"] == "entrada" else -i["valor"])} for i in itens]
-    st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+# Grade do calendário com dias clicáveis: o clique manda o dia (AAAA-MM-DD) de volta para o Python.
+_GRADE_CLICAVEL = st.components.v2.component(
+    "calendario_grade",
+    js="""
+export default function(component) {
+    const { data, setTriggerValue, parentElement } = component;
+    let caixa = parentElement.querySelector('.cal-caixa');
+    if (!caixa) {
+        caixa = document.createElement('div');
+        caixa.className = 'cal-caixa';
+        parentElement.appendChild(caixa);
+    }
+    caixa.innerHTML = data;
+    caixa.querySelectorAll('[data-dia]').forEach((el) => {
+        el.onclick = () => setTriggerValue('dia', el.getAttribute('data-dia'));
+    });
+}
+""",
+)
 
+
+def grade_clicavel(html_grade, chave_dia, chave):
+    """Mostra a grade; clicar num dia escolhe esse dia na lista de baixo (chave_dia)."""
+    def _clicou():
+        dia = (st.session_state.get(chave) or {}).get("dia")
+        if dia:
+            st.session_state[chave_dia] = date.fromisoformat(dia)
+
+    _GRADE_CLICAVEL(data=html_grade, key=chave, on_dia_change=_clicou)
+
+
+def _rotulo_dia(d, dias_com):
+    return f"{d:%d/%m} ({calendario.SEMANA[(d.weekday() + 1) % 7]})" + ("  •" if d in dias_com else "")
+
+
+def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto=False):
+    """Escolher um dia, ver o que entrou e saiu nele e adicionar uma entrada ou saída.
+    Dia que já chegou: vira lançamento de verdade. Dia que ainda não chegou: fica como previsto
+    (conta no saldo do calendário, mas não nos totais do mês)."""
+    todos = [x["dia"] for x in dias]
+    dias_com = {x["dia"] for x in dias if x["itens"]}
+    dia = st.selectbox("Escolha o dia", todos, key=chave, index=todos.index(padrao) if padrao in todos else 0,
+                       format_func=lambda d: _rotulo_dia(d, dias_com),
+                       help="Os dias com • têm alguma entrada ou saída.")
+    x = next(x for x in dias if x["dia"] == dia)
+    reais = [i for i in x["itens"] if not i.get("previsto")]
+    previstos = [i for i in x["itens"] if i.get("previsto")]
+    do_mes = {l["id"]: l for l in b.listar_lancamentos(dia.year, dia.month)} if reais else {}
+    for i in reais:
+        c1, c2, c3, c4 = st.columns([5, 2, 1, 1], vertical_alignment="center")
+        nome = (f"PIX {'de' if i['tipo'] == 'entrada' else 'para'} {i['pessoa']}" if i.get("pessoa") else i["nome"])
+        c1.markdown(f"{visual.icone(i['categoria'])} **{nome}**{' ↔' if i.get('interna') else ''} · {i['categoria']}")
+        c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}**")
+        with c3.popover("✏️", help="Editar este lançamento"):
+            l = do_mes.get(i["id"])
+            if l:
+                dados = formulario_lancamento(f"{chave}_ed_{i['id']}", inicial=l)
+                if dados:
+                    try:
+                        b.atualizar_lancamento(i["id"], **dados)
+                        st.toast("Lançamento alterado.", icon="✅")
+                        st.rerun()
+                    except ValueError as e:
+                        st.error(str(e))
+        with c4.popover("🗑️", help="Excluir este lançamento"):
+            st.markdown(f"Excluir **{nome}** ({brl(i['valor'])})? Não dá para desfazer.")
+            if st.button("Excluir", type="primary", key=f"{chave}_exc_{i['id']}"):
+                b.excluir_lancamento(i["id"])
+                st.toast("Lançamento excluído.", icon="🗑️")
+                st.rerun()
+    for i in previstos:
+        c1, c2, c3, c4 = st.columns([5, 2, 1, 1], vertical_alignment="center")
+        c1.markdown(f"🗓️ **{i['nome']}** · previsto" + (f" · {i['categoria']}" if i["categoria"] else ""))
+        c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}**")
+        with c3.popover("✏️", help="Editar este previsto"):
+            _form_previsto(b, f"{chave}_edp_{i['id']}", dia, i)
+        if c4.button("🗑️", key=f"{chave}_del_{i['id']}", help="Tirar este previsto do calendário"):
+            b.excluir_previsto(i["id"])
+            st.rerun()
+    if not reais and not previstos:
+        st.caption("Nada neste dia.")
+    if rotulo_saldo and x.get("saldo") is not None:
+        st.caption(f"{rotulo_saldo} no fim do dia{' (previsto)' if x.get('projetado') else ''}: **{brl(x['saldo'])}**")
+
+    real = not so_previsto and dia <= hoje
+    with st.popover(f"➕ Adicionar entrada ou saída em {dia:%d/%m}", width="stretch"):
+        st.caption("Vira um **lançamento** de verdade (o dia já chegou)." if real else
+                   "Fica como **previsto**: entra no saldo do calendário, mas não nos totais do mês. "
+                   "Quando acontecer, o lançamento de verdade vem pelo extrato ou à mão.")
+        _form_previsto(b, f"{chave}_novo", dia, real=real)
+
+
+def _form_previsto(b, chave, dia, atual=None, real=False):
+    """Formulário curto do calendário: novo lançamento (real=True) ou previsto novo/editado (atual)."""
+    atual = atual or {}
+    tipos = ["saida", "entrada"]
+    tipo = st.radio("Tipo", tipos, horizontal=True, format_func=ROTULO_TIPO.get, key=f"{chave}_tipo",
+                    index=tipos.index(atual.get("tipo", "saida")))
+    cats = b.listar_categorias(tipo)
+    nomes = [c["nome"] for c in cats]
+    with st.form(f"{chave}_form", clear_on_submit=not atual):
+        c1, c2 = st.columns(2)
+        data_ = c1.date_input("Dia", value=atual.get("data", dia), format="DD/MM/YYYY")
+        valor = c2.number_input("Valor (R$)", min_value=0.0, step=10.0, format="%.2f",
+                                value=float(atual.get("valor", 0.0)))
+        cat = st.selectbox("Categoria", cats, format_func=lambda c: visual.rotulo(c["nome"]),
+                           index=nomes.index(atual["categoria"]) if atual.get("categoria") in nomes else 0)
+        descricao = st.text_input("Descrição", value=atual.get("nome", ""),
+                                  placeholder="ex.: conserto do carro, 13º salário")
+        if st.form_submit_button("Salvar" if atual else "Adicionar", type="primary"):
+            try:
+                if real:
+                    b.criar_lancamento(data_, descricao, valor, tipo, cat["id"] if cat else None,
+                                       conta_id=conta_filtro())
+                else:
+                    b.salvar_previsto(data_, descricao, valor, tipo, cat["nome"] if cat else "",
+                                      atual.get("conta_id", conta_filtro()), previsto_id=atual.get("id"))
+                st.toast(("Lançamento salvo" if real else "Previsto salvo") + f" em {data_:%d/%m}.", icon="✅")
+                st.rerun()
+            except ValueError as e:
+                st.error(str(e))
 
 def pagina_calendario():
     b = banco()
@@ -1506,7 +1621,8 @@ def pagina_calendario():
     if conta:
         lancs = [l for l in lancs if l.get("conta_id") == conta]
         contas = [c for c in contas if c["id"] == conta]
-    cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje)
+    previstos = b.listar_previstos(conta)
+    cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos)
     prox_a, prox_m = insights.somar_meses(ano, mes, 1)
     nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
     aba_mes, aba_prox = st.tabs([f"📅 {nome_mes}", f"🔮 Projeção de {nome_prox}"])
@@ -1523,32 +1639,28 @@ def pagina_calendario():
             st.caption(f"Sem o saldo do banco, o mês começa com o **saldo final do mês anterior** "
                        f"({brl(cal['saldo_inicio'])}: tudo o que entrou menos tudo o que saiu antes deste mês) e cada "
                        "quadrinho mostra o saldo no fim do dia. Importe o extrato em OFX (ou o PDF do Banco do "
-                       "Brasil) para usar o saldo de verdade da conta.")
+                       "Brasil) para usar o saldo de verdade da conta. **Clique num dia** para ver, editar ou adicionar "
+                       "lançamentos.")
         else:
             st.caption("Embaixo de cada dia: o **saldo da conta** no fim do dia, em verde quando positivo e "
-                       "em vermelho quando negativo.")
+                       "em vermelho quando negativo. **Clique num dia** para ver, editar ou adicionar lançamentos.")
         com_mov = [x["dia"] for x in cal["dias"] if x["itens"]]
         k = f"cal_dia_{ano}_{mes}"
-        padrao = hoje if hoje in com_mov else (com_mov[-1] if com_mov else None)
+        padrao = hoje if (hoje.year, hoje.month) == (ano, mes) else (com_mov[-1] if com_mov else date(ano, mes, 1))
         escolhido = st.session_state.get(k, padrao)
-        st.html(calendario.html_grade(cal["dias"], hoje=hoje, escolhido=escolhido))
+        grade_clicavel(calendario.html_grade(cal["dias"], hoje=hoje, escolhido=escolhido), k, f"grade_{k}")
+        if any(x.get("projetado") for x in cal["dias"]):
+            st.caption("Quadrinhos tracejados = dias que ainda não chegaram, com o saldo **previsto** pelo que você "
+                       f"colocou no calendário (fim do mês: {brl(cal['saldo_previsto_fim'])}).")
         if cal["menor"] and cal["menor"][1] < 0:
-            st.error(f"O saldo ficou negativo no mês. O pior dia foi **{cal['menor'][0]:%d/%m}** "
+            st.error(f"O saldo fica negativo no mês. O pior dia é **{cal['menor'][0]:%d/%m}** "
                      f"({brl(cal['menor'][1])}).", icon="🔴")
-        if com_mov:
-            dia = st.selectbox("Ver o que aconteceu no dia", com_mov, key=k,
-                               index=com_mov.index(padrao) if padrao in com_mov else 0,
-                               format_func=lambda d: f"{d:%d/%m} ({calendario.SEMANA[(d.weekday() + 1) % 7]})")
-            x = next(x for x in cal["dias"] if x["dia"] == dia)
-            _tabela_itens_dia(x["itens"])
-            if x["saldo"] is not None:
-                st.caption(f"{rotulo_saldo} no fim do dia: **{brl(x['saldo'])}**")
-        else:
-            st.info("Nenhum lançamento neste mês.", icon="📭")
+        _detalhe_do_dia(b, cal["dias"], k, padrao, hoje, rotulo_saldo)
 
     with aba_prox:
-        inicio = cal["saldo_fim"]
-        p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio)
+        inicio = cal["saldo_previsto_fim"]
+        p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
+                                previstos=previstos)
         if p is None:
             st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
                     "antes dele.", icon="🔮")
@@ -1573,8 +1685,12 @@ def pagina_calendario():
                      f"dia é {p['menor'][0]:%d/%m} ({brl(p['menor'][1])}).", icon="⚠️")
         elif p["poupanca"]:
             st.success(f"Pela projeção o mês fecha no azul, guardando {brl(p['poupanca'])}.", icon="✅")
-        st.html(calendario.html_grade(p["dias"], projetado=True))
-        st.caption("Quadrinhos tracejados = projeção, não aconteceu ainda.")
+        kp = f"cal_proj_{prox_a}_{prox_m}"
+        grade_clicavel(calendario.html_grade(p["dias"], projetado=True, escolhido=st.session_state.get(kp)), kp,
+                       f"grade_{kp}")
+        st.caption("Quadrinhos tracejados = projeção, não aconteceu ainda. Sabe de algo que vai entrar ou sair? "
+                   "Clique no dia (ou escolha na lista abaixo) e adicione: a projeção já conta com ele.")
+        _detalhe_do_dia(b, p["dias"], kp, date(prox_a, prox_m, 1), hoje, "Saldo previsto", so_previsto=True)
         titulo_quadro("🧾", "O que deve cair em cada dia",
                       "🔒 Fixa: conta de valor quase igual todo mês (aluguel, internet, plano…). "
                       "🔀 Variável: se repete, mas o valor muda (fatura do cartão, luz…). "
@@ -1584,6 +1700,10 @@ def pagina_calendario():
                    "Nos últimos meses": (f"{brl(r['minimo'])}" if r["minimo"] == r["maximo"]
                                          else f"{brl(r['minimo'])} a {brl(r['maximo'])}")
                    + f" ({r['meses']} de {r['de_meses']} meses)"} for r in p["recorrentes"]]
+        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Tipo": GRUPO_CAL["previsto"],
+                    "Categoria": r["categoria"], "Valor": brl(r["valor"] if r["tipo"] == "entrada" else -r["valor"]),
+                    "Nos últimos meses": "—"} for r in p["previstos"]]
+        linhas.sort(key=lambda l: l["Dia"])
         if p["dia_a_dia"]:
             linhas.append({"Dia": "todo dia", "Conta": "Gastos do dia a dia (média, todo dia)", "Tipo": GRUPO_CAL["variavel"],
                            "Categoria": ", ".join(c for c, _ in p["dia_a_dia_por_categoria"][:3]),

@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 4
+TOUR_VERSAO = 5
 NOVIDADES = (
+    "- **📅 Calendário editável**: em qualquer dia, adicione, edite ou exclua entradas e saídas. Nos dias que "
+    "ainda não chegaram, elas ficam como previstas e já entram no saldo e na projeção.\n"
     "- **🎨 Emoji à sua escolha** em cada categoria: em Categorias, escolha entre mais de 200 emojis.\n"
     "- **📅 Calendário** (no menu, em Dia a dia): o que entra e sai em cada dia do mês e o saldo da conta, "
     "em verde ou vermelho.\n"
@@ -127,7 +129,10 @@ PAGINAS = {
                    "mês seguinte.", [
         "Cada quadrinho é um dia: **+** o que entrou, **−** o que saiu e, embaixo, o saldo no fim do dia, "
         "**verde** se positivo e **vermelho** se negativo.",
-        "Escolha um dia na lista abaixo do calendário para ver cada lançamento daquele dia.",
+        "**Clique no quadrinho do dia** (ou escolha o dia embaixo do calendário) para ver cada lançamento dele. Dá para **adicionar**, **editar** (✏️) "
+        "ou **excluir** (🗑️) em qualquer dia.",
+        "Em dia que ainda não chegou, o que você adiciona fica como **previsto** 🗓️: entra no saldo do calendário "
+        "e na projeção, mas não nos totais do mês.",
         "O saldo de verdade aparece quando o extrato tem o saldo do banco (OFX ou PDF do Banco do Brasil). "
         "Sem ele, o mês começa com o saldo final do mês anterior (tudo o que entrou menos tudo o que saiu antes).",
         "A aba **Projeção** usa os 3 meses anteriores: as contas que se repetem caem no dia de costume e o "
@@ -259,7 +264,9 @@ FAQ = [
      "**🎨 Trocar o emoji de uma categoria**. Sem escolher, o app põe um emoji pelo nome."),
     ("Planejar", "Como vejo o que cai em cada dia do mês e o saldo da conta?",
      "Abra **📅 Calendário** (grupo Dia a dia). Cada dia mostra o que entrou (+), o que saiu (−) e o saldo no "
-     "fim do dia: verde quando positivo, vermelho quando negativo. Escolha um dia embaixo para ver os lançamentos."),
+     "fim do dia: verde quando positivo, vermelho quando negativo. Escolha um dia embaixo para ver, editar, excluir "
+     "ou adicionar lançamentos. Em dias que ainda não chegaram, o que você adiciona fica como **previsto** e já "
+     "entra no saldo e na projeção."),
     ("Planejar", "Como o app projeta o próximo mês?",
      "Na aba **🔮 Projeção** do Calendário, o app olha os 3 meses completos anteriores. O que se repete todo mês "
      "(salário, aluguel, internet, fatura) cai no dia de costume, pelo valor do meio. O resto dos gastos entra "

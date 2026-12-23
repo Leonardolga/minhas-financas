@@ -116,3 +116,24 @@ def test_sem_saldo_do_banco_comeca_com_o_saldo_final_do_mes_anterior():
     mar = calendario.dias_do_mes(ls, 2026, 3, contas=[])
     assert fev["saldo_fim"] == 2000
     assert mar["saldo_inicio"] == 2000 and mar["dias"][0]["saldo"] == 2000 and mar["dias"][1]["saldo"] == 1500
+
+
+def test_previstos_entram_nos_dias_que_ainda_nao_chegaram():
+    ls = [L(date(2026, 3, 5), "SALARIO", 1000, "entrada", "Salário")]
+    prev = [{"id": 1, "data": date(2026, 3, 20), "descricao": "Conserto do carro", "valor": 300, "tipo": "saida",
+             "categoria": "Carro"},
+            {"id": 2, "data": date(2026, 3, 2), "descricao": "Já passou", "valor": 50, "tipo": "saida"},
+            {"id": 3, "data": date(2026, 4, 10), "descricao": "Presente", "valor": 80, "tipo": "saida"}]
+    r = calendario.dias_do_mes(ls, 2026, 3, contas=[], hoje=date(2026, 3, 15), previstos=prev)
+    assert r["saldo_fim"] == 1000 and r["saidas"] == 0  # o que é de verdade não muda
+    assert r["dias"][1]["saidas"] == 0  # previsto de dia que já passou não conta
+    assert r["dias"][15]["saldo"] == 1000 and r["dias"][15]["projetado"]
+    assert r["dias"][19]["saldo"] == 700 and r["dias"][19]["itens"][0]["previsto"]
+    assert r["saldo_previsto_fim"] == 700
+    sem = calendario.dias_do_mes(ls, 2026, 3, contas=[], hoje=date(2026, 3, 15))
+    assert sem["dias"][19]["saldo"] is None
+    p = calendario.projecao(_tres_meses(), 2026, 4, date(2026, 4, 2), saldo_inicio=1000, previstos=prev)
+    assert [x["nome"] for x in p["previstos"]] == ["Presente"]
+    base = calendario.projecao(_tres_meses(), 2026, 4, date(2026, 4, 2), saldo_inicio=1000)
+    assert abs(p["saldo_fim"] - (base["saldo_fim"] - 80)) < 0.01
+    assert p["dias"][9]["saidas"] == base["dias"][9]["saidas"] + 80

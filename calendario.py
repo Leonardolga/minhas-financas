@@ -40,16 +40,24 @@ def saldo_no_dia(contas, lancamentos, dia):
 def _item(l):
     return {"descricao": l["descricao"], "nome": nome_exibicao(l["descricao"]), "categoria": l.get("categoria", ""),
             "valor": float(l["valor"]), "tipo": l["tipo"], "interna": bool(l.get("interna")),
-            "pessoa": l.get("pessoa") or ""}
+            "pessoa": l.get("pessoa") or "", "id": l.get("id"), "categoria_id": l.get("categoria_id"),
+            "conta_id": l.get("conta_id"), "data": _data(l)}
 
 
-def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None):
+def _item_previsto(p):
+    return {"descricao": p["descricao"], "nome": p["descricao"], "categoria": p.get("categoria") or "",
+            "valor": float(p["valor"]), "tipo": p["tipo"], "interna": False, "pessoa": "", "previsto": True,
+            "id": p.get("id"), "data": _data(p), "conta_id": p.get("conta_id")}
+
+
+def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=()):
     """Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
 
     modo "conta": saldo de verdade das contas com saldo informado (só os lançamentos delas mexem no saldo).
     modo "sobra": sem saldo conhecido, começa com o saldo final do mês anterior (tudo o que entrou menos
     tudo o que saiu antes do mês) e soma as entradas e saídas de cada dia.
-    Dias depois de `hoje` ficam com saldo None (ainda não aconteceram)."""
+    Dias depois de `hoje` ficam com saldo None (ainda não aconteceram), a não ser que a pessoa tenha posto
+    entradas ou saídas previstas daqui para a frente: aí eles mostram o saldo previsto (com "projetado")."""
     n = calendar.monthrange(ano, mes)[1]
     inicio = date(ano, mes, 1)
     saldo, usadas = saldo_no_dia(contas, lancamentos, inicio - timedelta(days=1))
@@ -63,28 +71,44 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None):
     por_dia = {}
     for l in do_mes:
         por_dia.setdefault(_data(l).day, []).append(l)
+    # previstos só contam nos dias que ainda não chegaram (depois disso vale o lançamento de verdade)
+    prev_dia = {}
+    for p in previstos:
+        d = _data(p)
+        if d.year == ano and d.month == mes and (hoje is None or d > hoje):
+            prev_dia.setdefault(d.day, []).append(p)
     dias, menor = [], None
+    tot_ent = tot_sai = 0.0
     for d in range(1, n + 1):
         dia = date(ano, mes, d)
         ls = por_dia.get(d, [])
         # o que é entre as próprias contas não é entrada nem gasto de verdade
         entradas = sum(float(l["valor"]) for l in ls if l["tipo"] == "entrada" and not l.get("interna"))
         saidas = sum(float(l["valor"]) for l in ls if l["tipo"] == "saida" and not l.get("interna"))
+        tot_ent += entradas
+        tot_sai += saidas
         if modo == "conta":
             saldo += sum(_sinal(l) for l in ls if l.get("conta_id") in usadas)
         else:
             saldo += entradas - saidas
+        ps = prev_dia.get(d, [])
+        pe = sum(float(p["valor"]) for p in ps if p["tipo"] == "entrada")
+        psai = sum(float(p["valor"]) for p in ps if p["tipo"] == "saida")
+        saldo += pe - psai
         futuro = hoje is not None and dia > hoje
-        s = None if futuro else round(saldo, 2)
+        projetado = futuro and bool(prev_dia)
+        s = None if futuro and not projetado else round(saldo, 2)
         if s is not None and (menor is None or s < menor[1]):
             menor = (dia, s)
-        dias.append({"dia": dia, "entradas": round(entradas, 2), "saidas": round(saidas, 2),
-                     "itens": [_item(l) for l in ls], "saldo": s})
-    feitos = [x["saldo"] for x in dias if x["saldo"] is not None]
+        dias.append({"dia": dia, "entradas": round(entradas + pe, 2), "saidas": round(saidas + psai, 2),
+                     "itens": [_item(l) for l in ls] + [_item_previsto(p) for p in ps], "saldo": s,
+                     "projetado": projetado})
+    feitos = [x["saldo"] for x in dias if x["saldo"] is not None and not x["projetado"]]
+    fim = feitos[-1] if feitos else round(saldo_inicio, 2)
     return {"dias": dias, "modo": modo, "saldo_inicio": round(saldo_inicio, 2),
-            "saldo_fim": feitos[-1] if feitos else round(saldo_inicio, 2), "menor": menor,
-            "entradas": round(sum(x["entradas"] for x in dias), 2),
-            "saidas": round(sum(x["saidas"] for x in dias), 2)}
+            "saldo_fim": fim, "menor": menor,
+            "saldo_previsto_fim": round(saldo, 2) if prev_dia else fim,
+            "entradas": round(tot_ent, 2), "saidas": round(tot_sai, 2)}
 
 
 def meses_base(ano, mes, hoje, n=3):
@@ -109,7 +133,7 @@ def _grupo_saida(categoria, estavel, categorias_fixas):
     return "fixa" if estavel else "variavel"
 
 
-def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=3):
+def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=3, previstos=()):
     """Projeção de (ano, mes) pelos `n` meses anteriores completos.
 
     - O que se repete (mesmo nome em pelo menos 2 dos meses, uma vez por mês) cai no dia de costume,
@@ -117,6 +141,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
       "variavel" (se repete mas o valor muda, como a fatura do cartão) ou "poupanca".
     - O resto dos gastos (dia a dia) entra pela média mensal, espalhado igual pelos dias.
     - Entradas que não se repetem ficam de fora (não dá para contar com elas).
+    - O que a pessoa pôs no calendário para o mês (previstos) entra no dia escolhido, grupo "previsto".
     Devolve None se não há nenhum lançamento nos meses de base."""
     base = meses_base(ano, mes, hoje, n)
     ls = [l for l in lancamentos if (_data(l).year, _data(l).month) in base and not l.get("interna")]
@@ -176,10 +201,14 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     for l in soltas_saida:
         por_cat[l.get("categoria", "")] = por_cat.get(l.get("categoria", ""), 0.0) + float(l["valor"]) / n_meses
     por_dia_var = dia_a_dia / n_dias
+    prev = [{"dia": _data(p).day, "nome": p["descricao"], "categoria": p.get("categoria") or "",
+             "valor": round(float(p["valor"]), 2), "tipo": p["tipo"], "grupo": "previsto", "previsto": True,
+             "id": p.get("id")}
+            for p in previstos if _data(p).year == ano and _data(p).month == mes]
 
     saldo, dias, menor, negativo_em = float(saldo_inicio), [], None, None
     for d in range(1, n_dias + 1):
-        hoje_itens = [r for r in recorrentes if r["dia"] == d]
+        hoje_itens = [r for r in recorrentes + prev if r["dia"] == d]
         entradas = sum(r["valor"] for r in hoje_itens if r["tipo"] == "entrada")
         saidas = sum(r["valor"] for r in hoje_itens if r["tipo"] == "saida") + por_dia_var
         saldo += entradas - saidas
@@ -194,13 +223,15 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     def soma(grupo):
         return round(sum(r["valor"] for r in recorrentes if r["grupo"] == grupo), 2)
 
-    entradas = soma("entrada")
+    prev_ent = round(sum(r["valor"] for r in prev if r["tipo"] == "entrada"), 2)
+    prev_sai = round(sum(r["valor"] for r in prev if r["tipo"] == "saida"), 2)
+    entradas = round(soma("entrada") + prev_ent, 2)
     var_recorrente = soma("variavel")
     return {
         "ano": ano, "mes": mes, "base": com_dados, "dias": dias, "recorrentes": recorrentes,
         "entradas": entradas, "fixas": soma("fixa"), "variaveis_recorrentes": var_recorrente,
         "dia_a_dia": round(dia_a_dia, 2), "variaveis": round(var_recorrente + dia_a_dia, 2),
-        "poupanca": soma("poupanca"),
+        "poupanca": soma("poupanca"), "previstos": prev, "previstos_saidas": prev_sai,
         "dia_a_dia_por_categoria": sorted(((c, round(v, 2)) for c, v in por_cat.items()), key=lambda x: -x[1]),
         "outras_entradas_media": round(sum(float(l["valor"]) for l in soltas_entrada) / n_meses, 2),
         "saldo_inicio": round(float(saldo_inicio), 2), "saldo_fim": round(saldo, 2),
@@ -236,7 +267,7 @@ def html_grade(dias, hoje=None, escolhido=None, projetado=False):
             classes.append("cal-hoje")
         if escolhido and d == escolhido:
             classes.append("cal-escolhido")
-        if projetado:
+        if projetado or x.get("projetado"):
             classes.append("cal-proj")
         linhas = [f'<div class="cal-num">{d.day}</div>']
         if x["entradas"]:
@@ -246,13 +277,15 @@ def html_grade(dias, hoje=None, escolhido=None, projetado=False):
         if x["saldo"] is not None:
             cor = "cal-pos" if x["saldo"] >= 0 else "cal-neg"
             linhas.append(f'<div class="cal-saldo {cor}">{_curto(x["saldo"])}</div>')
-        celulas.append(f'<div class="{" ".join(classes)}">{"".join(linhas)}</div>')
+        celulas.append(f'<div class="{" ".join(classes)}" data-dia="{d.isoformat()}" title="Ver {d:%d/%m}">'
+                       f'{"".join(linhas)}</div>')
     cab = "".join(f'<div class="cal-sem">{s}</div>' for s in SEMANA)
     return f"""<style>
 .cal-grade {{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px; font-size:0.85rem;}}
 .cal-sem {{text-align:center; font-weight:600; opacity:.7; padding:2px 0;}}
 .cal-dia {{border:1px solid rgba(128,128,128,.3); border-radius:8px; padding:4px 6px; min-height:84px;
-  display:flex; flex-direction:column; gap:1px; line-height:1.2;}}
+  display:flex; flex-direction:column; gap:1px; line-height:1.2; cursor:pointer;}}
+.cal-dia:hover {{background:rgba(37,125,224,.08);}}
 .cal-proj {{border-style:dashed;}}
 .cal-hoje {{border:2px solid #257de0;}}
 .cal-escolhido {{box-shadow:0 0 0 2px #f47230;}}

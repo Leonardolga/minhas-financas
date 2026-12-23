@@ -55,6 +55,18 @@ class Regra {
   const Regra(this.id, this.padrao, this.categoriaId, this.categoria, [this.automatica = 0]);
 }
 
+/// Entrada ou saída que a pessoa espera num dia que ainda não chegou (Calendário).
+class Previsto {
+  final int? id;
+  final DateTime data;
+  final String descricao, tipo, categoria;
+  final double valor;
+  final int? contaId;
+  const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
+      this.categoria = '', this.contaId});
+  double get comSinal => tipo == 'entrada' ? valor : -valor;
+}
+
 class Conta {
   final int? id;
   final String nome, banco, numero;
@@ -185,6 +197,7 @@ class Banco {
       if (de < 3) await _v3(db);
       if (de < 4) await _v4(db);
       if (de < 5) await _v5(db);
+      if (de < 6) await _v6(db);
     });
     await _sincronizarRegrasNovas(db);
     final b = _abertos[arquivo] = Banco._(db);
@@ -192,7 +205,7 @@ class Banco {
     return b;
   }
 
-  static const versaoBanco = 5;
+  static const versaoBanco = 6;
 
   /// Versão 2: importação (chave para não repetir), faturas do cartão, orçamento, metas e calculadora.
   static Future<void> _v2(Database db) async {
@@ -284,7 +297,40 @@ class Banco {
     await _v3(db);
     await _v4(db);
     await _v5(db);
+    await _v6(db);
   }
+
+  // ---------------------------------------------------------------- previstos (calendário)
+  /// Entradas e saídas que a pessoa pôs no calendário para dias que ainda não chegaram.
+  Future<List<Previsto>> previstos({int? contaId}) async => [
+        for (final r in await db.query('previstos',
+            where: contaId == null ? null : 'conta_id = ?', whereArgs: contaId == null ? null : [contaId],
+            orderBy: 'data, id'))
+          Previsto(
+              id: r['id'] as int,
+              data: DateTime.parse(r['data'] as String),
+              descricao: r['descricao'] as String,
+              valor: (r['valor'] as num).toDouble(),
+              tipo: r['tipo'] as String,
+              categoria: r['categoria'] as String? ?? '',
+              contaId: r['conta_id'] as int?)
+      ];
+
+  Future<int> salvarPrevisto(Previsto p) async {
+    if (p.descricao.trim().isEmpty) throw ArgumentError('Diga o que é, por exemplo: Salário, Conta de luz.');
+    if (p.valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
+    final m = {
+      'data': _iso(p.data), 'descricao': p.descricao.trim(), 'valor': (p.valor * 100).round() / 100,
+      'tipo': p.tipo, 'categoria': p.categoria, 'conta_id': p.contaId,
+    };
+    if (p.id != null) {
+      await db.update('previstos', m, where: 'id = ?', whereArgs: [p.id]);
+      return p.id!;
+    }
+    return db.insert('previstos', m);
+  }
+
+  Future<void> excluirPrevisto(int id) => db.delete('previstos', where: 'id = ?', whereArgs: [id]);
 
   // ---------------------------------------------------------------- categorias
   /// Lê os emojis escolhidos pela pessoa (iconeCategoria passa a usá-los em todas as telas).
@@ -1075,6 +1121,13 @@ class Banco {
       (await resumo(d.year, d.month)).saidasPorCategoria.forEach((k, v) => soma[k] = (soma[k] ?? 0) + v);
     }
     return soma.map((k, v) => MapEntry(k, v / 3));
+  }
+
+  /// Versão 6: entradas e saídas previstas no calendário (dias que ainda não chegaram).
+  static Future<void> _v6(Database db) async {
+    await db.execute('CREATE TABLE IF NOT EXISTS previstos (id INTEGER PRIMARY KEY, data TEXT NOT NULL, '
+        "descricao TEXT NOT NULL, valor REAL NOT NULL, tipo TEXT NOT NULL, categoria TEXT NOT NULL DEFAULT '', "
+        'conta_id INTEGER)');
   }
 
   /// Versão 5: emoji escolhido pela pessoa para cada categoria (vazio = o app escolhe pelo nome).

@@ -34,6 +34,9 @@ def dados_para_celular(con):
     d["lancamentos"] = _linhas(
         con, "SELECT id, data, descricao, valor, tipo, categoria_id, chave_importacao AS chave, origem, forma,"
              " pessoa, conta_id, par_id FROM lancamentos WHERE valor > 0")
+    tem_prev = con.execute("SELECT 1 FROM sqlite_master WHERE name = 'previstos'").fetchone()
+    d["previstos"] = _linhas(con, "SELECT id, data, descricao, valor, tipo, categoria, conta_id FROM previstos") \
+        if tem_prev else []
     d["faturas"] = _linhas(con, "SELECT id, banco, COALESCE(cartao, '') AS cartao, vencimento, emissao,"
                                 " total_fatura AS total FROM faturas")
     d["fatura_itens"] = _linhas(con, "SELECT id, fatura_id, data, descricao, valor, COALESCE(parcela, '') AS parcela,"

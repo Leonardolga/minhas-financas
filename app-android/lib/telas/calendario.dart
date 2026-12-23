@@ -1,10 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../banco.dart';
 import '../calendario.dart';
 import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
 import 'comum.dart';
+import 'editar.dart';
 
 const _semana = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
 const _grupos = {
@@ -69,9 +71,6 @@ class _TelaCalendarioState extends State<TelaCalendario> {
   List<Widget> _mes(BuildContext context, MesCalendario cal) {
     final hoje = DateTime.now();
     final comMov = cal.dias.where((d) => d.itens.isNotEmpty).toList();
-    if (comMov.isEmpty && cal.entradas == 0 && cal.saidas == 0) {
-      return [const Vazio('📅', 'Nenhum lançamento neste mês', 'Importe o extrato ou anote um gasto para ver o calendário.')];
-    }
     final hojeD = DateTime(hoje.year, hoje.month, hoje.day);
     final escolhido = _dia ??
         (comMov.any((d) => d.dia == hojeD) ? hojeD : (comMov.isNotEmpty ? comMov.last.dia : cal.dias.first.dia));
@@ -96,12 +95,13 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         _Aviso('O saldo ficou negativo no mês. O pior dia foi ${_dm(cal.menor!.$1)} (${brl(cal.menor!.$2)}).'),
       const SizedBox(height: 12),
       Text('${_dm(escolhido)} · ${_diaSemana(escolhido)}', style: Theme.of(context).textTheme.titleMedium),
-      if (doDia.itens.isEmpty)
+      if (doDia.itens.isEmpty && doDia.postos.isEmpty)
         const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nada entrou nem saiu neste dia.')),
       for (final l in doDia.itens)
         ListTile(
           dense: true,
           contentPadding: EdgeInsets.zero,
+          onTap: () => abrirEditor(context, EstadoScope.of(context), l),
           title: Text((l.pessoa ?? '').isNotEmpty
               ? 'PIX ${l.tipo == 'entrada' ? 'de' : 'para'} ${l.pessoa}'
               : nomeCurto(l.descricao), maxLines: 2, overflow: TextOverflow.ellipsis),
@@ -110,9 +110,128 @@ class _TelaCalendarioState extends State<TelaCalendario> {
               style: TextStyle(
                   fontWeight: FontWeight.w600, color: l.tipo == 'entrada' ? corEntrada(context) : null)),
         ),
+      for (final p in doDia.postos) _linhaPrevisto(context, p),
       if (doDia.saldo != null)
-        Text('$rotulo no fim do dia: ${brl(doDia.saldo!)}', style: Theme.of(context).textTheme.bodySmall),
+        Text('$rotulo no fim do dia${doDia.projetado ? ' (previsto)' : ''}: ${brl(doDia.saldo!)}',
+            style: Theme.of(context).textTheme.bodySmall),
+      const SizedBox(height: 8),
+      _botaoAdicionar(context, escolhido, real: !escolhido.isAfter(hojeD)),
+      if (doDia.itens.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text('Toque num lançamento para mudar ou excluir.', style: Theme.of(context).textTheme.bodySmall),
+        ),
     ];
+  }
+
+  Widget _linhaPrevisto(BuildContext context, Previsto p) => ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: const Text('🗓️', style: TextStyle(fontSize: 20)),
+        title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text('Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
+        trailing: Text(brl(p.comSinal),
+            style: TextStyle(fontWeight: FontWeight.w600, color: p.tipo == 'entrada' ? corEntrada(context) : null)),
+        onTap: () => _editarPrevisto(context, p.data, p),
+      );
+
+  Widget _botaoAdicionar(BuildContext context, DateTime dia, {required bool real}) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FilledButton.tonalIcon(
+            icon: const Icon(Icons.add),
+            label: FittedBox(child: Text('Adicionar entrada ou saída em ${_dm(dia)}', maxLines: 1)),
+            onPressed: () => real
+                ? abrirEditor(context, EstadoScope.of(context), null, dia)
+                : _editarPrevisto(context, dia),
+          ),
+          if (!real)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Dia que ainda não chegou: fica como previsto. Entra no saldo do calendário, mas não nos '
+                  'totais do mês.', style: Theme.of(context).textTheme.bodySmall),
+            ),
+        ],
+      );
+
+  /// Novo previsto (sem [atual]) ou mudar/excluir um que já existe.
+  Future<void> _editarPrevisto(BuildContext context, DateTime dia, [Previsto? atual]) async {
+    final e = EstadoScope.of(context);
+    var tipo = atual?.tipo ?? 'saida';
+    var data = atual?.data ?? dia;
+    final valor = TextEditingController(text: atual == null ? '' : brl(atual.valor).replaceAll('R\$', '').trim());
+    final desc = TextEditingController(text: atual?.descricao ?? '');
+    var cats = await e.banco.categorias(tipo);
+    String? cat = atual?.categoria;
+    if (!context.mounted) return;
+    final r = await showDialog<String>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          scrollable: true,
+          title: Text(atual == null ? 'Previsto em ${_dm(data)}' : 'Mudar previsto'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SegmentedButton<String>(
+              segments: const [
+                ButtonSegment(value: 'saida', label: Text('Saída')),
+                ButtonSegment(value: 'entrada', label: Text('Entrada')),
+              ],
+              selected: {tipo},
+              showSelectedIcon: false,
+              onSelectionChanged: (v) async {
+                final novas = await e.banco.categorias(v.first);
+                set(() {
+                  tipo = v.first;
+                  cats = novas;
+                  cat = null;
+                });
+              },
+            ),
+            TextField(
+                controller: valor,
+                autofocus: atual == null,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Valor', prefixText: 'R\$ ')),
+            TextField(
+                controller: desc,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(labelText: 'O que é', hintText: 'Ex.: conserto do carro, 13º')),
+            DropdownButtonFormField<String>(
+              isExpanded: true,
+              initialValue: cats.any((k) => k.nome == cat) ? cat : null,
+              decoration: const InputDecoration(labelText: 'Categoria'),
+              items: [for (final k in cats) DropdownMenuItem(value: k.nome, child: Text('${k.icone} ${k.nome}'))],
+              onChanged: (v) => cat = v,
+            ),
+            TextButton.icon(
+              icon: const Icon(Icons.event),
+              label: Text('Dia: ${_dm(data)}'),
+              onPressed: () async {
+                final d = await showDatePicker(
+                    context: c, initialDate: data, firstDate: DateTime(2000), lastDate: DateTime(2100));
+                if (d != null) set(() => data = d);
+              },
+            ),
+          ]),
+          actions: [
+            if (atual != null) TextButton(onPressed: () => Navigator.pop(c, 'excluir'), child: const Text('Excluir')),
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, 'salvar'), child: const Text('Salvar')),
+          ],
+        ),
+      ),
+    );
+    try {
+      if (r == 'excluir') await e.banco.excluirPrevisto(atual!.id!);
+      if (r == 'salvar') {
+        await e.banco.salvarPrevisto(Previsto(
+            id: atual?.id, data: data, descricao: desc.text, valor: lerValor(valor.text) ?? 0, tipo: tipo,
+            categoria: cat ?? '', contaId: atual?.contaId ?? e.contaId));
+      }
+      if (r != null) e.mudou();
+    } catch (erro) {
+      if (context.mounted) avisar(context, erro is ArgumentError ? erro.message.toString() : erro);
+    }
   }
 
   List<Widget> _proj(BuildContext context, MesCalendario cal, Projecao? p) {
@@ -145,8 +264,18 @@ class _TelaCalendarioState extends State<TelaCalendario> {
       _Grade(p.dias, projetado: true, escolhido: _dia, aoTocar: (d) => setState(() => _dia = d)),
       Padding(
         padding: const EdgeInsets.only(top: 4),
-        child: Text('É uma projeção: nada disso aconteceu ainda. O ponto marca os dias com conta prevista.', style: tema.bodySmall),
+        child: Text('É uma projeção: nada disso aconteceu ainda. O ponto marca os dias com conta prevista. '
+            'Sabe de algo que vai entrar ou sair? Toque no dia e adicione.', style: tema.bodySmall),
       ),
+      if (_dia != null && _dia!.month == p.mes) ...[
+        const SizedBox(height: 8),
+        Text('${_dm(_dia!)} · ${_diaSemana(_dia!)}', style: tema.titleMedium),
+        for (final x in p.dias.firstWhere((d) => d.dia.day == _dia!.day).postos) _linhaPrevisto(context, x),
+        Text('Saldo previsto no fim do dia: ${brl(p.dias.firstWhere((d) => d.dia.day == _dia!.day).saldo ?? 0)}',
+            style: tema.bodySmall),
+        const SizedBox(height: 4),
+        _botaoAdicionar(context, _dia!, real: false),
+      ],
       const SizedBox(height: 12),
       Text('O que deve cair em cada dia', style: tema.titleMedium),
       Text('🔒 Fixa: quase o mesmo valor todo mês. 🔀 Variável: se repete, mas o valor muda.', style: tema.bodySmall),
@@ -163,6 +292,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
               style: TextStyle(
                   fontWeight: FontWeight.w600, color: r.tipo == 'entrada' ? corEntrada(context) : null)),
         ),
+      for (final x in p.postos) _linhaPrevisto(context, x),
       if (p.diaADia > 0)
         ListTile(
           dense: true,

@@ -579,7 +579,7 @@ Future<Fatura> lerFatura(Uint8List pdf, [String nome = '']) async {
   if (n.endsWith('.csv') || n.endsWith('.txt') || !ehPdf) {
     try {
       return lerFaturaCsv(decodificar(pdf), nome);
-    } on FormatException catch (erro) {
+    } on FormatException {
       var extrato = false; // não é fatura que eu conheça: se abre como extrato, avisa
       try {
         extrato = (await lerExtrato(nome.isEmpty ? 'arquivo.csv' : nome, pdf)).transacoes.isNotEmpty;

@@ -21,6 +21,7 @@ String curtoCal(double v) {
   final s = v < 0 ? '−' : '';
   final a = v.abs();
   if (a >= 1000) return '$s${(a / 1000).toStringAsFixed(1).replaceAll('.', ',')} mil';
+  if (a < 10 && a.roundToDouble() != a) return '$s${a.toStringAsFixed(2).replaceAll('.', ',')}'; // centavos
   return '$s${a.toStringAsFixed(0)}';
 }
 
@@ -68,6 +69,55 @@ class _TelaCalendarioState extends State<TelaCalendario> {
     );
   }
 
+  Future<void> _informarSaldo(BuildContext context) async {
+    final e = EstadoScope.of(context);
+    final contas = await e.banco.contas();
+    if (!context.mounted) return;
+    if (contas.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Importe um extrato primeiro: cada extrato fica ligado a uma conta.')));
+      return;
+    }
+    var conta = contas.firstWhere((c) => c.id == e.contaId, orElse: () => contas.first);
+    final valor = TextEditingController();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          scrollable: true,
+          title: const Text('Saldo de hoje'),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (contas.length > 1)
+              DropdownButton<Conta>(
+                  isExpanded: true,
+                  value: conta,
+                  items: [for (final x in contas) DropdownMenuItem(value: x, child: Text(x.nome))],
+                  onChanged: (x) => set(() => conta = x ?? conta)),
+            TextField(
+                controller: valor,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                decoration: const InputDecoration(labelText: 'Quanto tem hoje nela', prefixText: 'R\$ ')),
+            const SizedBox(height: 8),
+            Text('Coloque o saldo que aparece agora no app do banco. O calendário calcula os outros dias a partir dele.',
+                style: Theme.of(c).textTheme.bodySmall),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Salvar')),
+          ],
+        ),
+      ),
+    );
+    final v = lerValor(valor.text);
+    if (ok != true || v == null) return;
+    final h = DateTime.now();
+    await e.banco.salvarConta(Conta(
+        id: conta.id, nome: conta.nome, banco: conta.banco, numero: conta.numero, saldo: v,
+        saldoData: DateTime(h.year, h.month, h.day)));
+    e.mudou();
+  }
+
   List<Widget> _mes(BuildContext context, MesCalendario cal) {
     final hoje = DateTime.now();
     final comMov = cal.dias.where((d) => d.itens.isNotEmpty).toList();
@@ -87,8 +137,17 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         child: Text(
             cal.saldoDaConta
                 ? 'Embaixo de cada dia: o saldo da conta no fim do dia (verde positivo, vermelho negativo). Toque num dia para ver os lançamentos.'
-                : 'Sem o saldo do banco, o mês começa com o saldo final do mês anterior (${brl(cal.saldoInicio)}) e cada dia mostra o saldo no fim do dia. Toque num dia para ver os lançamentos.',
+                : 'O app ainda não sabe o saldo de verdade da conta. Por isso o mês começa com ${brl(cal.saldoInicio)}, '
+                    'que é tudo o que entrou menos tudo o que saiu nos lançamentos anteriores, e pode não bater com o '
+                    'banco. Informe o saldo de hoje (ou importe o extrato em OFX ou PDF do Itaú ou do BB).',
             style: Theme.of(context).textTheme.bodySmall),
+      ),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+            onPressed: () => _informarSaldo(context),
+            icon: const Icon(Icons.account_balance),
+            label: const Text('Informar o saldo de hoje da conta')),
       ),
       _Grade(cal.dias, hoje: hojeD, escolhido: escolhido, aoTocar: (d) => setState(() => _dia = d)),
       if (cal.menor != null && cal.menor!.$2 < 0)

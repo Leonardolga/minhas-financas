@@ -2,6 +2,7 @@
 from datetime import date
 
 import calendario
+import importador
 
 
 def L(d, desc, valor, tipo="saida", cat="Outras despesas", conta=1, pessoa="", interna=0):
@@ -37,7 +38,7 @@ def test_dias_futuros_sem_saldo_e_entre_contas_nao_conta_como_gasto():
     ls = [L(date(2026, 3, 2), "TRANSF ENTRE CONTAS", 200, cat="Transferência entre contas", interna=1)]
     r = calendario.dias_do_mes(ls, 2026, 3, contas=[], hoje=date(2026, 3, 15))
     assert r["dias"][1]["saidas"] == 0 and r["dias"][1]["itens"][0]["interna"]
-    assert r["dias"][14]["saldo"] == 0 and r["dias"][15]["saldo"] is None
+    assert r["dias"][14]["saldo"] == 0 and r["dias"][15]["saldo"] == 0 and r["dias"][15]["projetado"] and not r["dias"][14]["projetado"]
 
 
 def test_meses_base_pula_o_mes_de_hoje():
@@ -131,9 +132,28 @@ def test_previstos_entram_nos_dias_que_ainda_nao_chegaram():
     assert r["dias"][19]["saldo"] == 700 and r["dias"][19]["itens"][0]["previsto"]
     assert r["saldo_previsto_fim"] == 700
     sem = calendario.dias_do_mes(ls, 2026, 3, contas=[], hoje=date(2026, 3, 15))
-    assert sem["dias"][19]["saldo"] is None
+    assert sem["dias"][19]["saldo"] == 1000 and sem["dias"][19]["projetado"]
     p = calendario.projecao(_tres_meses(), 2026, 4, date(2026, 4, 2), saldo_inicio=1000, previstos=prev)
     assert [x["nome"] for x in p["previstos"]] == ["Presente"]
     base = calendario.projecao(_tres_meses(), 2026, 4, date(2026, 4, 2), saldo_inicio=1000)
     assert abs(p["saldo_fim"] - (base["saldo_fim"] - 80)) < 0.01
     assert p["dias"][9]["saidas"] == base["dias"][9]["saidas"] + 80
+
+
+def test_valor_pequeno_mostra_centavos():
+    assert calendario._curto(0.03) == "0,03"
+    assert calendario._curto(-2.5) == "−2,50"
+    assert calendario._curto(85.4) == "85"
+    assert calendario._curto(1234) == "1,2 mil"
+
+
+def test_itau_pdf_le_o_saldo_do_dia_mais_recente():
+    texto = ("Data Lançamentos Descrição Valor (R$) Saldo (R$)\n"
+             "05/03/2026 1.200,00\n"
+             "05/03/2026 PIX ENVIADO FULANO -50,00\n"
+             "04/03/2026 1.250,00\n"
+             "04/03/2026 SALARIO EMPRESA X 1.000,00\n"
+             "03/03/2026 250,00\n")
+    ex = importador.ler_itau_pdf(texto)
+    assert len(ex.transacoes) == 2
+    assert ex.saldo == 1200 and ex.saldo_data == date(2026, 3, 5)

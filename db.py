@@ -537,6 +537,13 @@ class Banco:
                             " AND (saldo_data IS NULL OR saldo_data <= ?)",
                             (round(saldo, 2), saldo_data, conta_id, saldo_data))
 
+    def definir_saldo_conta(self, conta_id, saldo, saldo_data):
+        """Saldo informado à mão (ex.: o que aparece hoje no app do banco). Vale mesmo se for mais antigo
+        que o do último extrato: a pessoa está corrigindo."""
+        with self._conexao() as con:
+            con.execute("UPDATE contas SET saldo = ?, saldo_data = ? WHERE id = ?",
+                        (round(float(saldo), 2), saldo_data, conta_id))
+
     def excluir_conta(self, conta_id):
         """Só apaga a conta; os lançamentos continuam, sem conta."""
         with self._conexao() as con:

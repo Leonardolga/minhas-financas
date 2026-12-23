@@ -69,6 +69,7 @@ def normalizar(txt):
 def ler_itau_pdf(texto):
     linhas = texto.splitlines()
     transacoes, atual, dentro = [], None, False
+    saldos = {}  # dia -> saldo no fim do dia (linha só com data e valor, coluna "Saldo (R$)")
     periodo_fim = None
     m = RE_PERIODO.search(texto)
     if m:
@@ -107,7 +108,9 @@ def ler_itau_pdf(texto):
             atual = None
             resto = md.group(2).strip()
             if not resto or RE_SO_VALOR.match(resto):
-                continue  # linha de saldo do dia
+                if resto:  # linha de saldo do dia
+                    saldos[datetime.strptime(md.group(1), "%d/%m/%Y").date()] = valor_br(resto)
+                continue
             mv = RE_VALOR_FINAL.search(" " + resto)
             if not mv:
                 continue
@@ -121,7 +124,11 @@ def ler_itau_pdf(texto):
     fechar()
     if periodo_fim:  # segurança: nada depois do fim do período do extrato
         transacoes = [t for t in transacoes if t.data <= periodo_fim]
-    return Extrato("Itaú", transacoes, periodo_fim, titular_itau(texto), valores_poupanca)
+    ex = Extrato("Itaú", transacoes, periodo_fim, titular_itau(texto), valores_poupanca)
+    if saldos:  # o saldo do dia mais recente vira o saldo da conta (o calendário anda a partir dele)
+        ex.saldo_data = max(saldos)
+        ex.saldo = saldos[ex.saldo_data]
+    return ex
 
 
 # ---------------- Banco do Brasil (PDF de conta corrente) ----------------

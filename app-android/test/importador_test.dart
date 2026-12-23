@@ -60,6 +60,8 @@ Data Lançamentos Valor (R\$)
 10/12/2026 TRANSFERENCIA 1234.56789-0/500 -300,00''';
     final e = lerItauPdf(texto);
     expect(e.transacoes.length, 2);
+    expect(e.saldo, 1150); // saldo do dia mais recente
+    expect(e.saldoData, DateTime(2026, 12, 3));
     expect(e.transacoes.first.descricao, 'PIX ENVIADO FULANO continuação da descrição');
     expect(e.valoresPoupanca, {300.0});
   });

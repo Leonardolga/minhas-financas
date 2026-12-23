@@ -56,8 +56,8 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=()):
     modo "conta": saldo de verdade das contas com saldo informado (só os lançamentos delas mexem no saldo).
     modo "sobra": sem saldo conhecido, começa com o saldo final do mês anterior (tudo o que entrou menos
     tudo o que saiu antes do mês) e soma as entradas e saídas de cada dia.
-    Dias depois de `hoje` ficam com saldo None (ainda não aconteceram), a não ser que a pessoa tenha posto
-    entradas ou saídas previstas daqui para a frente: aí eles mostram o saldo previsto (com "projetado")."""
+    Dias depois de `hoje` ainda não aconteceram: mostram o saldo previsto ("projetado"), que é o saldo de hoje
+    mais as entradas e saídas previstas que a pessoa colocou daqui para a frente."""
     n = calendar.monthrange(ano, mes)[1]
     inicio = date(ano, mes, 1)
     saldo, usadas = saldo_no_dia(contas, lancamentos, inicio - timedelta(days=1))
@@ -96,9 +96,9 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=()):
         psai = sum(float(p["valor"]) for p in ps if p["tipo"] == "saida")
         saldo += pe - psai
         futuro = hoje is not None and dia > hoje
-        projetado = futuro and bool(prev_dia)
-        s = None if futuro and not projetado else round(saldo, 2)
-        if s is not None and (menor is None or s < menor[1]):
+        projetado = futuro
+        s = round(saldo, 2)
+        if menor is None or s < menor[1]:
             menor = (dia, s)
         dias.append({"dia": dia, "entradas": round(entradas + pe, 2), "saidas": round(saidas + psai, 2),
                      "itens": [_item(l) for l in ls] + [_item_previsto(p) for p in ps], "saldo": s,
@@ -107,7 +107,7 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=()):
     fim = feitos[-1] if feitos else round(saldo_inicio, 2)
     return {"dias": dias, "modo": modo, "saldo_inicio": round(saldo_inicio, 2),
             "saldo_fim": fim, "menor": menor,
-            "saldo_previsto_fim": round(saldo, 2) if prev_dia else fim,
+            "saldo_previsto_fim": round(saldo, 2),
             "entradas": round(tot_ent, 2), "saidas": round(tot_sai, 2)}
 
 
@@ -249,6 +249,8 @@ def _curto(v):
     v = abs(v)
     if v >= 1000:
         return f"{sinal}{v / 1000:.1f} mil".replace(".", ",")
+    if v < 10 and round(v) != v:  # centavos: "+0,03" em vez de "+0"
+        return f"{sinal}{v:.2f}".replace(".", ",")
     return f"{sinal}{v:.0f}"
 
 

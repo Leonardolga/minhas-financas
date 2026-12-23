@@ -57,7 +57,9 @@ void main() {
     expect(r.dias[4].saldo, 300);
     expect(r.dias[5].saidas, 0); // entre as próprias contas não é gasto
     expect(r.dias[14].saldo, 300);
-    expect(r.dias[15].saldo, isNull);
+    expect(r.dias[15].saldo, 300);
+    expect(r.dias[15].projetado, isTrue);
+    expect(r.dias[14].projetado, isFalse);
   });
 
   test('meses de base pulam o mês de hoje', () {
@@ -143,7 +145,7 @@ void main() {
     expect(r.dias[19].saldo, 700);
     expect(r.dias[19].postos.single.descricao, 'Conserto do carro');
     expect(r.saldoPrevistoFim, 700);
-    expect(diasDoMes(ls, 2026, 3, const [], hoje: DateTime(2026, 3, 15)).dias[19].saldo, isNull);
+    expect(diasDoMes(ls, 2026, 3, const [], hoje: DateTime(2026, 3, 15)).dias[19].saldo, 1000); // sem previsto: o saldo de hoje segue
     final base = projecao(tresMeses(), 2026, 4, DateTime(2026, 4, 2), saldoInicio: 1000)!;
     final p = projecao(tresMeses(), 2026, 4, DateTime(2026, 4, 2), saldoInicio: 1000, previstos: prev)!;
     expect(p.postos.map((x) => x.descricao), ['Presente']);

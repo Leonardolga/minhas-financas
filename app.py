@@ -1723,9 +1723,57 @@ def _form_previsto(b, chave, dia, atual=None, real=False):
             except ValueError as e:
                 st.error(str(e))
 
+def informar_saldo(b, contas, hoje):
+    """Popover para a pessoa dizer quanto tem hoje na conta (o que o app do banco mostra)."""
+    with st.popover("🏦 Informar o saldo de hoje da conta"):
+        if not contas:
+            st.write("Importe um extrato primeiro: cada extrato fica ligado a uma conta.")
+            return
+        nomes = {c["id"]: c["nome"] for c in contas}
+        with st.form("form_saldo_hoje", border=False):
+            conta = st.selectbox("Conta", list(nomes), format_func=nomes.get)
+            valor = st.number_input("Quanto tem hoje nela (R$)", value=None, step=10.0, format="%.2f",
+                                    placeholder="Ex.: 1250,00", help="Pode ser negativo, se estiver no cheque especial.")
+            if st.form_submit_button("Salvar", type="primary"):
+                if valor is None:
+                    st.error("Digite o saldo.")
+                else:
+                    b.definir_saldo_conta(conta, valor, hoje.isoformat())
+                    st.toast(f"Saldo de {nomes[conta]} guardado.", icon="✅")
+                    st.rerun()
+        st.caption("Coloque o saldo que aparece agora no app do banco. O calendário calcula os outros dias a "
+                   "partir dele, com os lançamentos importados.")
+
+
+def buscar_saldos_guardados(b):
+    """Uma vez por perfil: lê o saldo dos extratos já guardados (ex.: PDF do Itaú, que passou a ter o saldo
+    lido na 1.35) e guarda na conta, para o calendário usar o saldo de verdade."""
+    if b.obter_config("saldos_guardados_lidos") == "1":
+        return
+    if all(c["saldo"] is not None for c in b.listar_contas()):
+        b.definir_config("saldos_guardados_lidos", "1")
+        return
+    pasta = perfil_atual().extratos
+    with st.spinner("Lendo o saldo dos extratos guardados…"):
+        for caminho in cofre.listar(pasta):
+            if "Cartão" in caminho.name:
+                continue
+            try:
+                ex = importador.ler_extrato(cofre.nome_real(caminho).name, cofre.ler(caminho, chave_atual()))
+            except Exception:  # arquivo que não dá para ler: segue com os outros
+                continue
+            if ex.saldo is None or not ex.saldo_data:
+                continue
+            conta = b.conta_do_extrato(ex.banco, ex.numero)
+            if conta:
+                b.preparar_conta(conta, "", ex.saldo, ex.saldo_data.isoformat())
+    b.definir_config("saldos_guardados_lidos", "1")
+
+
 def pagina_calendario():
     b = banco()
     cabecalho("calendario", "Calendário")
+    buscar_saldos_guardados(b)
     ano, mes = periodo()
     hoje = date.today()
     lancs = b.listar_lancamentos()
@@ -1752,22 +1800,23 @@ def pagina_calendario():
                   brl(cal["saldo_fim"]), border=True,
                   delta="negativo" if cal["saldo_fim"] < 0 else None, delta_color="inverse", delta_arrow="off")
         if cal["modo"] == "sobra":
-            st.caption(f"Sem o saldo do banco, o mês começa com o **saldo final do mês anterior** "
-                       f"({brl(cal['saldo_inicio'])}: tudo o que entrou menos tudo o que saiu antes deste mês) e cada "
-                       "quadrinho mostra o saldo no fim do dia. Importe o extrato em OFX (ou o PDF do Banco do "
-                       "Brasil) para usar o saldo de verdade da conta. **Clique num dia** para ver, editar ou adicionar "
-                       "lançamentos.")
+            st.warning(f"O app ainda não sabe o saldo de verdade da conta. Por isso o mês começa com "
+                       f"{brl(cal['saldo_inicio'])}, que é tudo o que entrou menos tudo o que saiu nos lançamentos "
+                       "anteriores, e pode não bater com o banco. Informe o saldo de hoje no botão abaixo (ou "
+                       "importe o extrato em OFX ou PDF do Itaú ou do Banco do Brasil, que trazem o saldo).",
+                       icon="🏦")
         else:
             st.caption("Embaixo de cada dia: o **saldo da conta** no fim do dia, em verde quando positivo e "
                        "em vermelho quando negativo. **Clique num dia** para ver, editar ou adicionar lançamentos.")
+        informar_saldo(b, contas, hoje)
         com_mov = [x["dia"] for x in cal["dias"] if x["itens"]]
         k = f"cal_dia_{ano}_{mes}"
         padrao = hoje if (hoje.year, hoje.month) == (ano, mes) else (com_mov[-1] if com_mov else date(ano, mes, 1))
         escolhido = st.session_state.get(k, padrao)
         grade_clicavel(calendario.html_grade(cal["dias"], hoje=hoje, escolhido=escolhido), k, f"grade_{k}")
         if any(x.get("projetado") for x in cal["dias"]):
-            st.caption("Quadrinhos tracejados = dias que ainda não chegaram, com o saldo **previsto** pelo que você "
-                       f"colocou no calendário (fim do mês: {brl(cal['saldo_previsto_fim'])}).")
+            st.caption("Quadrinhos tracejados = dias que ainda não chegaram: o saldo de hoje mais o que você "
+                       f"colocou como previsto no calendário (fim do mês: {brl(cal['saldo_previsto_fim'])}).")
         if cal["menor"] and cal["menor"][1] < 0:
             st.error(f"O saldo fica negativo no mês. O pior dia é **{cal['menor'][0]:%d/%m}** "
                      f"({brl(cal['menor'][1])}).", icon="🔴")
@@ -2934,6 +2983,9 @@ def importar_extrato():
     legado = importador.chave_importacao(extrato.transacoes)
     chaves = importador.chave_importacao(extrato.transacoes, conta_id) if conta_id else legado
     ja = b.ja_importadas(chaves, legado, conta_id)
+    if conta_id is not None and extrato.saldo is not None:  # reabrir um extrato já importado também atualiza o saldo
+        b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
+                         extrato.saldo_data.isoformat() if extrato.saldo_data else None)
     cats = b.listar_categorias()
     nome_cat = {c["id"]: c["nome"] for c in cats}
     id_cat = {(c["nome"], c["tipo"]): c["id"] for c in cats}

@@ -99,15 +99,15 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
     final psai = ps.where((p) => p.tipo == 'saida').fold(0.0, (a, p) => a + p.valor);
     saldo += pe - psai;
     final futuro = hoje != null && dia.isAfter(_soDia(hoje));
-    final projetado = futuro && prevDia.isNotEmpty;
-    final v = futuro && !projetado ? null : _r(saldo);
-    if (v != null && (menor == null || v < menor.$2)) menor = (dia, v);
+    final projetado = futuro; // dia que não chegou: saldo de hoje + previstos
+    final v = _r(saldo);
+    if (menor == null || v < menor.$2) menor = (dia, v);
     dias.add(DiaCalendario(dia, _r(e + pe), _r(s + psai), v, itens: ls, postos: ps, projetado: projetado));
   }
   final feitos = dias.where((x) => x.saldo != null && !x.projetado).toList();
   final fim = feitos.isEmpty ? _r(saldoInicio) : feitos.last.saldo!;
   return MesCalendario(dias, daConta, _r(saldoInicio), fim, _r(ent), _r(sai), menor,
-      prevDia.isEmpty ? fim : _r(saldo));
+      _r(saldo));
 }
 
 /// Os [n] meses antes de (ano, mes) usados na projeção, pulando o mês de hoje e os seguintes.

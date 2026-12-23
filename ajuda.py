@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 6
+TOUR_VERSAO = 7
 NOVIDADES = (
+    "- **🏦 Saldo de verdade no calendário**: o app lê o saldo do PDF do Itaú (também dos extratos já guardados) "
+    "e você pode informar o saldo de hoje. Os dias que ainda não chegaram mostram o saldo previsto.\n"
     "- **🏦 Contas bancárias** (Painel): cada conta separada, como o cartão, e todas lado a lado.\n"
     "- **📅 Calendário editável**: em qualquer dia, adicione, edite ou exclua entradas e saídas. Nos dias que "
     "ainda não chegaram, elas ficam como previstas e já entram no saldo e na projeção.\n"

@@ -61,6 +61,7 @@ bool eExtratoItau(String texto) =>
 
 Extrato lerItauPdf(String texto) {
   final transacoes = <Transacao>[];
+  final saldos = <DateTime, double>{}; // dia -> saldo no fim do dia
   DateTime? fim;
   final mp = _rePeriodo.firstMatch(texto);
   if (mp != null) fim = DateTime(int.parse(mp.group(4)!), int.parse(mp.group(3)!), int.parse(mp.group(2)!));
@@ -103,7 +104,13 @@ Extrato lerItauPdf(String texto) {
       fechar();
       atual = null;
       final resto = md.group(4)!.trim();
-      if (resto.isEmpty || _reSoValor.hasMatch(resto)) continue;
+      if (resto.isEmpty || _reSoValor.hasMatch(resto)) {
+        // linha de saldo do dia (coluna "Saldo (R$)")
+        if (resto.isNotEmpty) {
+          saldos[DateTime(int.parse(md.group(3)!), int.parse(md.group(2)!), int.parse(md.group(1)!))] = _valorBr(resto);
+        }
+        continue;
+      }
       final mv = _reValorFinal.firstMatch(' $resto');
       if (mv == null) continue;
       final desc = resto.substring(0, resto.length - mv.group(1)!.length).trim();
@@ -116,7 +123,14 @@ Extrato lerItauPdf(String texto) {
   }
   fechar();
   final lista = fim == null ? transacoes : transacoes.where((t) => !t.data.isAfter(fim!)).toList();
-  return Extrato('Itaú', lista, periodoFim: fim, valoresPoupanca: poupanca, titular: titularItau(texto));
+  // o saldo do dia mais recente vira o saldo da conta (o calendário anda a partir dele)
+  final ultimo = saldos.keys.fold<DateTime?>(null, (m, d) => m == null || d.isAfter(m) ? d : m);
+  return Extrato('Itaú', lista,
+      periodoFim: fim,
+      valoresPoupanca: poupanca,
+      titular: titularItau(texto),
+      saldo: ultimo == null ? null : saldos[ultimo],
+      saldoData: ultimo);
 }
 
 // ------------------------------------------------------------------ Banco do Brasil PDF

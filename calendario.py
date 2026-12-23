@@ -304,8 +304,9 @@ def _curto(v):
 
 
 def html_grade(dias, hoje=None, escolhido=None, projetado=False):
-    """Grade do mês (domingo a sábado). Cada dia: entradas (+), saídas (−) e o saldo no fim do dia,
-    com fundo verde (positivo) ou vermelho (negativo). Na tela estreita só o saldo aparece."""
+    """Grade do mês (domingo a sábado), com legenda. Cada dia: ▲ o que entrou (verde), ▼ o que saiu
+    (vermelho) e o quadro "saldo" (quanto fica no fim do dia; vermelho só quando fica negativo).
+    Na projeção, a média do dia a dia não aparece em cada quadrinho (está descontada no saldo)."""
     if not dias:
         return ""
     primeiro = dias[0]["dia"]
@@ -322,34 +323,45 @@ def html_grade(dias, hoje=None, escolhido=None, projetado=False):
             classes.append("cal-proj")
         linhas = [f'<div class="cal-num">{d.day}</div>']
         if x["entradas"]:
-            linhas.append(f'<div class="cal-ent">+{_curto(x["entradas"])}</div>')
-        if x["saidas"] >= 0.5:
-            linhas.append(f'<div class="cal-sai">−{_curto(x["saidas"])}</div>')
+            linhas.append(f'<div class="cal-ent">▲ {_curto(x["entradas"])}</div>')
+        saidas = x["saidas"] - x.get("variavel_do_dia", 0)
+        if saidas >= 0.5:
+            linhas.append(f'<div class="cal-sai">▼ {_curto(saidas)}</div>')
         if x["saldo"] is not None:
             cor = "cal-pos" if x["saldo"] >= 0 else "cal-neg"
-            linhas.append(f'<div class="cal-saldo {cor}">{_curto(x["saldo"])}</div>')
+            linhas.append(f'<div class="cal-saldo {cor}"><small>saldo</small><b>{_curto(x["saldo"])}</b></div>')
         celulas.append(f'<div class="{" ".join(classes)}" data-dia="{d.isoformat()}" title="Ver {d:%d/%m}">'
                        f'{"".join(linhas)}</div>')
     cab = "".join(f'<div class="cal-sem">{s}</div>' for s in SEMANA)
+    legenda = ('<div class="cal-legenda"><span class="cal-ent">▲ entrou</span><span class="cal-sai">▼ saiu</span>'
+               '<span><span class="cal-amostra cal-pos">saldo</span> quanto fica no fim do dia</span>'
+               '<span><span class="cal-amostra cal-neg">saldo</span> ficou negativo</span></div>')
     return f"""<style>
-.cal-grade {{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px; font-size:0.85rem;}}
+.cal-legenda {{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:1rem; margin-bottom:8px;}}
+.cal-amostra {{border-radius:5px; padding:1px 8px; font-weight:700;}}
+.cal-grade {{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:5px; font-size:1.05rem;}}
 .cal-sem {{text-align:center; font-weight:600; opacity:.7; padding:2px 0;}}
-.cal-dia {{border:1px solid rgba(128,128,128,.3); border-radius:8px; padding:4px 6px; min-height:84px;
-  display:flex; flex-direction:column; gap:1px; line-height:1.2; cursor:pointer;}}
+.cal-dia {{border:1px solid rgba(128,128,128,.35); border-radius:8px; padding:5px 7px; min-height:118px;
+  display:flex; flex-direction:column; gap:2px; line-height:1.3; cursor:pointer; white-space:nowrap; overflow:hidden;}}
 .cal-dia:hover {{background:rgba(37,125,224,.08);}}
 .cal-proj {{border-style:dashed;}}
 .cal-hoje {{border:2px solid #257de0;}}
 .cal-escolhido {{box-shadow:0 0 0 2px #f47230;}}
-.cal-num {{font-weight:700;}}
-.cal-ent {{color:#00a383;}}
-.cal-sai {{opacity:.85;}}
-.cal-saldo {{margin-top:auto; border-radius:5px; padding:1px 4px; font-weight:700; text-align:right;}}
-.cal-pos {{background:rgba(0,184,148,.18); color:#00a383;}}
-.cal-neg {{background:rgba(229,83,75,.20); color:#e5534b;}}
-@media (max-width: 640px) {{
-  .cal-grade {{gap:2px; font-size:0.72rem;}}
-  .cal-dia {{min-height:48px; padding:2px 3px;}}
-  .cal-ent, .cal-sai {{display:none;}}
-  .cal-saldo {{padding:1px 2px; text-align:center;}}
+.cal-num {{font-weight:700; opacity:.75;}}
+.cal-ent {{color:#00a383; font-weight:700;}}
+.cal-sai {{color:#e5534b; font-weight:700;}}
+.cal-saldo {{margin-top:auto; border-radius:6px; padding:2px 6px; display:flex; justify-content:space-between;
+  align-items:baseline; flex-wrap:wrap;}}
+.cal-saldo small {{opacity:.7; font-size:.75em;}}
+.cal-pos {{background:rgba(128,128,128,.18);}}
+.cal-neg {{background:rgba(229,83,75,.25); color:#e5534b;}}
+@media (max-width: 900px) {{
+  .cal-saldo small {{display:none;}}
+  .cal-saldo {{justify-content:center; padding:1px 2px;}}
 }}
-</style><div class="cal-grade">{cab}{"".join(celulas)}</div>"""
+@media (max-width: 640px) {{
+  .cal-legenda {{font-size:.8rem;}}
+  .cal-grade {{gap:2px; font-size:0.66rem;}}
+  .cal-dia {{min-height:68px; padding:2px 1px; text-align:center;}}
+}}
+</style>{legenda}<div class="cal-grade">{cab}{"".join(celulas)}</div>"""

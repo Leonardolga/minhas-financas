@@ -1,6 +1,7 @@
 """Cálculos da página Insights (funções puras, testáveis sem Streamlit)."""
 import re
 from datetime import date
+from functools import lru_cache
 
 import pandas as pd
 
@@ -51,8 +52,10 @@ def gastos_detalhados(lancamentos, faturas, itens_fatura):
         linhas.append({"ano": int(venc[:4]), "mes": int(venc[5:7]), "categoria": i["categoria"],
                        "descricao": i["descricao"], "valor": float(i["valor"]), "parcela": i["parcela"] or "",
                        "origem": "cartão", "pessoa": "", "data": _data(i.get("data")) or date(int(venc[:4]), int(venc[5:7]), 1)})
-    return pd.DataFrame(linhas, columns=["ano", "mes", "categoria", "descricao", "valor", "parcela", "origem",
-                                         "pessoa", "data"])
+    df = pd.DataFrame(linhas, columns=["ano", "mes", "categoria", "descricao", "valor", "parcela", "origem",
+                                       "pessoa", "data"])
+    # texto como objeto comum: filtrar texto "arrow" do pandas custa várias vezes mais com anos de extratos
+    return df.astype({c: object for c in ("categoria", "descricao", "parcela", "origem", "pessoa")})
 
 
 def _data(v):
@@ -87,6 +90,7 @@ def fora_do_normal(gastos, ano, mes, meses_base=3, limite_pct=30, minimo_reais=5
     return sorted(alertas, key=lambda a: a["atual"] - a["media"], reverse=True)
 
 
+@lru_cache(maxsize=50000)
 def _chave_recorrente(descricao, pessoa=""):
     """Nome "limpo" para reconhecer a mesma cobrança em meses diferentes.
     Em PIX e transferências vale a pessoa; sem nome conhecido, não dá para saber se é a mesma."""
@@ -111,6 +115,7 @@ NOMES_CONHECIDOS = [("AMAZONPRIME", "Amazon Prime"), ("AMAZON PRIME", "Amazon Pr
                     ("AETHON", "Aethon Webcomics"), ("BATTLENET", "Battle.net")]
 
 
+@lru_cache(maxsize=50000)
 def nome_exibicao(descricao):
     """Descrição mais legível: sem o tipo da transação, códigos e números soltos."""
     from importador import FORMAS, normalizar_texto
@@ -129,30 +134,47 @@ def nome_exibicao(descricao):
     return texto.title() if texto.isupper() else (texto or descricao)
 
 
+def _nos_meses(gastos, meses):
+    """Marca as linhas que caem em um dos (ano, mes) dados (rápido mesmo com milhares de linhas)."""
+    return (gastos["ano"] * 12 + gastos["mes"]).isin([a * 12 + m for a, m in meses])
+
+
 def gastos_fixos(gastos, ano, mes, janela=6, minimo_meses=3, variacao_max=0.15, valor_minimo=5):
     """Cobranças que se repetem (mesmo nome, valor parecido) em pelo menos `minimo_meses`
     dos últimos `janela` meses até (ano, mes). Parcelas não entram (já aparecem em Parcelas)."""
     if gastos.empty:
         return []
     meses = [(ano, mes)] + _meses_antes(ano, mes, janela - 1)
-    g = gastos[[(a, m) in meses for a, m in zip(gastos["ano"], gastos["mes"])]]
+    g = gastos[_nos_meses(gastos, meses)]
     g = g[(g["parcela"] == "") & (g["valor"] >= valor_minimo) & ~g["categoria"].isin(NAO_E_GASTO_FIXO)]
     if g.empty:
         return []
     g = g.assign(chave=[_chave_recorrente(d, p) for d, p in zip(g["descricao"], g["pessoa"])])
+    # contas de uma vez (um groupby por nome era lento com anos de extratos)
+    g = g[g["chave"] != ""]
+    if g.empty:
+        return []
+    mensal = g.groupby(["chave", "ano", "mes"])["valor"].sum()
+    mediana = mensal.groupby(level=0).median()
+    nomes = mensal.index.get_level_values(0)
+    parecidos = pd.Series((mensal - mediana.reindex(nomes).to_numpy()).abs().to_numpy()
+                          <= mediana.reindex(nomes).to_numpy() * variacao_max, index=nomes).groupby(level=0).sum()
+    meses_n = mensal.groupby(level=0).size()
+    certas = meses_n.index[(meses_n >= minimo_meses) & (parecidos >= minimo_meses)]
+    if not len(certas):
+        return []
+    g = g[g["chave"].isin(certas)]
+    ultimo = g.drop_duplicates("chave", keep="last").set_index("chave")
+    vezes = g.groupby(["chave", "categoria"]).size().reset_index(name="n")
+    categoria = (vezes.sort_values(["chave", "n", "categoria"], ascending=[True, False, True])
+                 .drop_duplicates("chave").set_index("chave")["categoria"].to_dict())
+    pessoas, descricoes = ultimo["pessoa"].to_dict(), ultimo["descricao"].to_dict()
     fixos = []
-    for chave, grupo in g.groupby("chave"):
-        if not chave:
-            continue
-        mensal = grupo.groupby(["ano", "mes"])["valor"].sum()
-        if len(mensal) < minimo_meses:
-            continue
-        mediana = float(mensal.median())
-        if (abs(mensal - mediana) <= mediana * variacao_max).sum() < minimo_meses:
-            continue
-        pessoa = grupo["pessoa"].iloc[-1]
-        fixos.append({"nome": f"PIX para {pessoa}" if pessoa else nome_exibicao(grupo["descricao"].iloc[-1]), "categoria": grupo["categoria"].mode().iloc[0],
-                      "valor_mes": mediana, "meses": len(mensal), "por_ano": mediana * 12, "chave": chave})
+    for chave in certas:
+        pessoa, valor = pessoas[chave], float(mediana[chave])
+        fixos.append({"nome": f"PIX para {pessoa}" if pessoa else nome_exibicao(descricoes[chave]),
+                      "categoria": categoria[chave], "valor_mes": valor, "meses": int(meses_n[chave]),
+                      "por_ano": valor * 12, "chave": chave})
     return sorted(fixos, key=lambda f: f["valor_mes"], reverse=True)
 
 
@@ -336,7 +358,7 @@ def marcar_fixas(gastos, ano, mes, categorias_fixas=FIXAS_PADRAO):
         return gastos.assign(grupo=pd.Series(dtype=str))
     recorrentes = {f["chave"] for f in gastos_fixos(gastos, ano, mes)}
     # conta fixa aparece uma vez por mês; o que aparece várias vezes no mês (mercado, posto) é variável
-    janela = gastos[[(a, m) in [(ano, mes)] + _meses_antes(ano, mes, 5) for a, m in zip(gastos["ano"], gastos["mes"])]]
+    janela = gastos[_nos_meses(gastos, [(ano, mes)] + _meses_antes(ano, mes, 5))]
     if not janela.empty:
         chaves_j = [_chave_recorrente(d, p) for d, p in zip(janela["descricao"], janela["pessoa"])]
         vezes = janela.assign(chave=chaves_j).groupby(["chave", "ano", "mes"]).size().groupby("chave").median()
@@ -395,14 +417,16 @@ def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, janela=6
     com_dados = set(zip(gastos["ano"], gastos["mes"]))
     anteriores = [m for m in _meses_antes(ano, mes, janela) if m in com_dados]
 
+    somas = marcados.groupby(["ano", "mes", "grupo"])["valor"].sum().to_dict()
+
     def total(a, m, grupo):
-        return float(marcados[(marcados["ano"] == a) & (marcados["mes"] == m) & (marcados["grupo"] == grupo)]["valor"].sum())
+        return float(somas.get((a, m, grupo), 0.0))
 
     # ---- dia a dia ----
     var = atual[atual["grupo"] == "variavel"]
     var_hist = [total(a, m, "variavel") for a, m in anteriores]
     media_var = sum(var_hist) / len(var_hist) if var_hist else None
-    hist_itens = marcados[[(a, m) in anteriores for a, m in zip(marcados["ano"], marcados["mes"])]]
+    hist_itens = marcados[_nos_meses(marcados, anteriores)]
     hist_itens = hist_itens[hist_itens["grupo"] == "variavel"]["valor"]
     corte = max(300.0, 4 * float(hist_itens.median())) if len(hist_itens) else float("inf")
     grandes = float(var[var["valor"] > corte]["valor"].sum())
@@ -444,7 +468,7 @@ def erro_da_previsao(gastos, ano, mes, dia, categorias_fixas=FIXAS_PADRAO, meses
     for a, m in _meses_antes(ano, mes, meses):
         if (a, m) not in com_dados or len([x for x in _meses_antes(a, m, 6) if x in com_dados]) < 3:
             continue
-        ate_mes = gastos[[(x, y) <= (a, m) for x, y in zip(gastos["ano"], gastos["mes"])]]
+        ate_mes = gastos[gastos["ano"] * 12 + gastos["mes"] <= a * 12 + m]
         fim = calendar.monthrange(a, m)[1]
         real = previsao_mes(ate_mes, a, m, date(a, m, fim), categorias_fixas)
         d = min(dia, fim)
@@ -493,7 +517,7 @@ def cobrancas_estranhas(gastos, ano, mes, janela=6):
                            "texto": f"apareceu {len(grupo)} vezes com o mesmo valor em poucos dias"})
     # histórico por nome (meses anteriores)
     antes = _meses_antes(ano, mes, janela)
-    hist = gastos[[(a, m) in antes for a, m in zip(gastos["ano"], gastos["mes"])]]
+    hist = gastos[_nos_meses(gastos, antes)]
     meses_com_dados = len(set(zip(hist["ano"], hist["mes"])))
     hist = hist.assign(chave=[_chave_recorrente(d, p) for d, p in zip(hist["descricao"], hist["pessoa"])])
     atual = atual.assign(chave=[_chave_recorrente(d, p) for d, p in zip(atual["descricao"], atual["pessoa"])])

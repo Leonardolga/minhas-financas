@@ -44,8 +44,8 @@ const perguntas = [
       'Em Mais › Categorias e regras, ao criar uma categoria toque no emoji ao lado do nome e escolha um dos grupos '
           '(comida, casa, transporte, saúde, lazer…). Para trocar depois, toque no emoji da categoria na lista.'),
   ('Como vejo o que cai em cada dia e o saldo da conta?',
-      'Em Planejar › Calendário, cada dia mostra embaixo o saldo no fim do dia: verde se positivo, vermelho se '
-          'negativo. Toque num dia para ver os lançamentos (toque num deles para mudar ou excluir) e em "Adicionar" '
+      'Em Planejar › Calendário, ▲ verde é o que entrou no dia, ▼ vermelho o que saiu e o quadro de baixo é o '
+          'saldo no fim do dia (vermelho se negativo). Toque num dia para ver os lançamentos (toque num deles para mudar ou excluir) e em "Adicionar" '
           'para pôr uma entrada ou saída. Em dia que ainda não chegou, ela fica como prevista e já conta no saldo '
           'e na projeção. O saldo de verdade aparece quando o extrato traz o saldo '
           'do banco (OFX ou PDF do Banco do Brasil); sem ele, o mês começa com o saldo final do mês anterior.'),

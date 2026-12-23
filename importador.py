@@ -3,6 +3,7 @@ import csv
 import hashlib
 import io
 import re
+from functools import lru_cache
 import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -58,6 +59,7 @@ def valor_br(txt):
     return float(txt.replace(".", "").replace(",", "."))
 
 
+@lru_cache(maxsize=50000)
 def normalizar(txt):
     """Maiúsculas, sem acentos e sem números: base para as regras de categoria."""
     txt = unicodedata.normalize("NFKD", txt).encode("ascii", "ignore").decode()
@@ -788,6 +790,7 @@ def _forma_generica(descricao, norm=None):
     return "Outros", None
 
 
+@lru_cache(maxsize=50000)
 def normalizar_texto(txt):
     """Como normalizar(), mas mantém os números."""
     txt = unicodedata.normalize("NFKD", txt).encode("ascii", "ignore").decode()

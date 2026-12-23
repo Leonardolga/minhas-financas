@@ -136,7 +136,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text(
             cal.saldoDaConta
-                ? 'Embaixo de cada dia: o saldo da conta no fim do dia (verde positivo, vermelho negativo). Toque num dia para ver os lançamentos.'
+                ? 'Toque num dia para ver os lançamentos.'
                 : 'O app ainda não sabe o saldo de verdade da conta. Por isso o mês começa com ${brl(cal.saldoInicio)}, '
                     'que é tudo o que entrou menos tudo o que saiu nos lançamentos anteriores, e pode não bater com o '
                     'banco. Informe o saldo de hoje (ou importe o extrato em OFX ou PDF do Itaú ou do BB).',
@@ -325,7 +325,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
       _Grade(p.dias, projetado: true, escolhido: _dia, aoTocar: (d) => setState(() => _dia = d)),
       Padding(
         padding: const EdgeInsets.only(top: 4),
-        child: Text('É uma projeção: nada disso aconteceu ainda. O ponto marca os dias com conta prevista. '
+        child: Text('É uma projeção: nada disso aconteceu ainda. '
+            'Os gastos do dia a dia não aparecem em cada quadrinho, mas já estão descontados do saldo. '
             'Sabe de algo que vai entrar ou sair? Toque no dia e adicione.', style: tema.bodySmall),
       ),
       if (_dia != null && _dia!.month == p.mes) ...[
@@ -425,7 +426,7 @@ class _Totais extends StatelessWidget {
       );
 }
 
-/// Grade do mês (domingo a sábado). Na tela larga aparecem também o + e o − de cada dia.
+/// Grade do mês (domingo a sábado), com legenda: ▲ entrou, ▼ saiu e o saldo no fim do dia.
 class _Grade extends StatelessWidget {
   const _Grade(this.dias, {this.hoje, this.escolhido, this.projetado = false, required this.aoTocar});
   final List<DiaCalendario> dias;
@@ -442,7 +443,33 @@ class _Grade extends StatelessWidget {
       for (var k = 0; k < antes; k++) const SizedBox.shrink(),
       for (final d in dias) _celula(context, d, cores, largo),
     ];
+    final negrito = Theme.of(context).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700);
+    Widget amostra(Color fundo, Color? letra) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+        decoration: BoxDecoration(color: fundo, borderRadius: BorderRadius.circular(4)),
+        child: Text('saldo', style: negrito?.copyWith(color: letra)));
     return Column(children: [
+      Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Wrap(spacing: 14, runSpacing: 4, crossAxisAlignment: WrapCrossAlignment.center, children: [
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.arrow_upward, size: 16, color: corEntrada(context)),
+            Text(' entrou', style: negrito?.copyWith(color: corEntrada(context))),
+          ]),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.arrow_downward, size: 16, color: corAlerta(context)),
+            Text(' saiu', style: negrito?.copyWith(color: corAlerta(context))),
+          ]),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            amostra(cores.surfaceContainerHighest, null),
+            Flexible(child: Text(' quanto fica no fim do dia', style: Theme.of(context).textTheme.labelMedium)),
+          ]),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            amostra(corAlerta(context).withValues(alpha: .2), corAlerta(context)),
+            Flexible(child: Text(' ficou negativo', style: Theme.of(context).textTheme.labelMedium)),
+          ]),
+        ]),
+      ),
       Row(children: [
         for (final s in _semana)
           Expanded(
@@ -458,17 +485,28 @@ class _Grade extends StatelessWidget {
             crossAxisCount: 7,
             mainAxisSpacing: 3,
             crossAxisSpacing: 3,
-            mainAxisExtent: MediaQuery.textScalerOf(context).scale(largo ? 78 : 50) + 8),
+            mainAxisExtent: MediaQuery.textScalerOf(context).scale(largo ? 96 : 76) + 8),
         children: celulas,
       ),
     ]);
   }
 
+  String _curto(double v, bool largo) => largo ? curtoCal(v) : curtoCal(v).replaceAll(' mil', 'k');
+
+  Widget _valor(BuildContext context, IconData seta, String texto, Color cor) => FittedBox(
+      alignment: Alignment.centerLeft,
+      fit: BoxFit.scaleDown,
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Icon(seta, size: 12, color: cor),
+        Text(texto,
+            maxLines: 1,
+            style: Theme.of(context).textTheme.labelMedium?.copyWith(color: cor, fontWeight: FontWeight.w700)),
+      ]));
+
   Widget _celula(BuildContext context, DiaCalendario d, ColorScheme cores, bool largo) {
     final eHoje = hoje != null && d.dia == hoje;
     final eEscolhido = escolhido != null && d.dia == escolhido;
     final saldo = d.saldo;
-    final corSaldo = saldo == null ? null : (saldo >= 0 ? corOk(context) : corAlerta(context));
     final txt = Theme.of(context).textTheme;
     return Semantics(
       button: true,
@@ -487,38 +525,23 @@ class _Grade extends StatelessWidget {
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Text('${d.dia.day}', style: txt.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
-            if (largo && d.entradas > 0)
-              FittedBox(
-                  alignment: Alignment.centerLeft,
-                  fit: BoxFit.scaleDown,
-                  child: Text('+${curtoCal(d.entradas)}', style: txt.labelSmall?.copyWith(color: corEntrada(context)))),
-            if (largo && d.saidas >= .5)
-              FittedBox(
-                  alignment: Alignment.centerLeft,
-                  fit: BoxFit.scaleDown,
-                  child: Text('−${curtoCal(d.saidas)}', style: txt.labelSmall)),
-            if (!largo && (projetado ? d.previstas.isNotEmpty : (d.entradas > 0 || d.saidas >= .5)))
-              Align(
-                alignment: Alignment.centerLeft,
-                child: Container(
-                    width: 6,
-                    height: 6,
-                    decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: d.entradas > 0 && (!projetado || d.previstas.any((r) => r.tipo == 'entrada'))
-                            ? corEntrada(context)
-                            : cores.onSurfaceVariant)),
-              ),
+            if (d.entradas > 0) _valor(context, Icons.arrow_upward, _curto(d.entradas, largo), corEntrada(context)),
+            // na projeção a média do dia a dia não aparece em cada quadrinho (já está no saldo)
+            if (d.saidas - d.variavelDoDia >= .5)
+              _valor(context, Icons.arrow_downward, _curto(d.saidas - d.variavelDoDia, largo), corAlerta(context)),
             const Spacer(),
             if (saldo != null)
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
                 decoration: BoxDecoration(
-                    color: corSaldo!.withValues(alpha: projetado ? .10 : .18), borderRadius: BorderRadius.circular(4)),
+                    color: saldo < 0 ? corAlerta(context).withValues(alpha: .2) : cores.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(4)),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: Text(largo ? curtoCal(saldo) : curtoCal(saldo).replaceAll(' mil', 'k'),
-                      maxLines: 1, style: txt.labelSmall?.copyWith(color: corSaldo, fontWeight: FontWeight.w700)),
+                  child: Text(largo ? 'saldo ${curtoCal(saldo)}' : _curto(saldo, false),
+                      maxLines: 1,
+                      style: txt.labelMedium?.copyWith(
+                          color: saldo < 0 ? corAlerta(context) : null, fontWeight: FontWeight.w700)),
                 ),
               ),
           ]),

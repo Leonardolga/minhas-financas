@@ -1903,8 +1903,7 @@ def pagina_calendario():
                        "importe o extrato em OFX ou PDF do Itaú ou do Banco do Brasil, que trazem o saldo).",
                        icon="🏦")
         else:
-            st.caption("Embaixo de cada dia: o **saldo da conta** no fim do dia, em verde quando positivo e "
-                       "em vermelho quando negativo. **Clique num dia** para ver, editar ou adicionar lançamentos.")
+            st.caption("**Clique num dia** para ver, editar ou adicionar lançamentos.")
         informar_saldo(b, contas, hoje)
         com_mov = [x["dia"] for x in cal["dias"] if x["itens"]]
         k = f"cal_dia_{ano}_{mes}"
@@ -1953,6 +1952,9 @@ def pagina_calendario():
                        f"grade_{kp}")
         st.caption("Quadrinhos tracejados = projeção, não aconteceu ainda. Sabe de algo que vai entrar ou sair? "
                    "Clique no dia (ou escolha na lista abaixo) e adicione: a projeção já conta com ele.")
+        if p["dia_a_dia"]:
+            st.caption(f"Os gastos do dia a dia (cerca de **{brl(p['dia_a_dia'] / len(p['dias']))} por dia**) não "
+                       "aparecem em cada quadrinho, mas já estão descontados do saldo.")
         _detalhe_do_dia(b, p["dias"], kp, date(prox_a, prox_m, 1), hoje, "Saldo previsto", so_previsto=True)
         titulo_quadro("🧾", "O que deve cair em cada dia",
                       "🔒 Fixa: conta de valor quase igual todo mês (aluguel, internet, plano…). "

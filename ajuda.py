@@ -48,8 +48,11 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 16
+TOUR_VERSAO = 17
 NOVIDADES = (
+    "- **📅 Calendário mais claro**: quadrinhos maiores, ▲ verde para o que entrou, ▼ vermelho para o que saiu e "
+    "o saldo identificado, com legenda.\n"
+    "- **⚡ Mais rápido** para quem tem muitos meses importados.\n"
     "- **📈 Investimentos**: aplicação e resgate de CDB são reconhecidos no extrato, ficam fora dos gastos e "
     "da renda e aparecem num quadro no Resumo (dá para voltar a contar lá mesmo).\n"
     "- **🏧 Depósito**: lançamento com \"depósito\" no extrato já vai para essa categoria, de entrada ou de saída.\n"
@@ -158,8 +161,8 @@ PAGINAS = {
     ]),
     "calendario": ("Os dias do mês com o que entrou e saiu em cada um e o saldo da conta, mais a projeção do "
                    "mês seguinte.", [
-        "Cada quadrinho é um dia: **+** o que entrou, **−** o que saiu e, embaixo, o saldo no fim do dia, "
-        "**verde** se positivo e **vermelho** se negativo.",
+        "Cada quadrinho é um dia: **▲ verde** é o que entrou, **▼ vermelho** é o que saiu e o quadro **saldo** "
+        "é quanto fica na conta no fim do dia (vermelho quando fica negativo).",
         "**Clique no quadrinho do dia** (ou escolha o dia embaixo do calendário) para ver cada lançamento dele. Dá para **adicionar**, **editar** (✏️) "
         "ou **excluir** (🗑️) em qualquer dia.",
         "Em dia que ainda não chegou, o que você adiciona fica como **previsto** 🗓️: entra no saldo do calendário "
@@ -306,7 +309,7 @@ FAQ = [
      "**🎨 Trocar o emoji de uma categoria**. Sem escolher, o app põe um emoji pelo nome."),
     ("Planejar", "Como vejo o que cai em cada dia do mês e o saldo da conta?",
      "Abra **📅 Calendário** (grupo Dia a dia). Cada dia mostra o que entrou (+), o que saiu (−) e o saldo no "
-     "fim do dia: verde quando positivo, vermelho quando negativo. Escolha um dia embaixo para ver, editar, excluir "
+     "fim do dia (vermelho quando negativo), com ▲ o que entrou e ▼ o que saiu. Escolha um dia embaixo para ver, editar, excluir "
      "ou adicionar lançamentos. Em dias que ainda não chegaram, o que você adiciona fica como **previsto** e já "
      "entra no saldo e na projeção."),
     ("Planejar", "Como o app projeta o próximo mês?",

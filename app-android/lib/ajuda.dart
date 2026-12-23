@@ -15,7 +15,8 @@ const passosTour = [
       'Mostra quanto entrou, saiu e sobrou, para onde foi o dinheiro e avisos (orçamento estourando, cobrança '
           'em dobro, transferência entre suas contas). Troque o mês nas setas do topo.'),
   ('🎯', 'Planeje',
-      'Em Planejar você define um orçamento por categoria, cria metas (viagem, reserva) e usa a calculadora '
+      'Em Planejar você define um orçamento por categoria, cria metas (viagem, reserva), vê no '
+          'Calendário o que entra e sai em cada dia (com a projeção do próximo mês) e usa a calculadora '
           'para ver se o dinheiro do mês cobre as contas.'),
   ('☁️', 'Não perca seus dados',
       'Em Mais › Cópia de segurança você guarda uma cópia criptografada no seu Google Drive. Se já usa o app no '
@@ -35,6 +36,15 @@ const perguntas = [
       'Não precisa. Com "Somar as transferências para a poupança" ligado, o que cair em Poupança depois de criar '
           'a meta soma nela sozinho. Com várias metas, escolha quanto de cada transferência vai para cada uma (ex.: '
           '60% Viagem, 40% Reserva). "Guardei mais" serve para o dinheiro guardado por fora.'),
+  ('Como vejo o que cai em cada dia e o saldo da conta?',
+      'Em Planejar › Calendário, cada dia mostra embaixo o saldo no fim do dia: verde se positivo, vermelho se '
+          'negativo. Toque num dia para ver os lançamentos. O saldo de verdade aparece quando o extrato traz o saldo '
+          'do banco (OFX ou PDF do Banco do Brasil); sem ele, mostra a sobra acumulada do mês.'),
+  ('Como o app projeta o próximo mês?',
+      'Em Calendário › Projeção, o app olha os 3 meses completos anteriores. O que se repete todo mês (salário, '
+          'aluguel, internet, fatura) cai no dia de costume. O resto dos gastos entra pela média, um pouco por dia. '
+          'Cada conta vem marcada como 🔒 Fixa (quase o mesmo valor) ou 🔀 Variável (o valor muda). Se o saldo '
+          'previsto ficar negativo, aparece um aviso com o dia.'),
   ('Como importo a fatura do cartão?',
       'Importe o PDF da fatura pelo mesmo botão. As do Itaú e do Nubank são lidas direto. De outros bancos, confira a soma com '
           'o total da fatura e marque "Conferi" antes de importar.'),

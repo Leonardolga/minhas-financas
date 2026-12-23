@@ -1,0 +1,338 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../calendario.dart';
+import '../cores.dart';
+import '../estado.dart';
+import '../formato.dart';
+import 'comum.dart';
+
+const _semana = ['D', 'S', 'T', 'Q', 'Q', 'S', 'S'];
+const _grupos = {
+  'fixa': ('🔒', 'Fixa'),
+  'variavel': ('🔀', 'Variável'),
+  'poupanca': ('🐷', 'Guardar'),
+  'entrada': ('💰', 'Entrada'),
+};
+
+/// 1234 -> "1,2 mil"; 85,4 -> "85".
+String curtoCal(double v) {
+  final s = v < 0 ? '−' : '';
+  final a = v.abs();
+  if (a >= 1000) return '$s${(a / 1000).toStringAsFixed(1).replaceAll('.', ',')} mil';
+  return '$s${a.toStringAsFixed(0)}';
+}
+
+/// Os dias do mês com o que entrou e saiu e o saldo da conta (verde/vermelho),
+/// mais a projeção do mês seguinte pelos 3 meses anteriores.
+class TelaCalendario extends StatefulWidget {
+  const TelaCalendario({super.key});
+  @override
+  State<TelaCalendario> createState() => _TelaCalendarioState();
+}
+
+class _TelaCalendarioState extends State<TelaCalendario> {
+  bool _projecao = false;
+  DateTime? _dia;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = EstadoScope.of(context);
+    return FutureBuilder<(MesCalendario, Projecao?)>(
+      future: calendarioDoMes(e.banco, e.ano, e.mes, contaId: e.contaId),
+      builder: (c, s) {
+        if (s.hasError) return Center(child: Text('Não deu para montar o calendário: ${s.error}'));
+        if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        final (cal, proj) = s.data!;
+        final prox = DateTime(e.ano, e.mes + 1, 1);
+        return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
+          SegmentedButton<bool>(
+            segments: [
+              ButtonSegment(value: false, label: FittedBox(child: Text('${meses[e.mes - 1]} ${e.ano}', maxLines: 1))),
+              ButtonSegment(
+                  value: true,
+                  label: FittedBox(child: Text('Projeção de ${meses[prox.month - 1]}', maxLines: 1))),
+            ],
+            selected: {_projecao},
+            showSelectedIcon: false,
+            onSelectionChanged: (v) => setState(() {
+              _projecao = v.first;
+              _dia = null;
+            }),
+          ),
+          const SizedBox(height: 12),
+          if (!_projecao) ..._mes(context, cal) else ..._proj(context, cal, proj),
+        ]);
+      },
+    );
+  }
+
+  List<Widget> _mes(BuildContext context, MesCalendario cal) {
+    final hoje = DateTime.now();
+    final comMov = cal.dias.where((d) => d.itens.isNotEmpty).toList();
+    if (comMov.isEmpty && cal.entradas == 0 && cal.saidas == 0) {
+      return [const Vazio('📅', 'Nenhum lançamento neste mês', 'Importe o extrato ou anote um gasto para ver o calendário.')];
+    }
+    final hojeD = DateTime(hoje.year, hoje.month, hoje.day);
+    final escolhido = _dia ??
+        (comMov.any((d) => d.dia == hojeD) ? hojeD : (comMov.isNotEmpty ? comMov.last.dia : cal.dias.first.dia));
+    final doDia = cal.dias.firstWhere((d) => d.dia == escolhido, orElse: () => cal.dias.first);
+    final rotulo = cal.saldoDaConta ? 'Saldo da conta' : 'Sobra do mês';
+    return [
+      _Totais([
+        ('Entrou', cal.entradas, corEntrada(context)),
+        ('Saiu', cal.saidas, null),
+        (rotulo, cal.saldoFim, cal.saldoFim >= 0 ? corOk(context) : corAlerta(context)),
+      ]),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text(
+            cal.saldoDaConta
+                ? 'Embaixo de cada dia: o saldo da conta no fim do dia (verde positivo, vermelho negativo). Toque num dia para ver os lançamentos.'
+                : 'Sem o saldo do banco, cada dia mostra a sobra acumulada do mês (entrou − saiu desde o dia 1). Toque num dia para ver os lançamentos.',
+            style: Theme.of(context).textTheme.bodySmall),
+      ),
+      _Grade(cal.dias, hoje: hojeD, escolhido: escolhido, aoTocar: (d) => setState(() => _dia = d)),
+      if (cal.menor != null && cal.menor!.$2 < 0)
+        _Aviso('O saldo ficou negativo no mês. O pior dia foi ${_dm(cal.menor!.$1)} (${brl(cal.menor!.$2)}).'),
+      const SizedBox(height: 12),
+      Text('${_dm(escolhido)} · ${_diaSemana(escolhido)}', style: Theme.of(context).textTheme.titleMedium),
+      if (doDia.itens.isEmpty)
+        const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nada entrou nem saiu neste dia.')),
+      for (final l in doDia.itens)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text((l.pessoa ?? '').isNotEmpty
+              ? 'PIX ${l.tipo == 'entrada' ? 'de' : 'para'} ${l.pessoa}'
+              : nomeCurto(l.descricao), maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text(l.interna ? '${l.categoria} (entre as suas contas)' : l.categoria),
+          trailing: Text(brl(l.comSinal),
+              style: TextStyle(
+                  fontWeight: FontWeight.w600, color: l.tipo == 'entrada' ? corEntrada(context) : null)),
+        ),
+      if (doDia.saldo != null)
+        Text('$rotulo no fim do dia: ${brl(doDia.saldo!)}', style: Theme.of(context).textTheme.bodySmall),
+    ];
+  }
+
+  List<Widget> _proj(BuildContext context, MesCalendario cal, Projecao? p) {
+    if (p == null) {
+      return [
+        const Vazio('🔮', 'Ainda não dá para projetar',
+            'O app precisa de pelo menos um mês completo de lançamentos antes do mês projetado.')
+      ];
+    }
+    final base = p.base.map((m) => meses[m.$2 - 1]).join(', ');
+    final tema = Theme.of(context).textTheme;
+    return [
+      Text(
+          'Feita com a média de $base. As contas que se repetem caem no dia de costume; o resto dos gastos '
+          'do dia a dia entra pela média, um pouco por dia. '
+          '${cal.saldoDaConta ? 'Começa com o saldo de ${brl(p.saldoInicio)}.' : 'Sem saldo do banco, começa do zero.'}',
+          style: tema.bodySmall),
+      const SizedBox(height: 8),
+      _Totais([
+        ('Deve entrar', p.entradas, corEntrada(context)),
+        ('🔒 Fixas', p.fixas, null),
+        ('🔀 Variáveis', p.variaveis, null),
+        (cal.saldoDaConta ? 'Saldo no fim' : 'Sobra prevista', p.saldoFim,
+            p.saldoFim >= 0 ? corOk(context) : corAlerta(context)),
+      ]),
+      if (p.negativoEm != null)
+        _Aviso('Pela projeção, o saldo fica negativo a partir do dia ${_dm(p.negativoEm!)}. '
+            'O pior dia é ${_dm(p.menor!.$1)} (${brl(p.menor!.$2)}).'),
+      const SizedBox(height: 8),
+      _Grade(p.dias, projetado: true, escolhido: _dia, aoTocar: (d) => setState(() => _dia = d)),
+      Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Text('É uma projeção: nada disso aconteceu ainda. O ponto marca os dias com conta prevista.', style: tema.bodySmall),
+      ),
+      const SizedBox(height: 12),
+      Text('O que deve cair em cada dia', style: tema.titleMedium),
+      Text('🔒 Fixa: quase o mesmo valor todo mês. 🔀 Variável: se repete, mas o valor muda.', style: tema.bodySmall),
+      for (final r in p.recorrentes)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          selected: _dia != null && _dia!.day == r.dia,
+          leading: CircleAvatar(radius: 16, child: Text('${r.dia}')),
+          title: Text(r.nome, maxLines: 2, overflow: TextOverflow.ellipsis),
+          subtitle: Text('${_grupos[r.grupo]!.$1} ${_grupos[r.grupo]!.$2} · '
+              '${r.minimo == r.maximo ? brl(r.minimo) : '${brl(r.minimo)} a ${brl(r.maximo)}'}'),
+          trailing: Text(brl(r.comSinal),
+              style: TextStyle(
+                  fontWeight: FontWeight.w600, color: r.tipo == 'entrada' ? corEntrada(context) : null)),
+        ),
+      if (p.diaADia > 0)
+        ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          leading: const CircleAvatar(radius: 16, child: Icon(Icons.repeat, size: 16)),
+          title: const Text('Gastos do dia a dia (média)'),
+          subtitle: Text('🔀 Variável · ${brl(p.diaADia / p.dias.length)} por dia'
+              '${p.diaADiaPorCategoria.isEmpty ? '' : ' · ${p.diaADiaPorCategoria.take(3).map((c) => c.$1).join(', ')}'}'),
+          trailing: Text(brl(-p.diaADia), style: const TextStyle(fontWeight: FontWeight.w600)),
+        ),
+      if (p.outrasEntradasMedia > 0)
+        Text('Ficaram de fora ${brl(p.outrasEntradasMedia)} por mês, em média, de entradas que não se repetem.',
+            style: tema.bodySmall),
+    ];
+  }
+}
+
+String _dm(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
+String _diaSemana(DateTime d) =>
+    const ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'][d.weekday - 1];
+
+class _Aviso extends StatelessWidget {
+  const _Aviso(this.texto);
+  final String texto;
+  @override
+  Widget build(BuildContext context) => Card(
+        color: corAlerta(context).withValues(alpha: .12),
+        margin: const EdgeInsets.only(top: 8),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(children: [
+            const Text('⚠️'),
+            const SizedBox(width: 8),
+            Expanded(child: Text(texto)),
+          ]),
+        ),
+      );
+}
+
+class _Totais extends StatelessWidget {
+  const _Totais(this.itens);
+  final List<(String, double, Color?)> itens;
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 6),
+          child: Wrap(
+            alignment: WrapAlignment.spaceAround,
+            runSpacing: 8,
+            children: [
+              for (final (rotulo, valor, cor) in itens)
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 90),
+                  child: Column(children: [
+                    Text(rotulo, style: Theme.of(context).textTheme.labelMedium),
+                    FittedBox(
+                      child: Text(brl(valor),
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleMedium
+                              ?.copyWith(color: cor, fontWeight: FontWeight.w700)),
+                    ),
+                  ]),
+                ),
+            ],
+          ),
+        ),
+      );
+}
+
+/// Grade do mês (domingo a sábado). Na tela larga aparecem também o + e o − de cada dia.
+class _Grade extends StatelessWidget {
+  const _Grade(this.dias, {this.hoje, this.escolhido, this.projetado = false, required this.aoTocar});
+  final List<DiaCalendario> dias;
+  final DateTime? hoje, escolhido;
+  final bool projetado;
+  final ValueChanged<DateTime> aoTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = Theme.of(context).colorScheme;
+    final largo = telaLarga(context);
+    final antes = dias.first.dia.weekday % 7; // domingo = 0
+    final celulas = <Widget>[
+      for (var k = 0; k < antes; k++) const SizedBox.shrink(),
+      for (final d in dias) _celula(context, d, cores, largo),
+    ];
+    return Column(children: [
+      Row(children: [
+        for (final s in _semana)
+          Expanded(
+              child: Center(
+                  child: Text(s, style: Theme.of(context).textTheme.labelSmall?.copyWith(fontWeight: FontWeight.w700)))),
+      ]),
+      const SizedBox(height: 4),
+      GridView(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        // altura pela letra: com letra grande o quadrinho cresce junto
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 7,
+            mainAxisSpacing: 3,
+            crossAxisSpacing: 3,
+            mainAxisExtent: MediaQuery.textScalerOf(context).scale(largo ? 78 : 50) + 8),
+        children: celulas,
+      ),
+    ]);
+  }
+
+  Widget _celula(BuildContext context, DiaCalendario d, ColorScheme cores, bool largo) {
+    final eHoje = hoje != null && d.dia == hoje;
+    final eEscolhido = escolhido != null && d.dia == escolhido;
+    final saldo = d.saldo;
+    final corSaldo = saldo == null ? null : (saldo >= 0 ? corOk(context) : corAlerta(context));
+    final txt = Theme.of(context).textTheme;
+    return Semantics(
+      button: true,
+      label: 'Dia ${d.dia.day}${saldo == null ? '' : ', saldo ${brl(saldo)}'}',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: () => aoTocar(d.dia),
+        child: Container(
+          padding: const EdgeInsets.all(3),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            color: eEscolhido ? cores.primaryContainer.withValues(alpha: .5) : null,
+            border: Border.all(
+                color: eHoje ? cores.primary : cores.outlineVariant,
+                width: eHoje ? 2 : 1),
+          ),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text('${d.dia.day}', style: txt.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
+            if (largo && d.entradas > 0)
+              FittedBox(
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.scaleDown,
+                  child: Text('+${curtoCal(d.entradas)}', style: txt.labelSmall?.copyWith(color: corEntrada(context)))),
+            if (largo && d.saidas >= .5)
+              FittedBox(
+                  alignment: Alignment.centerLeft,
+                  fit: BoxFit.scaleDown,
+                  child: Text('−${curtoCal(d.saidas)}', style: txt.labelSmall)),
+            if (!largo && (projetado ? d.previstas.isNotEmpty : (d.entradas > 0 || d.saidas >= .5)))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: d.entradas > 0 && (!projetado || d.previstas.any((r) => r.tipo == 'entrada'))
+                            ? corEntrada(context)
+                            : cores.onSurfaceVariant)),
+              ),
+            const Spacer(),
+            if (saldo != null)
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+                decoration: BoxDecoration(
+                    color: corSaldo!.withValues(alpha: projetado ? .10 : .18), borderRadius: BorderRadius.circular(4)),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(curtoCal(saldo),
+                      maxLines: 1, style: txt.labelSmall?.copyWith(color: corSaldo, fontWeight: FontWeight.w700)),
+                ),
+              ),
+          ]),
+        ),
+      ),
+    );
+  }
+}

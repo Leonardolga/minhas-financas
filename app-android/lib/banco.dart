@@ -446,6 +446,16 @@ class Banco {
     ];
   }
 
+  /// Todos os lançamentos de [ini] (incluído) até [fim] (fora), do mais antigo ao mais novo.
+  Future<List<Lancamento>> lancamentosEntre(DateTime ini, DateTime fim, {int? contaId}) async {
+    final linhas = await db.rawQuery('SELECT l.*, c.nome AS categoria, c.interna, ct.nome AS conta '
+        'FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id '
+        'LEFT JOIN contas ct ON ct.id = l.conta_id WHERE l.data >= ? AND l.data < ?'
+        '${contaId != null ? ' AND l.conta_id = ?' : ''} ORDER BY l.data, l.id',
+        [_iso(ini), _iso(fim), ?contaId]);
+    return [for (final l in linhas) _lanc(l)];
+  }
+
   Lancamento _lanc(Map<String, Object?> l) => Lancamento(
       id: l['id'] as int,
       data: DateTime.parse(l['data'] as String),

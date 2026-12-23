@@ -18,6 +18,7 @@ import ajuda
 import analise
 import atualizar
 import backup
+import calendario
 import celular
 import cofre
 import dicas
@@ -1420,6 +1421,118 @@ def formulario_meta(b, m=None, metas=()):
     if m and st.button("🗑️ Excluir meta", key=f"meta_exc_{k}"):
         b.excluir_meta(m["id"])
         st.rerun()
+
+
+GRUPO_CAL = {"fixa": "🔒 Fixa", "variavel": "🔀 Variável", "poupanca": "🐷 Guardar", "entrada": "💰 Entrada"}
+
+
+def _tabela_itens_dia(itens):
+    linhas = [{"O quê": (f"PIX {'de' if i['tipo'] == 'entrada' else 'para'} {i['pessoa']}" if i.get("pessoa")
+                         else i["nome"]) + (" ↔" if i.get("interna") else ""),
+               "Categoria": i["categoria"],
+               "Valor": brl(i["valor"] if i["tipo"] == "entrada" else -i["valor"])} for i in itens]
+    st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+
+
+def pagina_calendario():
+    b = banco()
+    cabecalho("calendario", "Calendário")
+    ano, mes = periodo()
+    hoje = date.today()
+    lancs = b.listar_lancamentos()
+    if not lancs:
+        vazio("Ainda não há lançamentos para montar o calendário")
+        return
+    contas = b.listar_contas()
+    conta = conta_filtro()
+    if conta:
+        lancs = [l for l in lancs if l.get("conta_id") == conta]
+        contas = [c for c in contas if c["id"] == conta]
+    cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje)
+    prox_a, prox_m = insights.somar_meses(ano, mes, 1)
+    nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
+    aba_mes, aba_prox = st.tabs([f"📅 {nome_mes}", f"🔮 Projeção de {nome_prox}"])
+
+    with aba_mes:
+        rotulo_saldo = "Saldo da conta" if cal["modo"] == "conta" else "Sobra do mês"
+        c1, c2, c3 = st.columns(3)
+        c1.metric("Entrou", brl(cal["entradas"]), border=True)
+        c2.metric("Saiu", brl(cal["saidas"]), border=True)
+        c3.metric(rotulo_saldo + (" hoje" if (ano, mes) == (hoje.year, hoje.month) else " no fim do mês"),
+                  brl(cal["saldo_fim"]), border=True,
+                  delta="negativo" if cal["saldo_fim"] < 0 else None, delta_color="inverse", delta_arrow="off")
+        if cal["modo"] == "sobra":
+            st.caption("Sem o saldo do banco, o quadrinho de cada dia mostra a **sobra acumulada do mês** "
+                       "(o que entrou menos o que saiu desde o dia 1). Importe o extrato em OFX (ou o PDF do "
+                       "Banco do Brasil) para ver o saldo de verdade da conta.")
+        else:
+            st.caption("Embaixo de cada dia: o **saldo da conta** no fim do dia, em verde quando positivo e "
+                       "em vermelho quando negativo.")
+        com_mov = [x["dia"] for x in cal["dias"] if x["itens"]]
+        k = f"cal_dia_{ano}_{mes}"
+        padrao = hoje if hoje in com_mov else (com_mov[-1] if com_mov else None)
+        escolhido = st.session_state.get(k, padrao)
+        st.html(calendario.html_grade(cal["dias"], hoje=hoje, escolhido=escolhido))
+        if cal["menor"] and cal["menor"][1] < 0:
+            st.error(f"O saldo ficou negativo no mês. O pior dia foi **{cal['menor'][0]:%d/%m}** "
+                     f"({brl(cal['menor'][1])}).", icon="🔴")
+        if com_mov:
+            dia = st.selectbox("Ver o que aconteceu no dia", com_mov, key=k,
+                               index=com_mov.index(padrao) if padrao in com_mov else 0,
+                               format_func=lambda d: f"{d:%d/%m} ({calendario.SEMANA[(d.weekday() + 1) % 7]})")
+            x = next(x for x in cal["dias"] if x["dia"] == dia)
+            _tabela_itens_dia(x["itens"])
+            if x["saldo"] is not None:
+                st.caption(f"{rotulo_saldo} no fim do dia: **{brl(x['saldo'])}**")
+        else:
+            st.info("Nenhum lançamento neste mês.", icon="📭")
+
+    with aba_prox:
+        inicio = cal["saldo_fim"] if cal["modo"] == "conta" else 0.0
+        p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio)
+        if p is None:
+            st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
+                    "antes dele.", icon="🔮")
+            return
+        base = ", ".join(f"{MESES[m - 1]}" for _, m in p["base"])
+        st.caption(f"Feita com a média de **{base}**. As contas que se repetem caem no dia de costume; o resto "
+                   "dos gastos do dia a dia entra pela média, espalhado pelos dias. Entradas que não se repetem "
+                   "não entram (não dá para contar com elas). "
+                   + (f"Começa com o saldo de {brl(inicio)}." if cal["modo"] == "conta"
+                      else "Sem saldo do banco, começa do zero: o quadrinho mostra quanto sobra ou falta."))
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Deve entrar", brl(p["entradas"]), border=True)
+        c2.metric("🔒 Contas fixas", brl(p["fixas"]), border=True)
+        c3.metric("🔀 Variáveis", brl(p["variaveis"]), border=True,
+                  help=f"Contas que se repetem com valor que muda ({brl(p['variaveis_recorrentes'])}) + "
+                       f"gastos do dia a dia ({brl(p['dia_a_dia'])}).")
+        c4.metric("Saldo no fim do mês" if cal["modo"] == "conta" else "Sobra prevista", brl(p["saldo_fim"]),
+                  border=True, delta="negativo" if p["saldo_fim"] < 0 else None, delta_color="inverse",
+                  delta_arrow="off")
+        if p["negativo_em"]:
+            st.error(f"Pela projeção, o saldo fica **negativo a partir do dia {p['negativo_em']:%d/%m}**. O pior "
+                     f"dia é {p['menor'][0]:%d/%m} ({brl(p['menor'][1])}).", icon="⚠️")
+        elif p["poupanca"]:
+            st.success(f"Pela projeção o mês fecha no azul, guardando {brl(p['poupanca'])}.", icon="✅")
+        st.html(calendario.html_grade(p["dias"], projetado=True))
+        st.caption("Quadrinhos tracejados = projeção, não aconteceu ainda.")
+        titulo_quadro("🧾", "O que deve cair em cada dia",
+                      "🔒 Fixa: conta de valor quase igual todo mês (aluguel, internet, plano…). "
+                      "🔀 Variável: se repete, mas o valor muda (fatura do cartão, luz…). "
+                      "Você escolhe quais categorias são sempre fixas em Categorias.")
+        linhas = [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Tipo": GRUPO_CAL[r["grupo"]], "Categoria": r["categoria"],
+                   "Valor": brl(r["valor"] if r["tipo"] == "entrada" else -r["valor"]),
+                   "Nos últimos meses": (f"{brl(r['minimo'])}" if r["minimo"] == r["maximo"]
+                                         else f"{brl(r['minimo'])} a {brl(r['maximo'])}")
+                   + f" ({r['meses']} de {r['de_meses']} meses)"} for r in p["recorrentes"]]
+        if p["dia_a_dia"]:
+            linhas.append({"Dia": "todo dia", "Conta": "Gastos do dia a dia (média, todo dia)", "Tipo": GRUPO_CAL["variavel"],
+                           "Categoria": ", ".join(c for c, _ in p["dia_a_dia_por_categoria"][:3]),
+                           "Valor": brl(-p["dia_a_dia"]), "Nos últimos meses": f"{brl(p['dia_a_dia'] / len(p['dias']))} por dia"})
+        st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+        if p["outras_entradas_media"]:
+            st.caption(f"Ficaram de fora {brl(p['outras_entradas_media'])} por mês, em média, de entradas que "
+                       "não se repetem.")
 
 
 def pagina_calculadora():
@@ -3262,6 +3375,7 @@ PAGINAS = {
     "orcamento": st.Page(pagina_orcamento, title="Orçamento ⚠️" if _estouro else "Orçamento", icon="🎯",
                          url_path="orcamento", default=_primeira_vez),
     "metas": st.Page(pagina_metas, title="Metas", icon="🏁", url_path="metas"),
+    "calendario": st.Page(pagina_calendario, title="Calendário", icon="📅", url_path="calendario"),
     "calculadora": st.Page(pagina_calculadora, title="Calculadora", icon="🧮", url_path="calculadora"),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),
@@ -3272,7 +3386,7 @@ PAGINAS = {
 pg = st.navigation({
     "Visão geral": [PAGINAS["resumo"], PAGINAS["painel"], PAGINAS["insights"]],
     "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"], PAGINAS["metas"],
-                  PAGINAS["calculadora"]],
+                  PAGINAS["calendario"], PAGINAS["calculadora"]],
     "Ajustes": [PAGINAS["categorias"], PAGINAS["contas"], PAGINAS["celular"], PAGINAS["backup"], PAGINAS["ajuda"]],
 })
 

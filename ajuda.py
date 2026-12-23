@@ -37,7 +37,9 @@ TOUR = [
      "- **🏁 Metas**: junte para uma viagem ou uma reserva; o app diz quanto guardar por mês.\n"
      "- **🧮 Calculadora**: cadastre o saldo e as contas do mês e veja na hora se **sobra ou falta**, "
      "com um gráfico de pizza. Na aba **🎯 Usar a sobra**, divida o que sobrou entre **reservas** e "
-     "**gastos extras**.\n\n"
+     "**gastos extras**.\n"
+     "- **📅 Calendário**: o que entra e sai em cada dia, o saldo da conta (verde ou vermelho) e a "
+     "**projeção do próximo mês**, com as contas fixas e variáveis marcadas.\n\n"
      "Tudo dá para **editar** (✏️) ou **excluir** (🗑️) depois."),
     ("❓", "Pronto!",
      "Comece importando um extrato. Se tiver dúvida, abra **❓ Ajuda** no menu: lá tem as perguntas "
@@ -46,13 +48,13 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 2
+TOUR_VERSAO = 3
 NOVIDADES = (
-    "- **🧮 Calculadora** (no menu, em Dia a dia): cadastre o saldo e as contas do mês e veja se sobra ou "
-    "falta, com gráfico de pizza.\n"
-    "- **🎯 Usar a sobra**: na Calculadora, divida o que sobrou entre reservas e gastos extras.\n"
-    "- **Previsão de gastos** mais certeira no Resumo, com a margem de erro (±).\n"
-    "- **Gráficos novos** no Painel: ritmo do mês, sobrou ou faltou, contas fixas x dia a dia e PIX por pessoa.\n\n"
+    "- **📅 Calendário** (no menu, em Dia a dia): o que entra e sai em cada dia do mês e o saldo da conta, "
+    "em verde ou vermelho.\n"
+    "- **🔮 Projeção do próximo mês** pelos 3 meses anteriores, com cada conta marcada como fixa ou variável "
+    "e aviso se o saldo for ficar negativo.\n"
+    "- **🏁 Metas automáticas**: as transferências para a poupança entram sozinhas, divididas entre as metas.\n\n"
     "O tour completo continua em **❓ Ajuda › Rever o tour de boas-vindas**."
 )
 
@@ -119,6 +121,18 @@ PAGINAS = {
         "Na aba **Usar a sobra**, diga para onde vai o que sobrou: **reservas** (guardar) ou **gastos extras**. "
         "O gráfico mostra quanto já tem destino e quanto ainda está livre.",
         "A calculadora é só para planejar: ela não mexe nos seus lançamentos.",
+    ]),
+    "calendario": ("Os dias do mês com o que entrou e saiu em cada um e o saldo da conta, mais a projeção do "
+                   "mês seguinte.", [
+        "Cada quadrinho é um dia: **+** o que entrou, **−** o que saiu e, embaixo, o saldo no fim do dia, "
+        "**verde** se positivo e **vermelho** se negativo.",
+        "Escolha um dia na lista abaixo do calendário para ver cada lançamento daquele dia.",
+        "O saldo de verdade aparece quando o extrato tem o saldo do banco (OFX ou PDF do Banco do Brasil). "
+        "Sem ele, o quadrinho mostra a sobra acumulada do mês.",
+        "A aba **Projeção** usa os 3 meses anteriores: as contas que se repetem caem no dia de costume e o "
+        "resto entra pela média.",
+        "🔒 **Fixa** = valor quase igual todo mês. 🔀 **Variável** = se repete, mas o valor muda (como a fatura "
+        "do cartão), ou é gasto do dia a dia.",
     ]),
     "celular": ("Abra o app no celular pelo Wi-Fi de casa. Os dados continuam só neste computador.", [
         "Crie um código de acesso, ligue a opção e reinicie o app pelo botão.",
@@ -238,6 +252,14 @@ FAQ = [
      "**🏷️ Categorias › Entre contas próprias**."),
     ("Categorias", "Como crio uma categoria nova?",
      "Em **🏷️ Categorias**, na primeira aba, digite o nome, escolha se é Saída ou Entrada e clique em **Adicionar**."),
+    ("Planejar", "Como vejo o que cai em cada dia do mês e o saldo da conta?",
+     "Abra **📅 Calendário** (grupo Dia a dia). Cada dia mostra o que entrou (+), o que saiu (−) e o saldo no "
+     "fim do dia: verde quando positivo, vermelho quando negativo. Escolha um dia embaixo para ver os lançamentos."),
+    ("Planejar", "Como o app projeta o próximo mês?",
+     "Na aba **🔮 Projeção** do Calendário, o app olha os 3 meses completos anteriores. O que se repete todo mês "
+     "(salário, aluguel, internet, fatura) cai no dia de costume, pelo valor do meio. O resto dos gastos entra "
+     "pela média, um pouco por dia. Cada conta vem marcada como 🔒 **Fixa** (valor quase igual) ou 🔀 "
+     "**Variável** (o valor muda). Se o saldo previsto ficar negativo, aparece um aviso com o dia."),
     ("Planejar", "O que é \"contas fixas\" e \"dia a dia\"?",
      "**Contas fixas** são as que vêm todo mês: aluguel, luz, internet, assinaturas, parcelas e tudo que se "
      "repete com o mesmo valor. **Dia a dia** é o resto (mercado, lazer, delivery): é ali que dá para "

@@ -1,0 +1,269 @@
+"""Calendário: o que entra e sai em cada dia do mês, o saldo da conta dia a dia
+e a projeção do mês seguinte pelos meses anteriores (funções puras, testáveis sem Streamlit)."""
+import calendar
+import statistics
+from datetime import date, timedelta
+
+from insights import (CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPRE, _chave_recorrente,
+                      _meses_antes, nome_exibicao)
+
+ESTAVEL = 0.15  # valor que varia até 15% de um mês para o outro conta como "mesmo valor"
+
+
+def _sinal(l):
+    return float(l["valor"]) if l["tipo"] == "entrada" else -float(l["valor"])
+
+
+def _data(l):
+    d = l["data"]
+    return d if isinstance(d, date) else date.fromisoformat(str(d)[:10])
+
+
+def saldo_no_dia(contas, lancamentos, dia):
+    """Saldo no fim de `dia`, somando as contas que têm saldo informado (extrato OFX ou do BB).
+    Volta para trás (ou anda para frente) a partir do saldo do último extrato de cada conta.
+    Devolve (saldo, ids das contas usadas) ou (None, set()) se nenhuma conta tem saldo."""
+    total, usadas = 0.0, set()
+    for c in contas:
+        if c.get("saldo") is None or not c.get("saldo_data"):
+            continue
+        ref = date.fromisoformat(str(c["saldo_data"])[:10])
+        dela = [l for l in lancamentos if l.get("conta_id") == c["id"]]
+        if dia >= ref:
+            total += float(c["saldo"]) + sum(_sinal(l) for l in dela if ref < _data(l) <= dia)
+        else:
+            total += float(c["saldo"]) - sum(_sinal(l) for l in dela if dia < _data(l) <= ref)
+        usadas.add(c["id"])
+    return (round(total, 2), usadas) if usadas else (None, set())
+
+
+def _item(l):
+    return {"descricao": l["descricao"], "nome": nome_exibicao(l["descricao"]), "categoria": l.get("categoria", ""),
+            "valor": float(l["valor"]), "tipo": l["tipo"], "interna": bool(l.get("interna")),
+            "pessoa": l.get("pessoa") or ""}
+
+
+def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None):
+    """Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
+
+    modo "conta": saldo de verdade das contas com saldo informado (só os lançamentos delas mexem no saldo).
+    modo "sobra": sem saldo conhecido, mostra a sobra acumulada do mês (entradas − saídas desde o dia 1).
+    Dias depois de `hoje` ficam com saldo None (ainda não aconteceram)."""
+    n = calendar.monthrange(ano, mes)[1]
+    inicio = date(ano, mes, 1)
+    saldo, usadas = saldo_no_dia(contas, lancamentos, inicio - timedelta(days=1))
+    modo = "conta" if saldo is not None else "sobra"
+    if saldo is None:
+        saldo = 0.0
+    saldo_inicio = saldo
+    do_mes = sorted((l for l in lancamentos if _data(l).year == ano and _data(l).month == mes),
+                    key=lambda l: (_data(l), l.get("id") or 0))
+    por_dia = {}
+    for l in do_mes:
+        por_dia.setdefault(_data(l).day, []).append(l)
+    dias, menor = [], None
+    for d in range(1, n + 1):
+        dia = date(ano, mes, d)
+        ls = por_dia.get(d, [])
+        # o que é entre as próprias contas não é entrada nem gasto de verdade
+        entradas = sum(float(l["valor"]) for l in ls if l["tipo"] == "entrada" and not l.get("interna"))
+        saidas = sum(float(l["valor"]) for l in ls if l["tipo"] == "saida" and not l.get("interna"))
+        if modo == "conta":
+            saldo += sum(_sinal(l) for l in ls if l.get("conta_id") in usadas)
+        else:
+            saldo += entradas - saidas
+        futuro = hoje is not None and dia > hoje
+        s = None if futuro else round(saldo, 2)
+        if s is not None and (menor is None or s < menor[1]):
+            menor = (dia, s)
+        dias.append({"dia": dia, "entradas": round(entradas, 2), "saidas": round(saidas, 2),
+                     "itens": [_item(l) for l in ls], "saldo": s})
+    feitos = [x["saldo"] for x in dias if x["saldo"] is not None]
+    return {"dias": dias, "modo": modo, "saldo_inicio": round(saldo_inicio, 2),
+            "saldo_fim": feitos[-1] if feitos else round(saldo_inicio, 2), "menor": menor,
+            "entradas": round(sum(x["entradas"] for x in dias), 2),
+            "saidas": round(sum(x["saidas"] for x in dias), 2)}
+
+
+def meses_base(ano, mes, hoje, n=3):
+    """Os n meses antes de (ano, mes) usados na projeção, pulando o mês de hoje e os seguintes
+    (mês pela metade puxaria a média para baixo). Do mais antigo ao mais recente."""
+    out = []
+    for a, m in _meses_antes(ano, mes, n + 24):
+        if (a, m) < (hoje.year, hoje.month):
+            out.append((a, m))
+        if len(out) == n:
+            break
+    return sorted(out)
+
+
+def _grupo_saida(categoria, estavel, categorias_fixas):
+    if categoria in CATEGORIAS_POUPANCA:
+        return "poupanca"
+    if categoria in categorias_fixas:
+        return "fixa"
+    if categoria in VARIAVEIS_SEMPRE or categoria == CARTAO:
+        return "variavel"
+    return "fixa" if estavel else "variavel"
+
+
+def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=3):
+    """Projeção de (ano, mes) pelos `n` meses anteriores completos.
+
+    - O que se repete (mesmo nome em pelo menos 2 dos meses, uma vez por mês) cai no dia de costume,
+      pelo valor mediano. Saída marcada como "fixa" (categoria fixa ou mesmo valor todo mês),
+      "variavel" (se repete mas o valor muda, como a fatura do cartão) ou "poupanca".
+    - O resto dos gastos (dia a dia) entra pela média mensal, espalhado igual pelos dias.
+    - Entradas que não se repetem ficam de fora (não dá para contar com elas).
+    Devolve None se não há nenhum lançamento nos meses de base."""
+    base = meses_base(ano, mes, hoje, n)
+    ls = [l for l in lancamentos if (_data(l).year, _data(l).month) in base and not l.get("interna")]
+    com_dados = sorted({(_data(l).year, _data(l).month) for l in ls})
+    if not com_dados:
+        return None
+    n_meses = len(com_dados)
+    n_dias = calendar.monthrange(ano, mes)[1]
+
+    grupos = {}
+    for l in ls:
+        chave = _chave_recorrente(l["descricao"], l.get("pessoa") or "")
+        grupos.setdefault((l["tipo"], chave), []).append(l)
+
+    def conta_prevista(tipo, por_mes):
+        """Uma conta prevista a partir do mesmo lançamento em cada mês ({(ano, mes): [lançamentos]})."""
+        itens = [l for v in por_mes.values() for l in v]
+        somas = [sum(float(l["valor"]) for l in v) for v in por_mes.values()]
+        valor = statistics.median(somas)
+        estavel = all(abs(s - valor) <= valor * ESTAVEL for s in somas)
+        dia = min(n_dias, max(1, round(statistics.median(_data(l).day for l in itens))))
+        cats = [l.get("categoria", "") for l in itens]
+        categoria = max(set(cats), key=cats.count)
+        ultimo = max(itens, key=_data)
+        nome = f"PIX para {ultimo['pessoa']}" if tipo == "saida" and ultimo.get("pessoa") else \
+            (f"PIX de {ultimo['pessoa']}" if ultimo.get("pessoa") else nome_exibicao(ultimo["descricao"]))
+        return {"dia": dia, "nome": nome, "categoria": categoria, "valor": round(valor, 2), "tipo": tipo,
+                "grupo": "entrada" if tipo == "entrada" else _grupo_saida(categoria, estavel, categorias_fixas),
+                "estavel": estavel, "meses": len(por_mes), "de_meses": n_meses,
+                "minimo": round(min(somas), 2), "maximo": round(max(somas), 2)}
+
+    recorrentes, soltas_saida, soltas_entrada = [], [], []
+    for (tipo, chave), itens in grupos.items():
+        por_mes = {}
+        for l in itens:
+            por_mes.setdefault((_data(l).year, _data(l).month), []).append(l)
+        contagens = [len(v) for v in por_mes.values()]
+        cats = [l.get("categoria", "") for l in itens]
+        partes = 1
+        if statistics.median(contagens) > 1.5:
+            # mesmo número de vezes todo mês (ex.: adiantamento e salário) = uma conta para cada vez
+            if len(set(contagens)) == 1 and contagens[0] <= 3 and \
+                    (tipo == "entrada" or max(set(cats), key=cats.count) not in VARIAVEIS_SEMPRE):
+                partes = contagens[0]
+            else:
+                partes = 0
+        if not chave or len(por_mes) < 2 or not partes:
+            (soltas_entrada if tipo == "entrada" else soltas_saida).extend(itens)
+            continue
+        for i in range(partes):
+            recorrentes.append(conta_prevista(tipo, {m: [sorted(v, key=_data)[i]] if partes > 1 else v
+                                                     for m, v in por_mes.items()}))
+    recorrentes.sort(key=lambda r: (r["dia"], r["tipo"] != "entrada", -r["valor"]))
+
+    dia_a_dia = sum(float(l["valor"]) for l in soltas_saida) / n_meses
+    por_cat = {}
+    for l in soltas_saida:
+        por_cat[l.get("categoria", "")] = por_cat.get(l.get("categoria", ""), 0.0) + float(l["valor"]) / n_meses
+    por_dia_var = dia_a_dia / n_dias
+
+    saldo, dias, menor, negativo_em = float(saldo_inicio), [], None, None
+    for d in range(1, n_dias + 1):
+        hoje_itens = [r for r in recorrentes if r["dia"] == d]
+        entradas = sum(r["valor"] for r in hoje_itens if r["tipo"] == "entrada")
+        saidas = sum(r["valor"] for r in hoje_itens if r["tipo"] == "saida") + por_dia_var
+        saldo += entradas - saidas
+        dia = date(ano, mes, d)
+        if menor is None or saldo < menor[1]:
+            menor = (dia, round(saldo, 2))
+        if saldo < 0 and negativo_em is None:
+            negativo_em = dia
+        dias.append({"dia": dia, "entradas": round(entradas, 2), "saidas": round(saidas, 2),
+                     "itens": hoje_itens, "variavel_do_dia": round(por_dia_var, 2), "saldo": round(saldo, 2)})
+
+    def soma(grupo):
+        return round(sum(r["valor"] for r in recorrentes if r["grupo"] == grupo), 2)
+
+    entradas = soma("entrada")
+    var_recorrente = soma("variavel")
+    return {
+        "ano": ano, "mes": mes, "base": com_dados, "dias": dias, "recorrentes": recorrentes,
+        "entradas": entradas, "fixas": soma("fixa"), "variaveis_recorrentes": var_recorrente,
+        "dia_a_dia": round(dia_a_dia, 2), "variaveis": round(var_recorrente + dia_a_dia, 2),
+        "poupanca": soma("poupanca"),
+        "dia_a_dia_por_categoria": sorted(((c, round(v, 2)) for c, v in por_cat.items()), key=lambda x: -x[1]),
+        "outras_entradas_media": round(sum(float(l["valor"]) for l in soltas_entrada) / n_meses, 2),
+        "saldo_inicio": round(float(saldo_inicio), 2), "saldo_fim": round(saldo, 2),
+        "menor": menor, "negativo_em": negativo_em,
+    }
+
+
+# ---------------- Desenho da grade (HTML) ----------------
+SEMANA = ("Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb")
+
+
+def _curto(v):
+    """1234 -> '1,2 mil'; 85,4 -> '85'."""
+    sinal = "−" if v < 0 else ""
+    v = abs(v)
+    if v >= 1000:
+        return f"{sinal}{v / 1000:.1f} mil".replace(".", ",")
+    return f"{sinal}{v:.0f}"
+
+
+def html_grade(dias, hoje=None, escolhido=None, projetado=False):
+    """Grade do mês (domingo a sábado). Cada dia: entradas (+), saídas (−) e o saldo no fim do dia,
+    com fundo verde (positivo) ou vermelho (negativo). Na tela estreita só o saldo aparece."""
+    if not dias:
+        return ""
+    primeiro = dias[0]["dia"]
+    vazio_antes = (primeiro.weekday() + 1) % 7  # domingo = 0
+    celulas = ['<div class="cal-vazio"></div>'] * vazio_antes
+    for x in dias:
+        d = x["dia"]
+        classes = ["cal-dia"]
+        if hoje and d == hoje:
+            classes.append("cal-hoje")
+        if escolhido and d == escolhido:
+            classes.append("cal-escolhido")
+        if projetado:
+            classes.append("cal-proj")
+        linhas = [f'<div class="cal-num">{d.day}</div>']
+        if x["entradas"]:
+            linhas.append(f'<div class="cal-ent">+{_curto(x["entradas"])}</div>')
+        if x["saidas"] >= 0.5:
+            linhas.append(f'<div class="cal-sai">−{_curto(x["saidas"])}</div>')
+        if x["saldo"] is not None:
+            cor = "cal-pos" if x["saldo"] >= 0 else "cal-neg"
+            linhas.append(f'<div class="cal-saldo {cor}">{_curto(x["saldo"])}</div>')
+        celulas.append(f'<div class="{" ".join(classes)}">{"".join(linhas)}</div>')
+    cab = "".join(f'<div class="cal-sem">{s}</div>' for s in SEMANA)
+    return f"""<style>
+.cal-grade {{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:4px; font-size:0.85rem;}}
+.cal-sem {{text-align:center; font-weight:600; opacity:.7; padding:2px 0;}}
+.cal-dia {{border:1px solid rgba(128,128,128,.3); border-radius:8px; padding:4px 6px; min-height:84px;
+  display:flex; flex-direction:column; gap:1px; line-height:1.2;}}
+.cal-proj {{border-style:dashed;}}
+.cal-hoje {{border:2px solid #257de0;}}
+.cal-escolhido {{box-shadow:0 0 0 2px #f47230;}}
+.cal-num {{font-weight:700;}}
+.cal-ent {{color:#00a383;}}
+.cal-sai {{opacity:.85;}}
+.cal-saldo {{margin-top:auto; border-radius:5px; padding:1px 4px; font-weight:700; text-align:right;}}
+.cal-pos {{background:rgba(0,184,148,.18); color:#00a383;}}
+.cal-neg {{background:rgba(229,83,75,.20); color:#e5534b;}}
+@media (max-width: 640px) {{
+  .cal-grade {{gap:2px; font-size:0.72rem;}}
+  .cal-dia {{min-height:48px; padding:2px 3px;}}
+  .cal-ent, .cal-sai {{display:none;}}
+  .cal-saldo {{padding:1px 2px; text-align:center;}}
+}}
+</style><div class="cal-grade">{cab}{"".join(celulas)}</div>"""

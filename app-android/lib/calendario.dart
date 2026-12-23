@@ -1,0 +1,283 @@
+// Calendário: o que entra e sai em cada dia do mês, o saldo da conta dia a dia e a projeção do
+// mês seguinte pelos meses anteriores. Mesmas contas do calendario.py do computador.
+import 'banco.dart';
+import 'formato.dart';
+import 'insights.dart';
+
+const _estavel = 0.15; // valor que varia até 15% de um mês para o outro conta como "mesmo valor"
+
+DateTime _soDia(DateTime d) => DateTime(d.year, d.month, d.day);
+int _diasNoMes(int ano, int mes) => DateTime(ano, mes + 1, 0).day;
+
+/// Saldo no fim de [dia], somando as contas com saldo informado (OFX ou PDF do BB).
+/// Volta para trás (ou anda para frente) a partir do saldo do último extrato de cada conta.
+/// Devolve (null, {}) se nenhuma conta tem saldo.
+(double?, Set<int>) saldoNoDia(List<Conta> contas, List<Lancamento> lancs, DateTime dia) {
+  var total = 0.0;
+  final usadas = <int>{};
+  final d = _soDia(dia);
+  for (final c in contas) {
+    if (c.saldo == null || c.saldoData == null || c.id == null) continue;
+    final ref = _soDia(c.saldoData!);
+    final dela = lancs.where((l) => l.contaId == c.id);
+    if (!d.isBefore(ref)) {
+      total += c.saldo! + dela.where((l) => _soDia(l.data).isAfter(ref) && !_soDia(l.data).isAfter(d))
+          .fold(0.0, (a, l) => a + l.comSinal);
+    } else {
+      total += c.saldo! - dela.where((l) => _soDia(l.data).isAfter(d) && !_soDia(l.data).isAfter(ref))
+          .fold(0.0, (a, l) => a + l.comSinal);
+    }
+    usadas.add(c.id!);
+  }
+  return usadas.isEmpty ? (null, usadas) : (_r(total), usadas);
+}
+
+double _r(double v) => (v * 100).roundToDouble() / 100;
+
+class DiaCalendario {
+  final DateTime dia;
+  final double entradas, saidas;
+  final double? saldo; // null = dia que ainda não chegou
+  final List<Lancamento> itens;
+  final List<ContaPrevista> previstas; // só na projeção
+  final double variavelDoDia; // só na projeção: gastos do dia a dia pela média
+  const DiaCalendario(this.dia, this.entradas, this.saidas, this.saldo,
+      {this.itens = const [], this.previstas = const [], this.variavelDoDia = 0});
+}
+
+class MesCalendario {
+  final List<DiaCalendario> dias;
+  final bool saldoDaConta; // false = sobra acumulada do mês (sem saldo do banco)
+  final double saldoInicio, saldoFim, entradas, saidas;
+  final (DateTime, double)? menor;
+  const MesCalendario(this.dias, this.saldoDaConta, this.saldoInicio, this.saldoFim, this.entradas, this.saidas,
+      this.menor);
+}
+
+/// Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
+MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> contas, {DateTime? hoje}) {
+  final n = _diasNoMes(ano, mes);
+  final (inicial, usadas) = saldoNoDia(contas, lancs, DateTime(ano, mes, 0));
+  final daConta = inicial != null;
+  var saldo = inicial ?? 0.0;
+  final saldoInicio = saldo;
+  final porDia = <int, List<Lancamento>>{};
+  final doMes = lancs.where((l) => l.data.year == ano && l.data.month == mes).toList()
+    ..sort((a, b) => a.data.compareTo(b.data) != 0 ? a.data.compareTo(b.data) : (a.id ?? 0).compareTo(b.id ?? 0));
+  for (final l in doMes) {
+    porDia.putIfAbsent(l.data.day, () => []).add(l);
+  }
+  final dias = <DiaCalendario>[];
+  (DateTime, double)? menor;
+  var ent = 0.0, sai = 0.0;
+  for (var d = 1; d <= n; d++) {
+    final dia = DateTime(ano, mes, d);
+    final ls = porDia[d] ?? const <Lancamento>[];
+    // o que é entre as próprias contas não é entrada nem gasto de verdade
+    final e = ls.where((l) => l.tipo == 'entrada' && !l.interna).fold(0.0, (a, l) => a + l.valor);
+    final s = ls.where((l) => l.tipo == 'saida' && !l.interna).fold(0.0, (a, l) => a + l.valor);
+    ent += e;
+    sai += s;
+    saldo += daConta ? ls.where((l) => usadas.contains(l.contaId)).fold(0.0, (a, l) => a + l.comSinal) : e - s;
+    final futuro = hoje != null && dia.isAfter(_soDia(hoje));
+    final v = futuro ? null : _r(saldo);
+    if (v != null && (menor == null || v < menor.$2)) menor = (dia, v);
+    dias.add(DiaCalendario(dia, _r(e), _r(s), v, itens: ls));
+  }
+  final feitos = dias.where((x) => x.saldo != null).toList();
+  return MesCalendario(dias, daConta, _r(saldoInicio), feitos.isEmpty ? _r(saldoInicio) : feitos.last.saldo!,
+      _r(ent), _r(sai), menor);
+}
+
+/// Os [n] meses antes de (ano, mes) usados na projeção, pulando o mês de hoje e os seguintes.
+List<(int, int)> mesesBase(int ano, int mes, DateTime hoje, {int n = 3}) {
+  final out = <(int, int)>[];
+  for (var k = 1; k <= n + 24 && out.length < n; k++) {
+    final d = DateTime(ano, mes - k, 1);
+    if (d.year * 12 + d.month < hoje.year * 12 + hoje.month) out.add((d.year, d.month));
+  }
+  return out.reversed.toList();
+}
+
+/// fixa / variavel / poupanca / entrada
+class ContaPrevista {
+  final int dia;
+  final String nome, categoria, tipo, grupo;
+  final double valor, minimo, maximo;
+  final int meses, deMeses;
+  const ContaPrevista(this.dia, this.nome, this.categoria, this.valor, this.tipo, this.grupo,
+      {this.minimo = 0, this.maximo = 0, this.meses = 0, this.deMeses = 0});
+  double get comSinal => tipo == 'entrada' ? valor : -valor;
+}
+
+class Projecao {
+  final int ano, mes;
+  final List<(int, int)> base;
+  final List<DiaCalendario> dias;
+  final List<ContaPrevista> recorrentes;
+  final double entradas, fixas, variaveisRecorrentes, diaADia, poupanca, outrasEntradasMedia;
+  final double saldoInicio, saldoFim;
+  final List<(String, double)> diaADiaPorCategoria;
+  final (DateTime, double)? menor;
+  final DateTime? negativoEm;
+  const Projecao(this.ano, this.mes, this.base, this.dias, this.recorrentes,
+      {required this.entradas, required this.fixas, required this.variaveisRecorrentes, required this.diaADia,
+      required this.poupanca, required this.outrasEntradasMedia, required this.saldoInicio,
+      required this.saldoFim, required this.diaADiaPorCategoria, this.menor, this.negativoEm});
+  double get variaveis => _r(variaveisRecorrentes + diaADia);
+}
+
+double _mediana(List<num> v) {
+  final s = [...v]..sort();
+  final m = s.length ~/ 2;
+  return (s.length.isOdd ? s[m] : (s[m - 1] + s[m]) / 2).toDouble();
+}
+
+/// Igual ao PC: só letras, palavras de 2+ letras, as 3 primeiras ("MERCADO A" e "MERCADO B" = "MERCADO").
+String _chave(Lancamento l) {
+  final c = chaveRecorrente(Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? ''));
+  if (c.startsWith('PESSOA ') || c.isEmpty) return c;
+  return c.replaceAll(RegExp(r'[^A-Z ]'), ' ').split(' ').where((p) => p.length > 1).take(3).join(' ');
+}
+
+String _maisComum(List<Lancamento> itens) {
+  final cats = <String, int>{};
+  for (final l in itens) {
+    cats[l.categoria] = (cats[l.categoria] ?? 0) + 1;
+  }
+  return cats.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+}
+
+String _grupoSaida(String categoria, bool estavel, Set<String> fixas) {
+  if (categoriasPoupanca.contains(categoria)) return 'poupanca';
+  if (fixas.contains(categoria)) return 'fixa';
+  if (variaveisSempre.contains(categoria) || categoria == 'Cartão de crédito') return 'variavel';
+  return estavel ? 'fixa' : 'variavel';
+}
+
+/// Projeção de (ano, mes) pelos [n] meses anteriores completos (veja calendario.projecao no PC).
+Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
+    {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = 3}) {
+  final base = mesesBase(ano, mes, hoje, n: n).toSet();
+  final ls = lancs.where((l) => base.contains((l.data.year, l.data.month)) && !l.interna).toList();
+  final comDados = {for (final l in ls) (l.data.year, l.data.month)}.toList()
+    ..sort((a, b) => (a.$1 * 12 + a.$2).compareTo(b.$1 * 12 + b.$2));
+  if (comDados.isEmpty) return null;
+  final nMeses = comDados.length;
+  final nDias = _diasNoMes(ano, mes);
+
+  final grupos = <(String, String), List<Lancamento>>{};
+  for (final l in ls) {
+    final chave = _chave(l);
+    grupos.putIfAbsent((l.tipo, chave), () => []).add(l);
+  }
+  ContaPrevista contaPrevista(String tipo, Map<(int, int), List<Lancamento>> porMes) {
+    final itens = [for (final v in porMes.values) ...v];
+    final somas = [for (final v in porMes.values) v.fold(0.0, (a, l) => a + l.valor)];
+    final valor = _mediana(somas);
+    final estavel = somas.every((s) => (s - valor).abs() <= valor * _estavel);
+    final dia = _mediana([for (final l in itens) l.data.day]).round().clamp(1, nDias);
+    final categoria = _maisComum(itens);
+    final ultimo = itens.reduce((a, b) => b.data.isAfter(a.data) ? b : a);
+    final pessoa = ultimo.pessoa ?? '';
+    final nome = pessoa.isNotEmpty
+        ? (tipo == 'saida' ? 'PIX para $pessoa' : 'PIX de $pessoa')
+        : nomeCurto(ultimo.descricao);
+    return ContaPrevista(dia, nome, categoria, _r(valor), tipo,
+        tipo == 'entrada' ? 'entrada' : _grupoSaida(categoria, estavel, categoriasFixas),
+        minimo: _r(somas.reduce((a, b) => a < b ? a : b)), maximo: _r(somas.reduce((a, b) => a > b ? a : b)),
+        meses: porMes.length, deMeses: nMeses);
+  }
+
+  final recorrentes = <ContaPrevista>[];
+  final soltasSaida = <Lancamento>[], soltasEntrada = <Lancamento>[];
+  grupos.forEach((k, itens) {
+    final (tipo, chave) = k;
+    final porMes = <(int, int), List<Lancamento>>{};
+    for (final l in itens) {
+      porMes.putIfAbsent((l.data.year, l.data.month), () => []).add(l);
+    }
+    final contagens = [for (final v in porMes.values) v.length];
+    var partes = 1;
+    if (_mediana(contagens) > 1.5) {
+      // mesmo número de vezes todo mês (ex.: adiantamento e salário) = uma conta para cada vez
+      partes = contagens.toSet().length == 1 &&
+              contagens.first <= 3 &&
+              (tipo == 'entrada' || !variaveisSempre.contains(_maisComum(itens)))
+          ? contagens.first
+          : 0;
+    }
+    if (chave.isEmpty || porMes.length < 2 || partes == 0) {
+      (tipo == 'entrada' ? soltasEntrada : soltasSaida).addAll(itens);
+      return;
+    }
+    for (var i = 0; i < partes; i++) {
+      recorrentes.add(contaPrevista(tipo, {
+        for (final e in porMes.entries)
+          e.key: partes > 1 ? [([...e.value]..sort((a, b) => a.data.compareTo(b.data)))[i]] : e.value
+      }));
+    }
+  });
+  recorrentes.sort((a, b) => a.dia != b.dia
+      ? a.dia.compareTo(b.dia)
+      : a.tipo != b.tipo
+          ? (a.tipo == 'entrada' ? -1 : 1)
+          : b.valor.compareTo(a.valor));
+
+  final diaADia = soltasSaida.fold(0.0, (a, l) => a + l.valor) / nMeses;
+  final porCat = <String, double>{};
+  for (final l in soltasSaida) {
+    porCat[l.categoria] = (porCat[l.categoria] ?? 0) + l.valor / nMeses;
+  }
+  final porDiaVar = diaADia / nDias;
+
+  var saldo = saldoInicio;
+  final dias = <DiaCalendario>[];
+  (DateTime, double)? menor;
+  DateTime? negativoEm;
+  for (var d = 1; d <= nDias; d++) {
+    final doDia = recorrentes.where((r) => r.dia == d).toList();
+    final e = doDia.where((r) => r.tipo == 'entrada').fold(0.0, (a, r) => a + r.valor);
+    final s = doDia.where((r) => r.tipo == 'saida').fold(0.0, (a, r) => a + r.valor) + porDiaVar;
+    saldo += e - s;
+    final dia = DateTime(ano, mes, d);
+    if (menor == null || saldo < menor.$2) menor = (dia, _r(saldo));
+    if (saldo < 0 && negativoEm == null) negativoEm = dia;
+    dias.add(DiaCalendario(dia, _r(e), _r(s), _r(saldo), previstas: doDia, variavelDoDia: _r(porDiaVar)));
+  }
+  double soma(String g) => _r(recorrentes.where((r) => r.grupo == g).fold(0.0, (a, r) => a + r.valor));
+  return Projecao(ano, mes, comDados, dias, recorrentes,
+      entradas: soma('entrada'),
+      fixas: soma('fixa'),
+      variaveisRecorrentes: soma('variavel'),
+      diaADia: _r(diaADia),
+      poupanca: soma('poupanca'),
+      outrasEntradasMedia: _r(soltasEntrada.fold(0.0, (a, l) => a + l.valor) / nMeses),
+      saldoInicio: _r(saldoInicio),
+      saldoFim: _r(saldo),
+      diaADiaPorCategoria: (porCat.entries.map((e) => (e.key, _r(e.value))).toList()
+        ..sort((a, b) => b.$2.compareTo(a.$2))),
+      menor: menor,
+      negativoEm: negativoEm);
+}
+
+/// Junta o que o calendário precisa do banco: o mês escolhido e a projeção do seguinte.
+Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {int? contaId, DateTime? hoje}) async {
+  final h = hoje ?? DateTime.now();
+  var contas = await b.contas();
+  if (contaId != null) contas = contas.where((c) => c.id == contaId).toList();
+  // desde o mais antigo entre: 4 meses antes e a data do saldo de cada conta (para andar o saldo até o mês)
+  var ini = DateTime(ano, mes - 30, 1);
+  for (final c in contas) {
+    if (c.saldoData != null && c.saldoData!.isBefore(ini)) ini = DateTime(c.saldoData!.year, c.saldoData!.month, 1);
+  }
+  var fim = DateTime(ano, mes + 1, 1);
+  for (final c in contas) {
+    if (c.saldoData != null && !c.saldoData!.isBefore(fim)) fim = DateTime(c.saldoData!.year, c.saldoData!.month + 1, 1);
+  }
+  final lancs = await b.lancamentosEntre(ini, fim, contaId: contaId);
+  final cal = diasDoMes(lancs, ano, mes, contas, hoje: h);
+  final prox = DateTime(ano, mes + 1, 1);
+  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoDaConta ? cal.saldoFim : 0);
+  return (cal, p);
+}

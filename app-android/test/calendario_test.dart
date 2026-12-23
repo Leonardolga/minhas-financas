@@ -1,0 +1,115 @@
+// Calendário do mês e projeção do mês seguinte (dados inventados; mesmas contas do test_calendario.py).
+import 'package:flutter_test/flutter_test.dart';
+import 'package:minhas_financas/banco.dart';
+import 'package:minhas_financas/calendario.dart';
+
+Lancamento L(DateTime d, String desc, double valor,
+        {String tipo = 'saida', String cat = 'Outras despesas', int conta = 1, String? pessoa, bool interna = false}) =>
+    Lancamento(data: d, descricao: desc, valor: valor, tipo: tipo, categoriaId: 1, categoria: cat, contaId: conta,
+        pessoa: pessoa, interna: interna);
+
+List<Lancamento> tresMeses() {
+  final ls = <Lancamento>[];
+  for (final (m, luz, cartao) in [(1, 180.0, 900.0), (2, 190.0, 1400.0), (3, 185.0, 600.0)]) {
+    ls.addAll([
+      L(DateTime(2026, m, 5), 'SALARIO EMPRESA X', 4000, tipo: 'entrada', cat: 'Salário'),
+      L(DateTime(2026, m, 10), 'ALUGUEL APTO', 1500, cat: 'Moradia'),
+      L(DateTime(2026, m, 12), 'CIA LUZ TESTE', luz, cat: 'Contas e serviços'),
+      L(DateTime(2026, m, 15), 'PAGTO CARTAO', cartao, cat: 'Cartão de crédito'),
+      L(DateTime(2026, m, 20), 'TRANSF POUPANCA', 300, cat: 'Poupança'),
+      L(DateTime(2026, m, 3), 'MERCADO A', 200, cat: 'Mercado'),
+      L(DateTime(2026, m, 17), 'MERCADO B', 100, cat: 'Mercado'),
+      L(DateTime(2026, m, 8), 'PIX ENVIADO', 120, cat: 'PIX', pessoa: 'Fulana Inventada'),
+    ]);
+  }
+  ls.add(L(DateTime(2026, 2, 25), 'VENDA AVULSA', 600, tipo: 'entrada', cat: 'Outras receitas'));
+  return ls;
+}
+
+void main() {
+  test('saldo dia a dia a partir do saldo da conta', () {
+    final contas = [Conta(id: 1, nome: 'Banco Teste', saldo: 1000, saldoData: DateTime(2026, 3, 31))];
+    final ls = [
+      L(DateTime(2026, 3, 5), 'SALARIO EMPRESA X', 3000, tipo: 'entrada', cat: 'Salário'),
+      L(DateTime(2026, 3, 10), 'ALUGUEL', 1500, cat: 'Moradia'),
+      L(DateTime(2026, 3, 20), 'MERCADO BOM', 2600, cat: 'Mercado'),
+    ];
+    final r = diasDoMes(ls, 2026, 3, contas);
+    expect(r.saldoDaConta, isTrue);
+    expect(r.saldoInicio, 2100);
+    expect(r.dias[4].entradas, 3000);
+    expect(r.dias[4].saldo, 5100);
+    expect(r.dias[9].saldo, 3600);
+    expect(r.dias[30].saldo, 1000);
+    expect(r.saldoFim, 1000);
+    expect(r.menor, (DateTime(2026, 3, 20), 1000.0));
+  });
+
+  test('sem saldo vira sobra do mês e pode ficar negativa; dias futuros sem saldo', () {
+    final ls = [
+      L(DateTime(2026, 3, 2), 'LOJA', 500),
+      L(DateTime(2026, 3, 5), 'SALARIO', 800, tipo: 'entrada', cat: 'Salário'),
+      L(DateTime(2026, 3, 6), 'TRANSF ENTRE CONTAS', 200, cat: 'Transferência entre contas', interna: true),
+    ];
+    final r = diasDoMes(ls, 2026, 3, const [], hoje: DateTime(2026, 3, 15));
+    expect(r.saldoDaConta, isFalse);
+    expect(r.dias[1].saldo, -500);
+    expect(r.dias[4].saldo, 300);
+    expect(r.dias[5].saidas, 0); // entre as próprias contas não é gasto
+    expect(r.dias[14].saldo, 300);
+    expect(r.dias[15].saldo, isNull);
+  });
+
+  test('meses de base pulam o mês de hoje', () {
+    expect(mesesBase(2027, 1, DateTime(2026, 12, 23)), [(2026, 9), (2026, 10), (2026, 11)]);
+    expect(mesesBase(2026, 12, DateTime(2027, 2, 1)), [(2026, 9), (2026, 10), (2026, 11)]);
+  });
+
+  test('projeção põe cada conta no dia e separa fixa de variável', () {
+    final p = projecao(tresMeses(), 2026, 4, DateTime(2026, 4, 2), saldoInicio: 1000)!;
+    expect(p.base, [(2026, 1), (2026, 2), (2026, 3)]);
+    final rec = {for (final r in p.recorrentes) r.nome: r};
+    expect(rec['ALUGUEL APTO']?.grupo ?? rec['Aluguel Apto']?.grupo, 'fixa');
+    final porCat = {for (final r in p.recorrentes) r.categoria: r};
+    expect(porCat['Moradia']!.dia, 10);
+    expect(porCat['Contas e serviços']!.grupo, 'fixa');
+    expect(porCat['Contas e serviços']!.valor, 185);
+    expect(porCat['Cartão de crédito']!.grupo, 'variavel');
+    expect(porCat['Cartão de crédito']!.valor, 900);
+    expect(porCat['Poupança']!.grupo, 'poupanca');
+    expect(rec['PIX para Fulana Inventada']!.grupo, 'fixa');
+    expect(porCat['Salário']!.grupo, 'entrada');
+    expect(porCat['Salário']!.dia, 5);
+    expect(p.diaADia, 300);
+    expect(p.entradas, 4000);
+    expect(p.outrasEntradasMedia, 200);
+    const gastos = 1500 + 185 + 900 + 300 + 120 + 300;
+    expect(p.saldoFim, closeTo(1000 + 4000 - gastos, 0.01));
+    expect(p.dias[9].saidas, 1510);
+  });
+
+  test('projeção avisa quando o saldo fica negativo; sem dados não projeta', () {
+    final p = projecao(tresMeses(), 2026, 4, DateTime(2026, 4, 2))!;
+    expect(p.negativoEm, DateTime(2026, 4, 1));
+    expect(projecao(const [], 2026, 4, DateTime(2026, 4, 2)), isNull);
+    final um = projecao([L(DateTime(2026, 3, 10), 'ALUGUEL APTO', 1500, cat: 'Moradia')], 2026, 4, DateTime(2026, 4, 2))!;
+    expect(um.recorrentes, isEmpty);
+    expect(um.diaADia, 1500);
+  });
+
+  test('entrada que vem duas vezes por mês vira duas contas', () {
+    final ls = <Lancamento>[];
+    for (final m in [1, 2, 3]) {
+      ls.addAll([
+        L(DateTime(2026, m, 15), 'SALARIO EMPRESA X', 1600, tipo: 'entrada', cat: 'Salário'),
+        L(DateTime(2026, m, m == 2 ? 27 : 30), 'SALARIO EMPRESA X', 2400, tipo: 'entrada', cat: 'Salário'),
+        L(DateTime(2026, m, 4), 'MERCADO BOM', 150, cat: 'Mercado'),
+        L(DateTime(2026, m, 18), 'MERCADO BOM', 150, cat: 'Mercado'),
+      ]);
+    }
+    final p = projecao(ls, 2026, 4, DateTime(2026, 4, 2))!;
+    expect([for (final r in p.recorrentes.where((r) => r.tipo == 'entrada')) (r.dia, r.valor)], [(15, 1600.0), (30, 2400.0)]);
+    expect(p.entradas, 4000);
+    expect(p.diaADia, 300);
+  });
+}

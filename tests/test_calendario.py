@@ -1,0 +1,108 @@
+"""Calendário do mês e projeção do mês seguinte (dados inventados)."""
+from datetime import date
+
+import calendario
+
+
+def L(d, desc, valor, tipo="saida", cat="Outras despesas", conta=1, pessoa="", interna=0):
+    return {"data": d, "descricao": desc, "valor": valor, "tipo": tipo, "categoria": cat, "conta_id": conta,
+            "pessoa": pessoa, "interna": interna}
+
+
+def test_saldo_dia_a_dia_a_partir_do_saldo_da_conta():
+    contas = [{"id": 1, "nome": "Banco Teste", "saldo": 1000.0, "saldo_data": "2026-03-31"}]
+    ls = [L(date(2026, 3, 5), "SALARIO EMPRESA X", 3000, "entrada", "Salário"),
+          L(date(2026, 3, 10), "ALUGUEL", 1500, cat="Moradia"),
+          L(date(2026, 3, 20), "MERCADO BOM", 2600, cat="Mercado")]
+    r = calendario.dias_do_mes(ls, 2026, 3, contas)
+    assert r["modo"] == "conta"
+    # 1000 no fim do mês = início + 3000 − 1500 − 2600 → início 2100
+    assert r["saldo_inicio"] == 2100
+    dias = {x["dia"].day: x for x in r["dias"]}
+    assert dias[5]["entradas"] == 3000 and dias[5]["saldo"] == 5100
+    assert dias[10]["saldo"] == 3600
+    assert dias[31]["saldo"] == 1000 == r["saldo_fim"]
+    assert r["menor"] == (date(2026, 3, 20), 1000)
+
+
+def test_saldo_negativo_e_sem_saldo_vira_sobra_do_mes():
+    ls = [L(date(2026, 3, 2), "LOJA", 500), L(date(2026, 3, 5), "SALARIO", 800, "entrada", "Salário")]
+    r = calendario.dias_do_mes(ls, 2026, 3, contas=[])
+    assert r["modo"] == "sobra" and r["saldo_inicio"] == 0
+    assert r["dias"][1]["saldo"] == -500  # dia 2 fica vermelho
+    assert r["dias"][4]["saldo"] == 300
+
+
+def test_dias_futuros_sem_saldo_e_entre_contas_nao_conta_como_gasto():
+    ls = [L(date(2026, 3, 2), "TRANSF ENTRE CONTAS", 200, cat="Transferência entre contas", interna=1)]
+    r = calendario.dias_do_mes(ls, 2026, 3, contas=[], hoje=date(2026, 3, 15))
+    assert r["dias"][1]["saidas"] == 0 and r["dias"][1]["itens"][0]["interna"]
+    assert r["dias"][14]["saldo"] == 0 and r["dias"][15]["saldo"] is None
+
+
+def test_meses_base_pula_o_mes_de_hoje():
+    assert calendario.meses_base(2027, 1, date(2026, 12, 23)) == [(2026, 9), (2026, 10), (2026, 11)]
+    assert calendario.meses_base(2026, 12, date(2027, 2, 1)) == [(2026, 9), (2026, 10), (2026, 11)]
+
+
+def _tres_meses():
+    ls = []
+    for m, luz, cartao in ((1, 180, 900), (2, 190, 1400), (3, 185, 600)):
+        ls += [L(date(2026, m, 5), "SALARIO EMPRESA X", 4000, "entrada", "Salário"),
+               L(date(2026, m, 10), "ALUGUEL APTO", 1500, cat="Moradia"),
+               L(date(2026, m, 12), "CIA LUZ TESTE", luz, cat="Contas e serviços"),
+               L(date(2026, m, 15), "PAGTO CARTAO", cartao, cat="Cartão de crédito"),
+               L(date(2026, m, 20), "TRANSF POUPANCA", 300, cat="Poupança"),
+               L(date(2026, m, 3), "MERCADO A", 200, cat="Mercado"),
+               L(date(2026, m, 17), "MERCADO B", 100, cat="Mercado"),
+               L(date(2026, m, 8), "PIX ENVIADO", 120, cat="PIX", pessoa="Fulana Inventada")]
+    ls.append(L(date(2026, 2, 25), "VENDA AVULSA", 600, "entrada", "Outras receitas"))
+    return ls
+
+
+def test_projecao_coloca_cada_conta_no_dia_e_separa_fixa_de_variavel():
+    p = calendario.projecao(_tres_meses(), 2026, 4, date(2026, 4, 2), saldo_inicio=1000)
+    assert p["base"] == [(2026, 1), (2026, 2), (2026, 3)]
+    rec = {r["nome"]: r for r in p["recorrentes"]}
+    assert rec["Aluguel Apto"]["grupo"] == "fixa" and rec["Aluguel Apto"]["dia"] == 10
+    assert rec["Cia Luz Teste"]["grupo"] == "fixa" and rec["Cia Luz Teste"]["valor"] == 185
+    assert rec["Pagto Cartao"]["grupo"] == "variavel" and rec["Pagto Cartao"]["valor"] == 900
+    assert rec["Transf Poupanca"]["grupo"] == "poupanca"
+    assert rec["PIX para Fulana Inventada"]["grupo"] == "fixa"  # mesmo valor todo mês
+    assert rec["Empresa X"]["grupo"] == "entrada" and rec["Empresa X"]["dia"] == 5
+    # mercado aparece 2x por mês com nomes diferentes: dia a dia, espalhado
+    assert p["dia_a_dia"] == 300
+    assert p["entradas"] == 4000 and p["outras_entradas_media"] == 200  # venda avulsa não entra
+    gastos = 1500 + 185 + 900 + 300 + 120 + 300
+    assert abs(p["saldo_fim"] - (1000 + 4000 - gastos)) < 0.01
+    dia10 = p["dias"][9]
+    assert dia10["saidas"] == 1510 and dia10["itens"][0]["nome"] == "Aluguel Apto"
+
+
+def test_projecao_avisa_quando_o_saldo_fica_negativo():
+    p = calendario.projecao(_tres_meses(), 2026, 4, date(2026, 4, 2), saldo_inicio=0)
+    # dias 1-4 só gastos do dia a dia (10/dia) → negativo já no dia 1
+    assert p["negativo_em"] == date(2026, 4, 1)
+    assert p["menor"][1] < 0
+
+
+def test_projecao_sem_dados_e_com_um_mes_so():
+    assert calendario.projecao([], 2026, 4, date(2026, 4, 2)) is None
+    ls = [L(date(2026, 3, 10), "ALUGUEL APTO", 1500, cat="Moradia")]
+    p = calendario.projecao(ls, 2026, 4, date(2026, 4, 2))
+    # um mês só não mostra o que se repete: vai tudo pela média
+    assert p["recorrentes"] == [] and p["dia_a_dia"] == 1500
+
+
+def test_entrada_que_vem_duas_vezes_por_mes_vira_duas_contas():
+    ls = []
+    for m in (1, 2, 3):
+        ls += [L(date(2026, m, 15), "SALARIO EMPRESA X", 1600, "entrada", "Salário"),
+               L(date(2026, m, 30 if m != 2 else 27), "SALARIO EMPRESA X", 2400, "entrada", "Salário"),
+               L(date(2026, m, 4), "MERCADO BOM", 150, cat="Mercado"),
+               L(date(2026, m, 18), "MERCADO BOM", 150, cat="Mercado")]
+    p = calendario.projecao(ls, 2026, 4, date(2026, 4, 2))
+    entradas = [(r["dia"], r["valor"]) for r in p["recorrentes"] if r["tipo"] == "entrada"]
+    assert entradas == [(15, 1600), (30, 2400)]
+    assert p["entradas"] == 4000
+    assert p["dia_a_dia"] == 300  # mercado 2x por mês continua no dia a dia

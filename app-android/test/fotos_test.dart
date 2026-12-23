@@ -171,6 +171,10 @@ void main() {
     await foto(t, '5-orcamento');
     await t.tap(find.text('Metas'));
     await foto(t, '6-metas');
+    await t.tap(find.text('Calendário'));
+    await foto(t, '7a-calendario');
+    await t.tap(find.textContaining('Projeção de'));
+    await foto(t, '7b-projecao');
     await t.tap(find.text('Calculadora'));
     await foto(t, '7-calculadora');
     await t.tap(find.text('Mais').last);

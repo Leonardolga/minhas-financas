@@ -331,6 +331,9 @@ class Banco:
                             " descricao TEXT NOT NULL, valor REAL NOT NULL, tipo TEXT NOT NULL,"
                             " categoria TEXT NOT NULL DEFAULT '', conta_id INTEGER)")
                 con.execute("PRAGMA user_version = 20")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 21:
+                self._migrar_v21(con)
+                con.execute("PRAGMA user_version = 21")
             self._sincronizar_comunidade(con)
 
     def _migrar_v17(self, con):
@@ -594,7 +597,8 @@ class Banco:
 
     def confirmar_transferencia(self, saida_id, entrada_id):
         with self._conexao() as con:
-            cat_int = {r[1]: r[0] for r in con.execute("SELECT id, tipo FROM categorias WHERE interna = 1")}
+            cat_int = {r[1]: r[0] for r in con.execute("SELECT id, tipo FROM categorias WHERE nome = ?",
+                                                        (CATEGORIA_INTERNA,))}
             con.execute("UPDATE lancamentos SET categoria_id = ?, par_id = ?, forma = COALESCE(NULLIF(forma, 'Outros'),"
                         " 'Transferência') WHERE id = ?", (cat_int["saida"], entrada_id, saida_id))
             con.execute("UPDATE lancamentos SET categoria_id = ?, par_id = ?, forma = COALESCE(NULLIF(forma, 'Outros'),"
@@ -767,7 +771,8 @@ class Banco:
         internos = {normalizar_texto(n) for n in self.nomes_internos()}
         mudou = 0
         with self._conexao() as con:
-            cat_int = {r[1]: r[0] for r in con.execute("SELECT id, tipo FROM categorias WHERE interna = 1")}
+            cat_int = {r[1]: r[0] for r in con.execute("SELECT id, tipo FROM categorias WHERE nome = ?",
+                                                        (CATEGORIA_INTERNA,))}
             for lid, desc, tipo, cid, pessoa in con.execute(
                 "SELECT id, descricao, tipo, categoria_id, pessoa FROM lancamentos"
                 " WHERE forma IN ('PIX', 'Transferência') AND par_id IS NULL"
@@ -782,6 +787,41 @@ class Banco:
                     con.execute("UPDATE lancamentos SET categoria_id = ? WHERE id = ?", (novo, lid))
                     mudou += 1
         return mudou
+
+    def _migrar_v21(self, con):
+        """Aplicação e resgate de CDB: categorias próprias, fora dos gastos e da renda. Os lançamentos já
+        importados só mudam se estavam onde o app os deixa sozinho (Outras, PIX, Provável poupança)."""
+        from importador import APLICACAO, DEPOSITO, RESGATE, categoria_pelo_texto
+
+        ids = {}
+        for nome, tipo, fora in ((APLICACAO, "saida", 1), (RESGATE, "entrada", 1), (DEPOSITO, "entrada", 0),
+                                 (DEPOSITO, "saida", 0)):
+            con.execute("INSERT OR IGNORE INTO categorias (nome, tipo, interna) VALUES (?, ?, ?)",
+                        (nome, tipo, fora))
+            r = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = ?", (nome, tipo)).fetchone()
+            if r:
+                ids[nome, tipo] = r[0]
+        for lid, desc, tipo in con.execute(
+                "SELECT l.id, l.descricao, l.tipo FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
+                " WHERE l.par_id IS NULL AND c.nome IN"
+                " ('Outras despesas', 'Outras receitas', 'PIX', 'Provável poupança')").fetchall():
+            chave = (categoria_pelo_texto(desc, tipo), tipo)
+            if chave in ids:
+                con.execute("UPDATE lancamentos SET categoria_id = ? WHERE id = ?", (ids[chave], lid))
+
+    def investimentos_nos_totais(self):
+        from importador import APLICACAO
+        with self._conexao() as con:
+            r = con.execute("SELECT interna FROM categorias WHERE nome = ? AND tipo = 'saida'",
+                            (APLICACAO,)).fetchone()
+        return bool(r) and not r[0]
+
+    def definir_investimentos_nos_totais(self, contar):
+        """contar=True: aplicação vira gasto e resgate vira renda; False (padrão): ficam fora."""
+        from importador import APLICACAO, RESGATE
+        with self._conexao() as con:
+            con.execute("UPDATE categorias SET interna = ? WHERE nome IN (?, ?)",
+                        (0 if contar else 1, APLICACAO, RESGATE))
 
     def _sincronizar_comunidade(self, con):
         """Acrescenta as regras compartilhadas por outros usuários que chegaram numa versão nova.
@@ -1336,7 +1376,7 @@ class Banco:
         if pix_com_cartao(descricao):
             # PIX pago com o cartão de crédito: o crédito liberado e o PIX se anulam no extrato;
             # o gasto de verdade aparece depois na fatura do cartão
-            r = con.execute("SELECT id FROM categorias WHERE interna = 1 AND tipo = ?", (tipo,)).fetchone()
+            r = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = ?", (CATEGORIA_INTERNA, tipo)).fetchone()
             if r:
                 return r[0]
         if not ignorar_internos:
@@ -1344,7 +1384,7 @@ class Banco:
             r = con.execute("SELECT valor FROM config WHERE chave = 'nomes_internos'").fetchone()
             internos = {normalizar_texto(n) for n in json.loads(r[0])} if r else set()
             if forma in ("PIX", "Transferência") and self._eh_interno(pessoa, internos):
-                r = con.execute("SELECT id FROM categorias WHERE interna = 1 AND tipo = ?", (tipo,)).fetchone()
+                r = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = ?", (CATEGORIA_INTERNA, tipo)).fetchone()
                 if r:
                     return r[0]
             from importador import POUPANCA, PROVAVEL_POUPANCA
@@ -1363,6 +1403,12 @@ class Banco:
         for padrao, cid, automatica in regras:
             if (padrao in desc) if automatica == 1 else regra_casa(padrao, desc):
                 return cid
+        from importador import categoria_pelo_texto
+        pelo_texto = categoria_pelo_texto(descricao, tipo)
+        if pelo_texto:
+            r = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = ?", (pelo_texto, tipo)).fetchone()
+            if r:
+                return r[0]
         if tipo == "saida":  # nenhuma regra: vê se é empresa conhecida (só quando não há dúvida do setor)
             cid = self._categoria_da_empresa(con, descricao)
             if cid:

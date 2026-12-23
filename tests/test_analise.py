@@ -137,3 +137,43 @@ def test_trocar_categoria_leva_os_iguais_mas_nao_as_excecoes(tmp_path):
     b.desfazer_iguais(feito)
     assert cats() == antes
     assert b.sugerir_categoria("LOJA EXEMPLO 05/10", "saida") != c["Mercado"]
+
+
+def test_aplicacao_e_resgate_ficam_fora_dos_totais_mas_mexem_no_saldo(tmp_path):
+    import analise
+    import calendario
+    import db
+    from datetime import date
+    from importador import categoria_investimento
+
+    assert categoria_investimento("SAIDA APLICACAO CDB 0012", "saida") == "Aplicação"
+    assert categoria_investimento("RESGATE CDB DI", "entrada") == "Resgate"
+    assert categoria_investimento("RENDIMENTO APLIC AUT", "entrada") is None
+    assert categoria_investimento("APLICATIVO DE MUSICA", "saida") is None
+    assert categoria_investimento("RESGATE DE PONTOS", "entrada") is None
+    for tipo in ("entrada", "saida"):
+        b0 = db.Banco(tmp_path / "d.db")
+        nomes = {c["id"]: c["nome"] for c in b0.listar_categorias(tipo)}
+        assert nomes[b0.sugerir_categoria("DEPÓSITO EM DINHEIRO", tipo)] == "Depósito"
+
+    b = db.Banco(tmp_path / "f.db")
+
+    def novo(desc, valor, tipo, dia):
+        b.criar_lancamento(data_=date(2026, 12, dia), descricao=desc, valor=valor, tipo=tipo,
+                           categoria_id=b.sugerir_categoria(desc, tipo))
+
+    novo("SALARIO", 1000.0, "entrada", 1)
+    novo("APLICACAO CDB", 400.0, "saida", 2)
+    novo("RESGATE CDB", 100.0, "entrada", 3)
+
+    def totais():
+        t = analise.totais(analise.para_dataframe(b.listar_lancamentos()), 2026, 12)
+        return t["entradas"], t["saidas"]
+
+    assert totais() == (1000.0, 0)
+    assert calendario.dias_do_mes(b.listar_lancamentos(), 2026, 12)["saldo_fim"] == 700.0
+    inv = analise.resumo_investimentos(b.listar_lancamentos(), 2026, 12)
+    assert (inv["aplicado"], inv["resgatado"]) == (400.0, 100.0)
+    b.definir_investimentos_nos_totais(True)
+    assert totais() == (1100.0, 400.0)
+    assert b.sugerir_categoria("PIX COM CARTAO", "saida") != b.sugerir_categoria("APLICACAO CDB", "saida")

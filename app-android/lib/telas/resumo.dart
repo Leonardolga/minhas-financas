@@ -45,6 +45,7 @@ class TelaResumo extends StatelessWidget {
           _Cartao(r.saldo >= 0 ? 'Sobrou' : 'Faltou', brl(r.saldo.abs()),
               r.saldo >= 0 ? cores.primary : cores.error, Icons.account_balance_wallet_outlined, grande: true),
           _Avisos(e, r),
+          _Investimentos(e),
           if (e.contaId == null) _PorConta(e),
         ];
         final direita = [
@@ -98,6 +99,45 @@ class TelaResumo extends StatelessWidget {
       },
     );
   }
+}
+
+/// Aplicações e resgates de CDB (só aparece quando há algum).
+class _Investimentos extends StatelessWidget {
+  const _Investimentos(this.e);
+  final Estado e;
+  @override
+  Widget build(BuildContext context) => FutureBuilder(
+        future: Future.wait([e.banco.resumoInvestimentos(e.ano, e.mes), e.banco.investimentosNosTotais()]),
+        builder: (c, s) {
+          final r = s.data?[0] as (double, double, double)?;
+          if (r == null) return const SizedBox.shrink();
+          final (aplicado, resgatado, liquido) = r;
+          return Card(
+            margin: const EdgeInsets.only(top: 8),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('📈 Investimentos', style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(height: 6),
+                Text('Aplicado no mês: ${brl(aplicado)}\nResgatado no mês: ${brl(resgatado)}'),
+                const SizedBox(height: 6),
+                Text(liquido >= 0
+                    ? 'Continua aplicado, pelo que foi importado: ${brl(liquido)}'
+                    : 'Resgatou ${brl(-liquido)} a mais do que aplicou nos extratos importados.'),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: s.data![1] as bool,
+                  title: const Text('Contar nos gastos e na renda'),
+                  onChanged: (v) async {
+                    await e.banco.definirInvestimentosNosTotais(v);
+                    e.mudou();
+                  },
+                ),
+              ]),
+            ),
+          );
+        },
+      );
 }
 
 /// Um quadro só com o que pede atenção no mês: orçamento, transferências, cobranças, fatura e cópia.

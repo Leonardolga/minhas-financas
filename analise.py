@@ -91,6 +91,23 @@ def para_dataframe(lancamentos):
     return df
 
 
+def resumo_investimentos(lancamentos, ano, mes):
+    """Aplicado e resgatado no mês e no total importado (categorias Aplicação e Resgate). None se nunca houve."""
+    nomes = {"Aplicação": "aplicado", "Resgate": "resgatado"}
+    r = {"aplicado": 0.0, "resgatado": 0.0, "aplicado_total": 0.0, "resgatado_total": 0.0}
+    achou = False
+    for l in lancamentos:
+        chave = nomes.get(l["categoria"])
+        if not chave:
+            continue
+        achou = True
+        d = str(l["data"])[:10]
+        r[chave + "_total"] += float(l["valor"])
+        if (int(d[:4]), int(d[5:7])) == (ano, mes):
+            r[chave] += float(l["valor"])
+    return {k: round(v, 2) for k, v in r.items()} if achou else None
+
+
 def variacao(atual, anterior):
     """Variação % de anterior para atual. None quando não há base de comparação."""
     if anterior is None or anterior == 0:

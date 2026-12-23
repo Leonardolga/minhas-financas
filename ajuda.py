@@ -48,8 +48,11 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 15
+TOUR_VERSAO = 16
 NOVIDADES = (
+    "- **📈 Investimentos**: aplicação e resgate de CDB são reconhecidos no extrato, ficam fora dos gastos e "
+    "da renda e aparecem num quadro no Resumo (dá para voltar a contar lá mesmo).\n"
+    "- **🏧 Depósito**: lançamento com \"depósito\" no extrato já vai para essa categoria, de entrada ou de saída.\n"
     "- **➕ Categoria nova em Lançamentos**: ao editar um lançamento ou marcar vários, crie a categoria ali "
     "mesmo e ela já fica aplicada.\n"
     "- **📥 Vários extratos de uma vez**: escolha os arquivos de vários meses juntos em Importar. O que se "

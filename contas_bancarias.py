@@ -26,7 +26,7 @@ def _mes_anterior(ano, mes):
 
 def _totais(lancs):
     normais = [l for l in lancs if not l.get("interna")]
-    internas = [l for l in lancs if l.get("interna")]
+    internas = [l for l in lancs if l.get("interna") and l.get("categoria") not in ("Aplicação", "Resgate")]
     ent = sum(float(l["valor"]) for l in normais if l["tipo"] == "entrada")
     sai = sum(float(l["valor"]) for l in normais if l["tipo"] == "saida")
     return {

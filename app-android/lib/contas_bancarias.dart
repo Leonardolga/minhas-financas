@@ -1,6 +1,7 @@
 // Visão por conta bancária: o que entrou, saiu e sobrou em cada conta, o saldo e no que foi gasto.
 // Mesmas contas do contas_bancarias.py do computador.
 import 'banco.dart';
+import 'formas.dart';
 import 'calendario.dart';
 
 const semConta = 0; // lançamentos digitados sem conta
@@ -17,6 +18,7 @@ class Totais {
       n++;
       final entrada = l.tipo == 'entrada';
       if (l.interna) {
+        if (l.categoria == aplicacao || l.categoria == resgate) continue;
         entrada ? rec += l.valor : env += l.valor;
       } else {
         entrada ? ent += l.valor : sai += l.valor;

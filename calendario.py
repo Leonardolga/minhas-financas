@@ -85,6 +85,11 @@ def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO,
     return out
 
 
+def _mexe_no_saldo(l):
+    """Transferência entre as próprias contas não muda o total; aplicar e resgatar muda o que está na conta."""
+    return not l.get("interna") or l.get("categoria") in ("Aplicação", "Resgate")
+
+
 def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esperados=()):
     """Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
 
@@ -99,7 +104,7 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
     modo = "conta" if saldo is not None else "sobra"
     if saldo is None:
         # sem saldo do banco: começa com o que sobrou de todos os meses anteriores (saldo final do mês passado)
-        saldo = round(sum(_sinal(l) for l in lancamentos if _data(l) < inicio and not l.get("interna")), 2)
+        saldo = round(sum(_sinal(l) for l in lancamentos if _data(l) < inicio and _mexe_no_saldo(l)), 2)
     saldo_inicio = saldo
     do_mes = sorted((l for l in lancamentos if _data(l).year == ano and _data(l).month == mes),
                     key=lambda l: (_data(l), l.get("id") or 0))
@@ -125,7 +130,7 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
         if modo == "conta":
             saldo += sum(_sinal(l) for l in ls if l.get("conta_id") in usadas)
         else:
-            saldo += entradas - saidas
+            saldo += sum(_sinal(l) for l in ls if _mexe_no_saldo(l))
         ps = prev_dia.get(d, [])
         pe = sum(float(p["valor"]) for p in ps if p["tipo"] == "entrada")
         psai = sum(float(p["valor"]) for p in ps if p["tipo"] == "saida")

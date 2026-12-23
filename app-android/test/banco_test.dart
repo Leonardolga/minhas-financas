@@ -15,6 +15,25 @@ Future<Banco> novoBanco() async {
 }
 
 void main() {
+  test('aplicação e resgate de CDB ficam fora dos totais', () async {
+    final b = await novoBanco();
+    Future<void> lanc(int dia, String d, double v, String tipo) async => b.salvarLancamento(Lancamento(
+        data: DateTime(2026, 12, dia), descricao: d, valor: v, tipo: tipo, categoriaId: await b.categoriaPara(d, tipo)));
+    await lanc(1, 'SALARIO', 1000, 'entrada');
+    await lanc(2, 'SAIDA APLICACAO CDB', 400, 'saida');
+    await lanc(3, 'RESGATE CDB', 100, 'entrada');
+    var r = await b.resumo(2026, 12);
+    expect((r.entradas, r.saidas), (1000.0, 0.0));
+    expect(await b.resumoInvestimentos(2026, 12), (400.0, 100.0, 300.0));
+    for (final tipo in ['entrada', 'saida']) {
+      final id = await b.categoriaPara('DEPÓSITO EM DINHEIRO', tipo);
+      expect((await b.categorias()).firstWhere((c) => c.id == id).nome, 'Depósito');
+    }
+    await b.definirInvestimentosNosTotais(true);
+    r = await b.resumo(2026, 12);
+    expect((r.entradas, r.saidas), (1100.0, 400.0));
+  });
+
   test('categorias e regras iniciais', () async {
     final b = await novoBanco();
     expect((await b.categorias('saida')).length, greaterThan(10));

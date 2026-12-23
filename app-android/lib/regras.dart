@@ -124,7 +124,7 @@ const _icones = {
   'Carro': '🚙', 'Transporte': '🚌', 'Cartão de crédito': '💳', 'Internet/Celular': '📱', 'PIX': '💸',
   'Educação': '🎓', 'Lazer': '🎉', 'Assinaturas': '📺', 'Compras': '🛍️', 'Contas e serviços': '🧾',
   'Outras despesas': '📦', 'Outras receitas': '💰', 'Salário': '💼', 'Rendimentos': '📈', 'Jogos': '🎮',
-  'Eletrônicos': '💻', 'Poupança': '🐷',
+  'Eletrônicos': '💻', 'Poupança': '🐷', 'Aplicação': '📈', 'Resgate': '💰', 'Depósito': '🏧',
 };
 const _porPalavra = [
   [['CABEL', 'SALAO', 'BARBE'], '💈'], [['BELEZA', 'ESTETICA', 'UNHA'], '💅'],

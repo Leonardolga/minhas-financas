@@ -14,7 +14,8 @@ CATEGORIAS = {
     "Contas e serviços": ("🧾", 3), "Outras despesas": ("📦", None), "Outras receitas": ("💰", None),
     "Salário": ("💼", 0), "Rendimentos": ("📈", 5), "Jogos": ("🎮", 6), "Eletrônicos": ("💻", 0),
     "Mangás": ("📚", 7), "Mercado Livre": ("📦", 3), "Poupança": ("🐷", 2),
-    "Provável poupança": ("🐷", 2), "Transferência entre contas": ("🔁", None), "Demais": ("➕", None),
+    "Provável poupança": ("🐷", 2), "Transferência entre contas": ("🔁", None),
+    "Aplicação": ("📈", 2), "Resgate": ("💰", 2), "Depósito": ("🏧", 0), "Demais": ("➕", None),
 }
 
 

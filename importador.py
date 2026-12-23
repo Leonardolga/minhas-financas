@@ -603,6 +603,33 @@ def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
     raise ValueError("Formato não suportado. Use OFX, CSV, Excel (.xlsx) ou PDF do Itaú ou do Banco do Brasil.")
 
 
+APLICACAO, RESGATE = "Aplicação", "Resgate"  # categorias de investimento (CDB e afins)
+
+
+def categoria_investimento(descricao, tipo):
+    """"Aplicação" (dinheiro que sai para um CDB), "Resgate" (que volta) ou None. O rendimento (juros) não
+    entra aqui: continua sendo renda."""
+    n = normalizar(descricao)
+    if re.search(r"RENDIMENTO|\bREND\b|\bJUROS\b", n):
+        return None
+    if tipo == "saida":
+        return APLICACAO if re.search(r"\bCDB\b|\bRDB\b|\bAPLIC(ACAO)?\b", n) else None
+    if re.search(r"\bRESG(ATE)?\b", n) and re.search(r"CDB|RDB|\bAPLIC|INVEST|\bLC[IA]\b", n):
+        return RESGATE
+    return None
+
+
+DEPOSITO = "Depósito"  # existe como entrada e como saída
+
+
+def categoria_pelo_texto(descricao, tipo):
+    """Categoria que o próprio texto do extrato já diz: Aplicação, Resgate, Depósito ou None."""
+    investimento = categoria_investimento(descricao, tipo)
+    if investimento:
+        return investimento
+    return DEPOSITO if re.search(r"\bDEPOSITO\b", normalizar(descricao)) else None
+
+
 def chave_importacao(transacoes, conta_id=None):
     """Identificador estável de cada transação para não importar duas vezes. Com conta_id, a mesma
     transação em contas diferentes (ex.: a mesma tarifa em dois bancos) gera chaves diferentes."""

@@ -6,6 +6,21 @@ const desconhecido = 'Desconhecido';
 const provavelPoupanca = 'Provável poupança';
 const poupanca = 'Poupança';
 const categoriaInterna = 'Transferência entre contas';
+const aplicacao = 'Aplicação', resgate = 'Resgate'; // categorias de investimento (CDB e afins)
+const deposito = 'Depósito'; // existe como entrada e como saída
+
+/// Categoria que o próprio texto do extrato já diz: Aplicação, Resgate, Depósito ou null.
+String? categoriaPeloTexto(String descricao, String tipo) =>
+    categoriaInvestimento(descricao, tipo) ??
+    (RegExp(r'\bDEPOSITO\b').hasMatch(normalizar(descricao.replaceAll(RegExp(r'\d+'), ' '))) ? deposito : null);
+
+/// Igual ao categoria_investimento do computador: aplicação (saída) e resgate (entrada). Juros são renda.
+String? categoriaInvestimento(String descricao, String tipo) {
+  final n = normalizar(descricao.replaceAll(RegExp(r'\d+'), ' '));
+  if (RegExp(r'RENDIMENTO|\bREND\b|\bJUROS\b').hasMatch(n)) return null;
+  if (tipo == 'saida') return RegExp(r'\bCDB\b|\bRDB\b|\bAPLIC(ACAO)?\b').hasMatch(n) ? aplicacao : null;
+  return RegExp(r'\bRESG(ATE)?\b').hasMatch(n) && RegExp(r'CDB|RDB|\bAPLIC|INVEST|\bLC[IA]\b').hasMatch(n) ? resgate : null;
+}
 final reContaPoupanca = RegExp(r'\d{4}\.?\d{5}-\d\s*/\s*500\b');
 
 const _formas = [

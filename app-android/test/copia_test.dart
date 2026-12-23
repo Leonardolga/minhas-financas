@@ -40,7 +40,7 @@ void main() {
     expect(ls.every((l) => l.categoria.isNotEmpty), isTrue);
     expect((await b.faturas()).length, 16);
     expect((await b.metas()).length, 2);
-    expect((await b.categorias()).where((c) => c.interna).length, 2);
+    expect((await b.categorias()).where((c) => c.interna).length, 4);
     expect((await b.contas()).length, 1);
   }, timeout: const Timeout(Duration(minutes: 2)));
 }

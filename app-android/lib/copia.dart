@@ -57,6 +57,16 @@ Future<void> restaurar(Database db, Map<String, dynamic> dados) async {
           conflictAlgorithm: ConflictAlgorithm.ignore);
     }
     await tx.update('categorias', {'interna': 1}, where: 'nome = ?', whereArgs: [categoriaInterna]);
+      // cópia antiga, sem as categorias de investimento
+      for (final (nome, tipo, fora) in [
+        (aplicacao, 'saida', 1),
+        (resgate, 'entrada', 1),
+        (deposito, 'entrada', 0),
+        (deposito, 'saida', 0),
+      ]) {
+        await tx.insert('categorias', {'nome': nome, 'tipo': tipo, 'interna': fora},
+            conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
     for (final nome in [poupanca, provavelPoupanca]) {
       await tx.insert('categorias', {'nome': nome, 'tipo': 'saida'}, conflictAlgorithm: ConflictAlgorithm.ignore);
     }

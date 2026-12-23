@@ -1,6 +1,7 @@
 // Calendário: o que entra e sai em cada dia do mês, o saldo da conta dia a dia e a projeção do
 // mês seguinte pelos meses anteriores. Mesmas contas do calendario.py do computador.
 import 'banco.dart';
+import 'formas.dart';
 import 'formato.dart';
 import 'insights.dart';
 
@@ -58,6 +59,9 @@ class MesCalendario {
       this.menor, this.saldoPrevistoFim);
 }
 
+/// Transferência entre as próprias contas não muda o total; aplicar e resgatar muda o que está na conta.
+bool _mexeNoSaldo(Lancamento l) => !l.interna || l.categoria == aplicacao || l.categoria == resgate;
+
 /// Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
 /// Previstos ([previstos]) só contam nos dias que ainda não chegaram; com eles, esses dias mostram o saldo previsto.
 MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> contas,
@@ -68,7 +72,7 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
   // sem saldo do banco: começa com o saldo final do mês anterior (tudo o que entrou − tudo o que saiu antes)
   final inicioMes = DateTime(ano, mes, 1);
   var saldo = inicial ??
-      _r(lancs.where((l) => _soDia(l.data).isBefore(inicioMes) && !l.interna).fold(0.0, (a, l) => a + l.comSinal));
+      _r(lancs.where((l) => _soDia(l.data).isBefore(inicioMes) && _mexeNoSaldo(l)).fold(0.0, (a, l) => a + l.comSinal));
   final saldoInicio = saldo;
   final porDia = <int, List<Lancamento>>{};
   final doMes = lancs.where((l) => l.data.year == ano && l.data.month == mes).toList()
@@ -93,7 +97,9 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
     final s = ls.where((l) => l.tipo == 'saida' && !l.interna).fold(0.0, (a, l) => a + l.valor);
     ent += e;
     sai += s;
-    saldo += daConta ? ls.where((l) => usadas.contains(l.contaId)).fold(0.0, (a, l) => a + l.comSinal) : e - s;
+    saldo += daConta
+        ? ls.where((l) => usadas.contains(l.contaId)).fold(0.0, (a, l) => a + l.comSinal)
+        : ls.where(_mexeNoSaldo).fold(0.0, (a, l) => a + l.comSinal);
     final ps = prevDia[d] ?? const <Previsto>[];
     final pe = ps.where((p) => p.tipo == 'entrada').fold(0.0, (a, p) => a + p.valor);
     final psai = ps.where((p) => p.tipo == 'saida').fold(0.0, (a, p) => a + p.valor);

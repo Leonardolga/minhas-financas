@@ -2393,6 +2393,9 @@ def pagina_resumo():
     if fats:
         quadros.append(lambda: quadro_fatura(b, ano, mes, a_ant, m_ant))
     metas = b.listar_metas()
+    invest = analise.resumo_investimentos(lancs, ano, mes)
+    if invest:
+        quadros.append(lambda: quadro_investimentos(b, invest, ano, mes))
     quadros.append(lambda: quadro_metas(b, metas))
     if len(b.listar_contas()) >= 2:
         quadros.append(lambda: quadro_por_conta(b, ano, mes))
@@ -2506,6 +2509,25 @@ def quadro_fatura(b, ano, mes, a_ant, m_ant):
     st.page_link(PAGINAS["painel"], label="Ver a fatura no painel", icon="💳")
 
 
+def quadro_investimentos(b, inv, ano, mes):
+    titulo_quadro("📈", "Investimentos", "Aplicações e resgates de CDB reconhecidos nos extratos. O rendimento "
+                                         "(juros) continua como entrada.")
+    c1, c2 = st.columns(2)
+    c1.metric(f"Aplicado em {MESES[mes - 1].lower()}", brl(inv["aplicado"]))
+    c2.metric(f"Resgatado em {MESES[mes - 1].lower()}", brl(inv["resgatado"]))
+    liquido = inv["aplicado_total"] - inv["resgatado_total"]
+    if liquido >= 0:
+        st.markdown(f"Continua aplicado, pelo que foi importado: **{brl(liquido)}**")
+    else:
+        st.markdown(f"Você resgatou **{brl(-liquido)}** a mais do que aplicou nos extratos importados "
+                    "(dinheiro aplicado antes deles, ou juros).")
+    contar = b.investimentos_nos_totais()
+    novo = st.toggle("Contar aplicação como gasto e resgate como renda", value=contar, key="inv_nos_totais")
+    if novo != contar:
+        b.definir_investimentos_nos_totais(novo)
+        st.rerun()
+
+
 def quadro_metas(b, metas):
     titulo_quadro("🏁", "Metas")
     if not metas:
@@ -2543,7 +2565,8 @@ def pagina_painel():
     kpis_do_mes(df, ano, mes, atual, ant, linhas=False)
     nota = (f"Comparado com {MESES[m_ant - 1].lower()}/{a_ant}." if tem_ant
             else "Sem dados do mês anterior para comparar.")
-    internas = [l for l in b.listar_lancamentos(ano, mes, conta_filtro()) if l["interna"]]
+    internas = [l for l in b.listar_lancamentos(ano, mes, conta_filtro())
+                if l["interna"] and l["categoria"] not in (importador.APLICACAO, importador.RESGATE)]
     if internas:
         env = sum(l["valor"] for l in internas if l["tipo"] == "saida")
         rec = sum(l["valor"] for l in internas if l["tipo"] == "entrada")

@@ -92,6 +92,22 @@ class FaturaSalva {
   String get nome => cartao.isEmpty ? banco : '$banco final $cartao';
 }
 
+// como cada emissor de cartão aparece na descrição do pagamento, no extrato (igual ao analise.py do computador)
+const _emissores = {
+  'Itaú': r'\bITAU|CREDICARD', 'Nubank': r'NUBANK|\bNU PAG', 'Porto': r'PORTOSEG|PORTO SEG|PORTO BANK',
+  'Santander': r'SANTANDER', 'Bradesco': r'BRADESC', 'Caixa': r'\bCAIXA\b', 'Banco do Brasil': r'OUROCARD|BANCO DO BRASIL',
+  'Inter': r'BANCO INTER\b', 'C6 Bank': r'\bC6\b', 'XP': r'\bXP\b', 'BTG': r'\bBTG\b', 'Sicoob': r'SICOOB',
+  'Sicredi': r'SICREDI', 'Mercado Pago': r'MERCADO ?PAGO', 'PicPay': r'PICPAY', 'Neon': r'\bNEON\b', 'Pan': r'BANCO PAN\b',
+};
+
+/// O pagamento de cartão do extrato é de uma das faturas importadas? O de OUTRO cartão continua valendo.
+bool pagamentoCoberto(String descricao, double valor, List<FaturaSalva> faturas) {
+  if (faturas.any((f) => (valor - f.total).abs() < 0.01)) return true;
+  final desc = normalizar(descricao);
+  final citados = {for (final e in _emissores.entries) if (RegExp(e.value).hasMatch(desc)) e.key};
+  return citados.isEmpty || faturas.any((f) => citados.contains(f.banco));
+}
+
 class ItemSalvo {
   final int id;
   final DateTime data;
@@ -579,6 +595,7 @@ class Banco {
   Future<ResumoMes> resumo(int ano, int mes, {int? contaId}) async {
     final lancs = (await lancamentos(ano, mes, contaId: contaId)).where((l) => !l.interna).toList();
     final itens = contaId != null ? <ItemSalvo>[] : await itensFaturasDoMes(ano, mes);
+    final fats = itens.isEmpty ? <FaturaSalva>[] : await faturas(ano: ano, mes: mes);
     var ent = 0.0, sai = 0.0;
     final porCat = <String, double>{};
     void somar(String cat, double v) {
@@ -589,7 +606,7 @@ class Banco {
     for (final l in lancs) {
       if (l.tipo == 'entrada') {
         ent += l.valor;
-      } else if (!(itens.isNotEmpty && l.categoria == 'Cartão de crédito')) {
+      } else if (!(itens.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats))) {
         somar(l.categoria, l.valor);
       }
     }

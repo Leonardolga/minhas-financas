@@ -1,4 +1,7 @@
 """Cálculos do painel: totais por mês/ano/categoria e variações percentuais."""
+import re
+import unicodedata
+
 import pandas as pd
 
 MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun",
@@ -8,15 +11,39 @@ MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun",
 CARTAO = "Cartão de crédito"
 
 
+# como cada emissor de cartão aparece na descrição do pagamento, no extrato
+EMISSORES = {
+    "Itaú": r"\bITAU|CREDICARD", "Nubank": r"NUBANK|\bNU PAG", "Porto": r"PORTOSEG|PORTO SEG|PORTO BANK",
+    "Santander": r"SANTANDER", "Bradesco": r"BRADESC", "Caixa": r"\bCAIXA\b", "Banco do Brasil": r"OUROCARD|BANCO DO BRASIL",
+    "Inter": r"BANCO INTER\b", "C6 Bank": r"\bC6\b", "XP": r"\bXP\b", "BTG": r"\bBTG\b", "Sicoob": r"SICOOB",
+    "Sicredi": r"SICREDI", "Mercado Pago": r"MERCADO ?PAGO", "PicPay": r"PICPAY", "Neon": r"\bNEON\b", "Pan": r"BANCO PAN\b",
+}
+
+
+def pagamento_coberto(descricao, valor, faturas):
+    """O pagamento de cartão do extrato é de uma das `faturas` importadas? Só esse sai da conta dos gastos:
+    o pagamento de OUTRO cartão (sem fatura importada) continua valendo. Vale quando a descrição cita o emissor
+    da fatura, o valor é o da fatura, ou a descrição não diz de que cartão é."""
+    desc = "".join(c for c in unicodedata.normalize("NFD", descricao or "") if not unicodedata.combining(c)).upper()
+    if any(abs(float(valor) - float(f.get(t) or 0)) < 0.01 for f in faturas for t in ("total_fatura", "total_lancamentos")):
+        return True
+    citados = {nome for nome, padrao in EMISSORES.items() if re.search(padrao, desc)}
+    return not citados or any(f.get("banco") in citados for f in faturas)
+
+
 def com_faturas(lancamentos, faturas, itens_fatura):
     """Lançamentos do jeito que o app inteiro conta os gastos: no mês em que há fatura importada, o pagamento
     do cartão ("Cartão de crédito") sai e entram as compras de dentro da fatura, cada uma na sua categoria,
     no dia do vencimento. Assim Resumo, Painel, Orçamento, Insights e relatório mostram os mesmos números."""
-    meses = {(int(f["vencimento"][:4]), int(f["vencimento"][5:7])) for f in faturas}
+    meses = {}
+    for f in faturas:
+        meses.setdefault((int(f["vencimento"][:4]), int(f["vencimento"][5:7])), []).append(f)
     saida = []
     for l in lancamentos:
         d = str(l["data"])[:10]
-        if l["tipo"] == "saida" and l["categoria"] == CARTAO and (int(d[:4]), int(d[5:7])) in meses:
+        do_mes = meses.get((int(d[:4]), int(d[5:7])))
+        if l["tipo"] == "saida" and l["categoria"] == CARTAO and do_mes and pagamento_coberto(
+                l["descricao"], l["valor"], do_mes):
             continue
         saida.append(l)
     for i in itens_fatura:

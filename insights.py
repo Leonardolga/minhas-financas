@@ -4,6 +4,8 @@ from datetime import date
 
 import pandas as pd
 
+from analise import pagamento_coberto
+
 from importador import normalizar
 
 CARTAO = "Cartão de crédito"
@@ -30,13 +32,16 @@ def gastos_detalhados(lancamentos, faturas, itens_fatura):
 
     No mês em que há fatura importada, o lançamento "Cartão de crédito" do extrato sai e entram
     os itens da fatura (que vence naquele mês). Assim nada conta em dobro."""
-    meses_com_fatura = {(int(f["vencimento"][:4]), int(f["vencimento"][5:7])) for f in faturas}
+    meses_com_fatura = {}
+    for f in faturas:
+        meses_com_fatura.setdefault((int(f["vencimento"][:4]), int(f["vencimento"][5:7])), []).append(f)
     linhas = []
     for l in lancamentos:
         if l["tipo"] != "saida" or l.get("interna"):
             continue
         d = l["data"] if isinstance(l["data"], date) else date.fromisoformat(str(l["data"]))
-        if l["categoria"] == CARTAO and (d.year, d.month) in meses_com_fatura:
+        do_mes = meses_com_fatura.get((d.year, d.month))
+        if l["categoria"] == CARTAO and do_mes and pagamento_coberto(l["descricao"], l["valor"], do_mes):
             continue
         linhas.append({"ano": d.year, "mes": d.month, "categoria": l["categoria"],
                        "descricao": l["descricao"], "valor": float(l["valor"]), "parcela": "",

@@ -131,9 +131,12 @@ const variaveisSempre = {
 
 Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
   final itens = await b.itensFaturasDoMes(ano, mes);
+  final fats = itens.isEmpty ? <FaturaSalva>[] : await b.faturas(ano: ano, mes: mes);
   return [
     for (final l in await b.lancamentos(ano, mes))
-      if (l.tipo == 'saida' && !l.interna && !(itens.isNotEmpty && l.categoria == 'Cartão de crédito'))
+      if (l.tipo == 'saida' &&
+          !l.interna &&
+          !(itens.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats)))
         Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? ''),
     for (final i in itens) Gasto(i.data, i.descricao, i.valor, i.categoria, parcela: i.parcela),
   ];

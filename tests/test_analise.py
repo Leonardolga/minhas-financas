@@ -68,3 +68,17 @@ def test_com_faturas_troca_pagamento_pelas_compras():
     cats = analise.despesas_por_categoria(df, 2026, 12)
     assert set(cats[cats["atual"] > 0]["categoria"]) == {"Farmácia", "Mercado"}
     assert analise.totais(df, 2026, 11)["saidas"] == 250.0  # mês sem fatura: fica o pagamento
+
+
+def test_pagamento_de_outro_cartao_continua_nos_gastos():
+    import analise
+    import insights
+    lanc = lambda desc, v: {"data": "2026-12-03", "descricao": desc, "valor": v, "tipo": "saida",  # noqa: E731
+                            "categoria": "Cartão de crédito", "forma": "", "pessoa": "", "interna": 0}
+    lancs = [lanc("PAGAMENTO DE BOLETO PORTOSEG SA", 40.0), lanc("PAGAMENTO DE FATURA FATURA PAGA ITAU MULTIPL", 300.0)]
+    fats = [{"id": 1, "banco": "Itaú", "vencimento": "2026-12-01", "total_fatura": 300.0, "total_lancamentos": 300.0}]
+    itens = [{"vencimento": "2026-12-01", "descricao": "MERCADO", "valor": 300.0, "categoria": "Mercado",
+              "parcela": "", "data": "2026-11-10"}]
+    df = analise.para_dataframe(analise.com_faturas(lancs, fats, itens))
+    assert analise.totais(df, 2026, 12)["saidas"] == 340.0
+    assert insights.gastos_detalhados(lancs, fats, itens)["valor"].sum() == 340.0

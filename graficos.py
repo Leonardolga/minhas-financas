@@ -319,7 +319,7 @@ def dados_meta(meta, lancamentos, hoje):
         fim = date(a, m, calendar.monthrange(a, m)[1])
         juntado = inicial
         if meta.get("usar_poupanca"):
-            juntado += sum(float(l["valor"]) for l in lancamentos
+            juntado += insights.parte_meta(meta) * sum(float(l["valor"]) for l in lancamentos
                            if l["tipo"] == "saida" and l["categoria"] in insights.CATEGORIAS_POUPANCA
                            and criada <= insights._data(l["data"]) <= min(fim, hoje))
         pontos.append({"data": pd.Timestamp(min(fim, hoje)), "valor": juntado, "serie": "Juntado"})

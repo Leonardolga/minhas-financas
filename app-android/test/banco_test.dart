@@ -125,6 +125,20 @@ void main() {
     final m = (await b.metas()).single;
     expect((m.falta, m.progresso), (2250.0, .25));
     expect(() => b.salvarMeta(const Meta(nome: '', alvo: 10)), throwsArgumentError);
+    // metas que somam a poupança, dividida 60% / 40% (a Viagem acima não soma: ficou como estava)
+    final poup = s['Poupança']!;
+    await b.salvarMeta(Meta(nome: 'Carro', alvo: 10000, usarPoupanca: true, parte: 60, criada: DateTime(2026, 11, 1)));
+    await b.salvarMeta(Meta(nome: 'Reserva', alvo: 5000, guardado: 100, usarPoupanca: true, parte: 40,
+        criada: DateTime(2026, 11, 1)));
+    await b.salvarLancamento(Lancamento(
+        data: DateTime(2026, 10, 5), descricao: 'Antes da meta', valor: 999, tipo: 'saida', categoriaId: poup));
+    await b.salvarLancamento(Lancamento(
+        data: DateTime(2026, 11, 5), descricao: 'Para a poupança', valor: 500, tipo: 'saida', categoriaId: poup));
+    final ms = {for (final x in await b.metas()) x.nome: x};
+    expect(ms['Viagem']!.juntado, 750.0);
+    expect(ms['Carro']!.juntado, 300.0);
+    expect(ms['Reserva']!.juntado, 300.0);
+    expect(partesPoupanca(ms.values.toList()), 100.0);
 
     await b.salvarItemCalculadora(const ItemCalculadora(tipo: 'saldo', nome: 'Salário', valor: 3000));
     await b.salvarItemCalculadora(const ItemCalculadora(tipo: 'conta', nome: 'Aluguel', valor: 1200));

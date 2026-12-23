@@ -315,6 +315,11 @@ class Banco:
             if con.execute("PRAGMA user_version").fetchone()[0] < 17:
                 self._migrar_v17(con)
                 con.execute("PRAGMA user_version = 17")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 18:
+                # parte (%) de cada transferência para a poupança que vai para a meta
+                if "parte" not in [c[1] for c in con.execute("PRAGMA table_info(metas)")]:
+                    con.execute("ALTER TABLE metas ADD COLUMN parte REAL NOT NULL DEFAULT 100")
+                con.execute("PRAGMA user_version = 18")
             self._sincronizar_comunidade(con)
 
     def _migrar_v17(self, con):
@@ -357,21 +362,22 @@ class Banco:
         with self._conexao() as con:
             return [dict(r) for r in con.execute("SELECT * FROM metas ORDER BY prazo IS NULL, prazo, id")]
 
-    def salvar_meta(self, nome, alvo, prazo=None, inicial=0.0, usar_poupanca=True, meta_id=None):
+    def salvar_meta(self, nome, alvo, prazo=None, inicial=0.0, usar_poupanca=True, meta_id=None, parte=100.0):
         nome = (nome or "").strip()
         if not nome:
             raise ValueError("Dê um nome para a meta.")
         if not alvo or alvo <= 0:
             raise ValueError("O valor da meta precisa ser maior que zero.")
         valores = (nome, round(float(alvo), 2), prazo.isoformat() if prazo else None,
-                   round(float(inicial or 0), 2), 1 if usar_poupanca else 0)
+                   round(float(inicial or 0), 2), 1 if usar_poupanca else 0,
+                   max(0.0, min(100.0, round(float(100 if parte is None else parte), 1))))
         with self._conexao() as con:
             if meta_id:
-                con.execute("UPDATE metas SET nome=?, alvo=?, prazo=?, inicial=?, usar_poupanca=? WHERE id=?",
+                con.execute("UPDATE metas SET nome=?, alvo=?, prazo=?, inicial=?, usar_poupanca=?, parte=? WHERE id=?",
                             valores + (meta_id,))
                 return meta_id
-            return con.execute("INSERT INTO metas (nome, alvo, prazo, inicial, usar_poupanca, criada)"
-                               " VALUES (?, ?, ?, ?, ?, ?)", valores + (date.today().isoformat(),)).lastrowid
+            return con.execute("INSERT INTO metas (nome, alvo, prazo, inicial, usar_poupanca, parte, criada)"
+                               " VALUES (?, ?, ?, ?, ?, ?, ?)", valores + (date.today().isoformat(),)).lastrowid
 
     def excluir_meta(self, meta_id):
         with self._conexao() as con:

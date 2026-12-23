@@ -260,6 +260,9 @@ def test_metas_e_categorias_fixas(b):
     b.salvar_meta("Viagem para a praia", 6000, date(2027, 6, 30), inicial=800, meta_id=mid)
     m = b.listar_metas()[0]
     assert (m["nome"], m["alvo"], m["prazo"], m["usar_poupanca"]) == ("Viagem para a praia", 6000, "2027-06-30", 1)
+    assert m["parte"] == 100
+    b.salvar_meta("Viagem para a praia", 6000, None, inicial=800, meta_id=mid, parte=60)
+    assert b.listar_metas()[0]["parte"] == 60
     b.excluir_meta(mid)
     assert b.listar_metas() == []
     assert "Moradia" in b.categorias_fixas()

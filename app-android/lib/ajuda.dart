@@ -31,6 +31,10 @@ const perguntas = [
   ('Meu banco não aparece / o CSV não foi reconhecido',
       'Na primeira vez com um CSV diferente o app pergunta qual coluna é a data, a descrição e o valor. Ele '
           'lembra a resposta para as próximas vezes.'),
+  ('Como a meta vai enchendo? Preciso atualizar na mão?',
+      'Não precisa. Com "Somar as transferências para a poupança" ligado, o que cair em Poupança depois de criar '
+          'a meta soma nela sozinho. Com várias metas, escolha quanto de cada transferência vai para cada uma (ex.: '
+          '60% Viagem, 40% Reserva). "Guardei mais" serve para o dinheiro guardado por fora.'),
   ('Como importo a fatura do cartão?',
       'Importe o PDF da fatura pelo mesmo botão. As do Itaú e do Nubank são lidas direto. De outros bancos, confira a soma com '
           'o total da fatura e marque "Conferi" antes de importar.'),

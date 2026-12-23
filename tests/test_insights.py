@@ -123,6 +123,14 @@ def test_progresso_meta():
     assert p["juntado"] == 500 + 3 * 300  # março, abril e maio
     assert p["falta"] == 1600 and p["meses"] == 6 and round(p["por_mes"], 2) == 266.67
     assert not p["concluida"] and not p["atrasada"]
+    # duas metas dividindo a poupança: 60% e 40%
+    viagem = dict(meta, parte=60, id=1)
+    reserva = dict(meta, parte=40, id=2, inicial=0)
+    assert I.progresso_meta(viagem, lancs, date(2026, 6, 1))["juntado"] == 500 + 0.6 * 900
+    assert I.progresso_meta(reserva, lancs, date(2026, 6, 1))["juntado"] == 0.4 * 900
+    assert I.partes_poupanca([viagem, reserva]) == 100
+    assert I.partes_poupanca([viagem, reserva], sem_id=1) == 40
+    assert I.partes_poupanca([meta, dict(meta, usar_poupanca=0)]) == 100  # sem "parte" = 100%
 
 
 def test_compras_soltas_nao_viram_acima_do_normal():

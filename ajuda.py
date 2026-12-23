@@ -254,6 +254,11 @@ FAQ = [
      "Em **💡 Insights › Para conferir**, o app avisa quando a mesma cobrança aparece duas vezes em poucos dias, quando uma "
      "conta vem bem acima do normal (por exemplo, a luz 50% mais cara) quando surge uma assinatura nova ou quando uma categoria passa bem da média. Os principais também aparecem "
      "no quadro **Avisos** do Resumo."),
+    ("Planejar", "Como a meta vai enchendo? Preciso atualizar na mão?",
+     "Não precisa. Com **Somar as transferências para a poupança** marcado, toda transferência que cai em "
+     "**Poupança** (ou **Provável poupança**) depois de criar a meta soma nela sozinha, a cada extrato importado. "
+     "Com várias metas, escolha quanto de cada transferência vai para cada uma (ex.: 60% Viagem, 40% Reserva). "
+     "O valor **Quanto já tem guardado** é o ponto de partida; mude-o se guardou dinheiro por fora."),
     ("Planejar", "Como crio uma meta de economia?",
      "Em **🏁 Metas**, clique em **Nova meta**, dê um nome, o valor e o prazo. O app mostra quanto já juntou "
      "e quanto guardar por mês para chegar lá."),

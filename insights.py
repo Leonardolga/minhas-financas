@@ -523,15 +523,28 @@ def cobrancas_estranhas(gastos, ano, mes, janela=6):
 
 
 # ---------------- Metas ----------------
+def parte_meta(meta):
+    """Fração (0 a 1) de cada transferência para a poupança que conta para a meta."""
+    p = meta.get("parte")
+    return 1.0 if p is None else max(0.0, min(float(p), 100.0)) / 100
+
+
+def partes_poupanca(metas, sem_id=None):
+    """Soma das partes (%) da poupança já usadas pelas metas (menos a sem_id)."""
+    return round(sum(float(m.get("parte", 100) if m.get("parte") is not None else 100)
+                     for m in metas if m.get("usar_poupanca") and (sem_id is None or m.get("id") != sem_id)), 1)
+
+
 def progresso_meta(meta, lancamentos, hoje):
     """Quanto já foi juntado, quanto falta e quanto guardar por mês até o prazo."""
     juntado = float(meta.get("inicial") or 0)
     criada = _data(meta.get("criada")) or hoje
     if meta.get("usar_poupanca"):
+        parte = parte_meta(meta)
         for l in lancamentos:
             d = _data(l["data"])
             if d and d >= criada and l["tipo"] == "saida" and l["categoria"] in CATEGORIAS_POUPANCA:
-                juntado += float(l["valor"])
+                juntado += float(l["valor"]) * parte
     alvo = float(meta["alvo"])
     falta = max(alvo - juntado, 0.0)
     prazo = _data(meta.get("prazo"))

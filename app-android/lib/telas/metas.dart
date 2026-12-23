@@ -13,6 +13,12 @@ class TelaMetas extends StatelessWidget {
     final alvo = TextEditingController(text: m == null ? '' : brl(m.alvo).replaceAll('R\$', '').trim());
     final guardado = TextEditingController(text: m == null ? '' : brl(m.guardado).replaceAll('R\$', '').trim());
     DateTime? prazo = m?.prazo;
+    final todas = await e.banco.metas();
+    final outras = partesPoupanca(todas, semId: m?.id);
+    final livre = (100 - outras).clamp(0, 100).toDouble();
+    var usar = m?.usarPoupanca ?? livre > 0;
+    var parte = m?.parte ?? (livre > 0 ? livre : 100);
+    if (!context.mounted) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (c) => StatefulBuilder(
@@ -46,6 +52,30 @@ class TelaMetas extends StatelessWidget {
                   if (d != null) set(() => prazo = d);
                 },
               ),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                value: usar,
+                onChanged: (v) => set(() => usar = v),
+                title: const Text('Somar as transferências para a poupança'),
+                subtitle: const Text('Daqui em diante, o que cair em Poupança soma sozinho nesta meta'),
+              ),
+              if (usar) ...[
+                Text('Quanto de cada transferência vai para esta meta: ${parte.round()}%'),
+                Slider(
+                  value: parte.clamp(0, 100).toDouble(),
+                  min: 0,
+                  max: 100,
+                  divisions: 20,
+                  label: '${parte.round()}%',
+                  onChanged: (v) => set(() => parte = v),
+                ),
+                if (outras > 0)
+                  Text(
+                      livre > 0
+                          ? 'As outras metas já usam ${outras.round()}% da poupança; sobram ${livre.round()}%.'
+                          : 'As outras metas já usam ${outras.round()}% da poupança. Diminua a parte de alguma delas.',
+                      style: Theme.of(c).textTheme.bodySmall),
+              ],
             ]),
           ),
           actions: [
@@ -69,7 +99,14 @@ class TelaMetas extends StatelessWidget {
     }
     try {
       await e.banco.salvarMeta(Meta(
-          id: m?.id, nome: nome.text, alvo: lerValor(alvo.text) ?? 0, guardado: lerValor(guardado.text) ?? 0, prazo: prazo));
+          id: m?.id,
+          nome: nome.text,
+          alvo: lerValor(alvo.text) ?? 0,
+          guardado: lerValor(guardado.text) ?? 0,
+          prazo: prazo,
+          usarPoupanca: usar,
+          parte: parte.roundToDouble(),
+          criada: m?.criada));
       e.mudou();
     } catch (erro) {
       if (context.mounted) avisar(context, erro);
@@ -79,7 +116,15 @@ class TelaMetas extends StatelessWidget {
   Future<void> _guardar(BuildContext context, Estado e, Meta m) async {
     final v = await pedirValor(context, 'Guardar mais em "${m.nome}"', ajuda: 'Quanto você guardou agora?');
     if (v == null || v == 0) return;
-    await e.banco.salvarMeta(Meta(id: m.id, nome: m.nome, alvo: m.alvo, guardado: m.guardado + v, prazo: m.prazo));
+    await e.banco.salvarMeta(Meta(
+        id: m.id,
+        nome: m.nome,
+        alvo: m.alvo,
+        guardado: m.guardado + v,
+        prazo: m.prazo,
+        usarPoupanca: m.usarPoupanca,
+        parte: m.parte,
+        criada: m.criada));
     e.mudou();
   }
 
@@ -98,6 +143,15 @@ class TelaMetas extends StatelessWidget {
                 'Crie uma meta (viagem, reserva, um celular novo...) e acompanhe quanto falta. Com prazo, o app diz quanto guardar por mês.');
           }
           return ListView(padding: const EdgeInsets.fromLTRB(16, 16, 16, 96), children: [
+            if (partesPoupanca(s.data!) > 100.05)
+              Card(
+                color: Theme.of(context).colorScheme.errorContainer,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text('As metas somam ${partesPoupanca(s.data!).round()}% da poupança: o mesmo dinheiro conta '
+                      'em mais de uma meta. Toque numa meta e diminua a parte dela.'),
+                ),
+              ),
             for (final m in s.data!) _CartaoMeta(m, () => _editar(context, e, m), () => _guardar(context, e, m)),
           ]);
         },
@@ -135,7 +189,12 @@ class _CartaoMeta extends StatelessWidget {
               child: LinearProgressIndicator(value: m.progresso, minHeight: 10),
             ),
             const SizedBox(height: 8),
-            Text('${brl(m.guardado)} de ${brl(m.alvo)}${m.falta > 0 ? ' · faltam ${brl(m.falta)}' : ' · 🎉 meta batida!'}'),
+            Text('${brl(m.juntado)} de ${brl(m.alvo)}${m.falta > 0 ? ' · faltam ${brl(m.falta)}' : ' · 🎉 meta batida!'}'),
+            if (m.usarPoupanca)
+              Text(
+                  '${brl(m.daPoupanca)} vieram da poupança'
+                  '${m.parte < 100 ? ' (${m.parte.round()}% de cada transferência)' : ''}',
+                  style: Theme.of(context).textTheme.bodySmall),
             if (porMes != null) Text(porMes, style: Theme.of(context).textTheme.bodySmall),
             Align(
               alignment: Alignment.centerRight,

@@ -91,12 +91,34 @@ class ItemSalvo {
 class Meta {
   final int? id;
   final String nome;
-  final double alvo, guardado;
+  final double alvo;
+  /// O que já tinha guardado (ponto de partida; "Guardei mais" soma aqui).
+  final double guardado;
   final DateTime? prazo;
-  const Meta({this.id, required this.nome, required this.alvo, this.guardado = 0, this.prazo});
-  double get falta => (alvo - guardado).clamp(0, double.infinity).toDouble();
-  double get progresso => alvo <= 0 ? 0 : (guardado / alvo).clamp(0, 1).toDouble();
+  /// Soma as transferências para a poupança desde [criada], na [parte] (%) escolhida, como no computador.
+  final bool usarPoupanca;
+  final double parte;
+  final DateTime? criada;
+  /// Quanto veio da poupança (calculado pelos lançamentos).
+  final double daPoupanca;
+  const Meta(
+      {this.id,
+      required this.nome,
+      required this.alvo,
+      this.guardado = 0,
+      this.prazo,
+      this.usarPoupanca = false,
+      this.parte = 100,
+      this.criada,
+      this.daPoupanca = 0});
+  double get juntado => guardado + daPoupanca;
+  double get falta => (alvo - juntado).clamp(0, double.infinity).toDouble();
+  double get progresso => alvo <= 0 ? 0 : (juntado / alvo).clamp(0, 1).toDouble();
 }
+
+/// Soma das partes (%) da poupança usadas pelas metas (menos a [semId]).
+double partesPoupanca(List<Meta> metas, {int? semId}) =>
+    metas.where((m) => m.usarPoupanca && (semId == null || m.id != semId)).fold<double>(0, (a, m) => a + m.parte);
 
 class ItemCalculadora {
   final int? id;
@@ -159,12 +181,13 @@ class Banco {
         onUpgrade: (db, de, para) async {
       if (de < 2) await _v2(db);
       if (de < 3) await _v3(db);
+      if (de < 4) await _v4(db);
     });
     await _sincronizarRegrasNovas(db);
     return _abertos[arquivo] = Banco._(db);
   }
 
-  static const versaoBanco = 3;
+  static const versaoBanco = 4;
 
   /// Versão 2: importação (chave para não repetir), faturas do cartão, orçamento, metas e calculadora.
   static Future<void> _v2(Database db) async {
@@ -254,6 +277,7 @@ class Banco {
     }
     await _v2(db);
     await _v3(db);
+    await _v4(db);
   }
 
   // ---------------------------------------------------------------- categorias
@@ -1017,18 +1041,41 @@ class Banco {
     return soma.map((k, v) => MapEntry(k, v / 3));
   }
 
+  /// Versão 4: metas somam as transferências para a poupança (como no computador), com a parte de cada meta.
+  static Future<void> _v4(Database db) async {
+    await db.execute('ALTER TABLE metas ADD COLUMN usar_poupanca INTEGER NOT NULL DEFAULT 0');
+    await db.execute('ALTER TABLE metas ADD COLUMN parte REAL NOT NULL DEFAULT 100');
+    await db.execute('ALTER TABLE metas ADD COLUMN criada TEXT');
+  }
+
   // ---------------------------------------------------------------- metas
   Future<List<Meta>> metas() async {
     final l = await db.query('metas', orderBy: 'id');
-    return [
-      for (final r in l)
-        Meta(
-            id: r['id'] as int,
-            nome: r['nome'] as String,
-            alvo: (r['alvo'] as num).toDouble(),
-            guardado: (r['guardado'] as num).toDouble(),
-            prazo: r['prazo'] == null ? null : DateTime.parse(r['prazo'] as String))
-    ];
+    final r = <Meta>[];
+    for (final m in l) {
+      final usar = (m['usar_poupanca'] as int? ?? 0) == 1;
+      final criada = (m['criada'] as String?)?.isNotEmpty == true ? DateTime.parse(m['criada'] as String) : null;
+      final parte = (m['parte'] as num? ?? 100).toDouble();
+      var daPoupanca = 0.0;
+      if (usar) {
+        final s = await db.rawQuery(
+            "SELECT COALESCE(SUM(l.valor), 0) AS t FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id "
+            "WHERE l.tipo = 'saida' AND c.nome IN ('Poupança', 'Provável poupança') AND l.data >= ?",
+            [criada == null ? '0000-00-00' : _iso(criada)]);
+        daPoupanca = ((s.first['t'] as num).toDouble() * parte).roundToDouble() / 100;
+      }
+      r.add(Meta(
+          id: m['id'] as int,
+          nome: m['nome'] as String,
+          alvo: (m['alvo'] as num).toDouble(),
+          guardado: (m['guardado'] as num).toDouble(),
+          prazo: m['prazo'] == null ? null : DateTime.parse(m['prazo'] as String),
+          usarPoupanca: usar,
+          parte: parte,
+          criada: criada,
+          daPoupanca: daPoupanca));
+    }
+    return r;
   }
 
   Future<void> salvarMeta(Meta m) async {
@@ -1039,9 +1086,11 @@ class Banco {
       'alvo': m.alvo,
       'guardado': m.guardado,
       'prazo': m.prazo == null ? null : _iso(m.prazo!),
+      'usar_poupanca': m.usarPoupanca ? 1 : 0,
+      'parte': m.parte.clamp(0, 100).toDouble(),
     };
     if (m.id == null) {
-      await db.insert('metas', dados);
+      await db.insert('metas', {...dados, 'criada': _iso(m.criada ?? DateTime.now())});
     } else {
       await db.update('metas', dados, where: 'id = ?', whereArgs: [m.id]);
     }

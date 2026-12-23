@@ -91,8 +91,12 @@ void main() {
       await banco.definirOrcamento(s['Mercado']!, 800);
       await banco.definirOrcamento(s['Alimentação']!, 150);
       await banco.definirOrcamento(s['Transporte']!, 300);
-      await banco.salvarMeta(Meta(nome: 'Viagem de férias', alvo: 5000, guardado: 1850, prazo: DateTime(h.year + 1, 7, 1)));
-      await banco.salvarMeta(const Meta(nome: 'Reserva de emergência', alvo: 12000, guardado: 4300));
+      await banco.salvarMeta(Meta(nome: 'Viagem de férias', alvo: 5000, guardado: 1850, prazo: DateTime(h.year + 1, 7, 1),
+          usarPoupanca: true, parte: 60, criada: DateTime(h.year, h.month, 1)));
+      await banco.salvarMeta(Meta(nome: 'Reserva de emergência', alvo: 12000, guardado: 4300, usarPoupanca: true,
+          parte: 40, criada: DateTime(h.year, h.month, 1)));
+      await banco.salvarLancamento(Lancamento(data: DateTime(h.year, h.month, 6), descricao: 'Transferência para a poupança',
+          valor: 400, tipo: 'saida', categoriaId: s['Poupança']!));
       await banco.salvarItemCalculadora(const ItemCalculadora(tipo: 'saldo', nome: 'Salário', valor: 4200));
       await banco.salvarItemCalculadora(const ItemCalculadora(tipo: 'conta', nome: 'Aluguel', valor: 1350));
       await banco.salvarItemCalculadora(const ItemCalculadora(tipo: 'conta', nome: 'Fatura do cartão', valor: 498.30));

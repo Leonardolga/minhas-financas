@@ -1367,17 +1367,25 @@ def pagina_metas():
                 c1.altair_chart(graficos.grafico_meta(d_meta, float(m["alvo"]), cor_texto(), cor_fundo()),
                                 width="stretch")
             if m["usar_poupanca"]:
-                c1.caption(f"Conta o que já tinha guardado ({brl(m['inicial'])}) mais as transferências para a "
+                parte = insights.parte_meta(m)
+                fatia = "as transferências" if parte >= 1 else f"{parte * 100:.0f}% de cada transferência"
+                c1.caption(f"Conta o que já tinha guardado ({brl(m['inicial'])}) mais {fatia} para a "
                            f"poupança desde {date.fromisoformat(m['criada']):%d/%m/%Y}.")
             with c2.popover("Editar", width="stretch"):
-                formulario_meta(b, m)
+                formulario_meta(b, m, metas)
+    soma = insights.partes_poupanca(metas)
+    if soma > 100.05:
+        st.warning(f"As metas somam **{soma:.0f}%** da poupança: o mesmo dinheiro está contando em mais de uma "
+                   "meta. Em **Editar**, diminua a parte de cada uma para o total ficar em até 100%.", icon="⚠️")
     with st.expander("➕ Nova meta", expanded=not metas):
-        formulario_meta(b)
+        formulario_meta(b, None, metas)
 
 
-def formulario_meta(b, m=None):
+def formulario_meta(b, m=None, metas=()):
     m = m or {}
     k = m.get("id", "nova")
+    outras = insights.partes_poupanca(metas, sem_id=m.get("id"))
+    livre = max(0.0, 100.0 - outras)
     with st.form(f"meta_{k}", clear_on_submit=not m):
         nome = st.text_input("Nome da meta", value=m.get("nome", ""), placeholder="Ex.: Viagem de férias")
         c1, c2 = st.columns(2)
@@ -1389,13 +1397,22 @@ def formulario_meta(b, m=None):
         inicial = st.number_input("Quanto já tem guardado para isso (R$)", min_value=0.0, step=100.0,
                                   format="%.2f", value=float(m.get("inicial", 0.0)))
         usar = st.checkbox("Somar as transferências para a poupança daqui em diante",
-                           value=bool(m.get("usar_poupanca", 1)),
-                           help="Toda transferência na categoria Poupança, a partir de hoje, conta para esta "
-                                "meta. Se tiver várias metas, cada uma soma a poupança inteira.")
+                           value=bool(m.get("usar_poupanca", 1 if livre > 0 else 0)),
+                           help="Toda transferência na categoria Poupança, a partir da criação da meta, conta "
+                                "para ela. Com várias metas, escolha abaixo quanto de cada transferência vai para "
+                                "cada uma.")
+        padrao = m.get("parte") if m.get("parte") is not None else (livre if livre > 0 else 100.0)
+        parte = st.slider("Quanto de cada transferência para a poupança vai para esta meta", 0, 100,
+                          int(round(float(padrao))), step=5, format="%d%%",
+                          help="Ex.: 60% para a Viagem e 40% para a Reserva. Uma transferência de R$ 100 soma "
+                               "R$ 60 numa e R$ 40 na outra.")
+        if outras:
+            st.caption(f"As outras metas já usam {outras:.0f}% da poupança"
+                       + (f"; sobram {livre:.0f}%." if livre > 0 else ". Para esta, diminua a parte de alguma delas."))
         ok = st.form_submit_button("Salvar meta", type="primary")
     if ok:
         try:
-            b.salvar_meta(nome, alvo, prazo, inicial, usar, meta_id=m.get("id"))
+            b.salvar_meta(nome, alvo, prazo, inicial, usar, meta_id=m.get("id"), parte=parte)
             st.toast("Meta salva.", icon="✅")
             st.rerun()
         except ValueError as e:

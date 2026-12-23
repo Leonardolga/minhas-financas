@@ -14,7 +14,6 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 MAGICO = b"MFBK1"
 ITERACOES = 150_000
 VERSAO_CELULAR = 3
-CATEGORIAS_POUPANCA = ("Poupança", "Provável poupança")
 CONFIG_LEVADA = ("nomes_internos", "pares_descartados")
 
 
@@ -22,20 +21,6 @@ def _linhas(con, sql, args=()):
     cur = con.execute(sql, args)
     nomes = [d[0] for d in cur.description]
     return [dict(zip(nomes, r)) for r in cur.fetchall()]
-
-
-def _juntado(con, meta):
-    """Quanto a meta já tem (como insights.progresso_meta): valor inicial + poupança desde a criação."""
-    total = float(meta.get("inicial") or 0)
-    if meta.get("usar_poupanca"):
-        marc = ",".join("?" * len(CATEGORIAS_POUPANCA))
-        r = con.execute(
-            "SELECT COALESCE(SUM(l.valor), 0) FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
-            f" WHERE l.tipo = 'saida' AND c.nome IN ({marc}) AND l.data >= ?",
-            (*CATEGORIAS_POUPANCA, (meta.get("criada") or "0000-00-00")[:10]),
-        ).fetchone()
-        total += float(r[0] or 0)
-    return round(total, 2)
 
 
 def dados_para_celular(con):
@@ -57,8 +42,11 @@ def dados_para_celular(con):
     d["orcamento_historico"] = _linhas(
         con, "SELECT id, categoria_id, COALESCE(valor_novo, 0) AS valor, alterado_em AS quando"
              " FROM orcamento_historico")
-    d["metas"] = [{"id": m["id"], "nome": m["nome"], "alvo": m["alvo"], "guardado": _juntado(con, m),
-                   "prazo": m.get("prazo")}
+    # o celular (0.3.13+) soma a poupança sozinho, como o PC: vai o que já tinha guardado e como somar
+    d["metas"] = [{"id": m["id"], "nome": m["nome"], "alvo": m["alvo"], "prazo": m.get("prazo"),
+                   "guardado": float(m.get("inicial") or 0),
+                   "usar_poupanca": int(bool(m.get("usar_poupanca"))), "criada": (m.get("criada") or "")[:10],
+                   "parte": float(m.get("parte", 100) if m.get("parte") is not None else 100)}
                   for m in _linhas(con, "SELECT * FROM metas")]
     d["calculadora"] = [{"id": c["id"], "tipo": "extra" if c["tipo"] == "destino" else c["tipo"],
                          "nome": c["nome"], "valor": c["valor"]}

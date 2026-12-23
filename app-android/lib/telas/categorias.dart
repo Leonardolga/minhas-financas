@@ -41,7 +41,7 @@ Future<String?> _pedirTexto(BuildContext context, String titulo, {String inicial
 }
 
 /// Nome e emoji de uma categoria nova. Devolve (nome, emoji escolhido ou null = automático).
-Future<(String, String?)?> _pedirCategoria(BuildContext context, String titulo) {
+Future<(String, String?)?> pedirCategoria(BuildContext context, String titulo) {
   final ctl = TextEditingController();
   String? emoji;
   return showDialog<(String, String?)>(
@@ -124,7 +124,7 @@ class _Categorias extends StatelessWidget {
                 icon: const Icon(Icons.add),
                 label: const Text('Nova'),
                 onPressed: () async {
-                  final r = await _pedirCategoria(context, 'Nova categoria de $titulo'.toLowerCase().replaceFirst('n', 'N'));
+                  final r = await pedirCategoria(context, 'Nova categoria de $titulo'.toLowerCase().replaceFirst('n', 'N'));
                   if (r == null || r.$1.trim().isEmpty) return;
                   try {
                     await e.banco.criarCategoria(r.$1, tipo, icone: r.$2);

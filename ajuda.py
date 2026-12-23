@@ -48,8 +48,13 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 11
+TOUR_VERSAO = 12
 NOVIDADES = (
+    "- **🗂️ Agrupar na revisão do extrato**: junte por descrição, pessoa ou categoria e marque ou troque o "
+    "grupo inteiro de uma vez.\n"
+    "- **➕ Categoria na hora**: não achou uma que sirva? Crie ali mesmo na revisão e os lançamentos já vão "
+    "para ela.\n"
+    "- **📅 Fatura em CSV**: quando o nome do arquivo traz a data, o app já preenche o vencimento.\n"
     "- **💳 Fatura no mês em que você paga**: as compras do cartão agora contam no mês do pagamento da fatura "
     "no extrato, para os totais baterem com a conta. Sem pagamento ainda, ficam no mês do vencimento.\n"
     "- **📊 Mesmos números em todas as telas**: Resumo, Painel, Orçamento e relatório agora contam as compras "

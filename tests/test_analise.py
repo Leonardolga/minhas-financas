@@ -99,3 +99,17 @@ def test_fatura_conta_no_mes_em_que_foi_paga():
     df = analise.para_dataframe(analise.com_faturas(lancs, fats[:1], itens))
     assert analise.totais(df, 2026, 11)["saidas"] == 300.0
     assert analise.totais(df, 2026, 12)["saidas"] == 40.0
+
+
+def test_vencimento_pelo_nome_do_arquivo():
+    from datetime import date
+
+    import faturas
+    ultima = date(2026, 11, 24)
+    assert faturas.vencimento_do_nome("Nubank_2026-12-01.csv", ultima) == date(2026, 12, 1)
+    assert faturas.vencimento_do_nome("fatura-12-2026.csv", ultima) == date(2026, 12, 1)
+    assert faturas.vencimento_do_nome("Fatura Dezembro 2026.csv", ultima) == date(2026, 12, 1)
+    assert faturas.vencimento_do_nome("fatura.csv", ultima) is None
+    assert faturas.vencimento_do_nome("baixado-2025-01-03.csv", ultima) is None  # não combina com as compras
+    csv = "date,title,amount\n2026-11-20,Loja Exemplo,10.00\n2026-11-24,Outra Loja,5.00\n".encode()
+    assert faturas.ler_fatura(csv, "Nubank_2026-12-01.csv").vencimento == date(2026, 12, 1)

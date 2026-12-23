@@ -30,7 +30,7 @@ import importador
 import insights
 import perfis
 import visual
-from db import Banco
+from db import Banco, maiuscula
 
 # Avisos do leitor de PDF sobre fontes dos extratos do banco (ex.: "Could not get FontBBox"): inofensivos,
 # a leitura continua normal. Só poluíam o app.log.
@@ -2441,9 +2441,9 @@ def quadro_fatura(b, ano, mes, a_ant, m_ant):
               delta_color="inverse")
     for f in do_mes:  # paga em outro mês: os totais contam no mês do pagamento
         if f["conta_em"][:7] != f["vencimento"][:7]:
-            pago = pd.Timestamp(f["conta_em"])
-            st.caption(f"Paga em {pago:%d/%m}: {brl(f['total_lancamentos'])} contam em "
-                       f"{MESES[pago.month - 1].lower()} nos totais.")
+            quando = pd.Timestamp(f["conta_em"])
+            st.caption(f"Paga em {quando:%d/%m}: {brl(f['total_lancamentos'])} contam em "
+                       f"{MESES[quando.month - 1].lower()} nos totais.")
     itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
     if not itens.empty:
         top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)
@@ -2689,6 +2689,37 @@ INCERTAS = ("Outras despesas", "Outras receitas")
 NOVA_CONTA = "__nova__"
 
 
+def criar_categoria_na_revisao(chave, itens, associar):
+    """Botão "Criar categoria" na própria revisão: cria e já põe nela o que a pessoa escolher.
+    itens: {rótulo: (tipo, o que associar)}. associar(nome, lista do que foi escolhido)."""
+    def criar():
+        nome = maiuscula(st.session_state.get(f"{chave}_nome", "").strip())
+        escolhidos = [itens[r] for r in st.session_state.get(f"{chave}_itens", []) if r in itens]
+        tipos = {t for t, _ in escolhidos}
+        aviso = f"{chave}_aviso"
+        if not nome:
+            st.session_state[aviso] = "Escreva o nome da categoria."
+        elif not escolhidos:
+            st.session_state[aviso] = "Escolha pelo menos um lançamento para colocar nela."
+        elif len(tipos) > 1:
+            st.session_state[aviso] = "Escolha só entradas ou só saídas: cada categoria é de um tipo."
+        else:
+            b, tipo = banco(), tipos.pop()
+            existente = next((c["nome"] for c in b.listar_categorias(tipo) if c["nome"].lower() == nome.lower()), None)
+            if not existente:
+                b.criar_categoria(nome, tipo)
+            associar(existente or nome, [x for _, x in escolhidos])
+            st.session_state[f"{chave}_nome"], st.session_state[f"{chave}_itens"] = "", []
+            st.toast(f"Categoria {existente or nome} aplicada a {len(escolhidos)} item(ns).", icon="✅")
+
+    with st.popover("➕ Criar categoria"):
+        st.text_input("Nome da categoria nova", key=f"{chave}_nome", placeholder="Ex.: Viagens")
+        st.multiselect("Colocar nela", list(itens), key=f"{chave}_itens", placeholder="Escolha os lançamentos")
+        st.button("Criar e associar", type="primary", on_click=criar, key=f"{chave}_ok")
+        if aviso := st.session_state.pop(f"{chave}_aviso", None):
+            st.warning(aviso)
+
+
 def perguntar_duvidas(duvidas, cats, chave, historico=(), limite=15):
     """Pergunta a categoria dos lançamentos que o app não soube classificar, com pistas e um palpite.
     duvidas: lista de (índice, descrição, valor, tipo, data, extra) com extra = {"parcela", "forma"}.
@@ -2741,6 +2772,12 @@ def perguntar_duvidas(duvidas, cats, chave, historico=(), limite=15):
             if escolha:
                 for i in g["idx"]:
                     respostas[i] = escolha
+        def responder(nome, chaves):
+            for c in chaves:
+                st.session_state[c] = nome
+
+        criar_categoria_na_revisao(f"cat_duv_{chave}", {f"{g['desc']} ({'entrada' if g['tipo'] == 'entrada' else 'saída'})":
+                                   (g["tipo"], g["chave"]) for g in ordem}, responder)
         if len(grupos) > limite:
             st.caption(f"Mais {len(grupos) - limite} ficaram em Outras. Ajuste na tabela abaixo se quiser.")
         if respostas:
@@ -2961,6 +2998,83 @@ def ensinar_colunas(b, e, formatos):
         st.caption("Escolha as colunas acima para continuar.")
 
 
+AGRUPAR = ["Não agrupar", "Descrição", "Pessoa / empresa", "Categoria"]
+
+
+def revisar_lancamentos(df, chave, categorias, respostas):
+    """Tabela de revisão do extrato, linha a linha ou agrupada. No grupo, marcar Importar ou trocar a
+    categoria vale para todos dele. O que a pessoa mudou é mantido quando ela troca o agrupamento."""
+    modo = st.segmented_control("Agrupar por", AGRUPAR, default=AGRUPAR[0], key=f"{chave}_modo") or AGRUPAR[0]
+    estado = st.session_state.setdefault(f"{chave}_estado", {"mudancas": {}, "modo": None, "base": {}, "v": 0})
+    if (modo, respostas) != estado["modo"]:  # a tabela nasce de novo, já com o que foi mudado antes
+        estado.update(modo=(modo, respostas), base=dict(estado["mudancas"]), v=estado["v"] + 1)
+    atual = df.copy()
+    for (i, coluna), valor in estado["base"].items():
+        atual.loc[i, coluna] = valor
+    key = f"{chave}_tab_{estado['v']}"
+    colunas_editaveis = ["Importar", "Descrição", "Categoria", "Pessoa / empresa"]
+    selecao = st.column_config.SelectboxColumn(options=categorias, required=True)
+
+    if modo == AGRUPAR[0]:
+        editado = st.data_editor(
+            atual, key=key, hide_index=True, width="stretch",
+            disabled=["Data", "Valor", "Já importado", "Tipo de transação"],
+            column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY"),
+                           "Valor": st.column_config.NumberColumn(format="R$ %.2f"), "Categoria": selecao})
+    else:
+        grupos = {}
+        for i, r in atual[~atual["Já importado"]].iterrows():
+            texto = str(r[modo] or "").strip()
+            nome = (importador.normalizar(texto) or texto) if modo == "Descrição" else texto
+            grupos.setdefault((nome, r["Valor"] > 0), []).append(i)
+        ordem = sorted(grupos.values(), key=lambda g: (-len(g), str(atual.loc[g[0], modo]).lower()))
+        linhas = []
+        for g in ordem:
+            cats_g = set(atual.loc[g, "Categoria"])
+            linhas.append({"Importar": bool(atual.loc[g, "Importar"].all()),
+                           modo if modo != "Categoria" else "Grupo": atual.loc[g[0], modo] or "(sem nome)",
+                           "Qtd.": len(g), "Total": float(atual.loc[g, "Valor"].sum()),
+                           "Categoria": cats_g.pop() if len(cats_g) == 1 else None})
+        tabela = pd.DataFrame(linhas)
+        if tabela.empty:
+            st.info("Não há lançamentos novos para agrupar.")
+            return atual
+        novo = st.data_editor(
+            tabela, key=key, hide_index=True, width="stretch",
+            disabled=[c for c in tabela.columns if c not in ("Importar", "Categoria")],
+            column_config={"Total": st.column_config.NumberColumn(format="R$ %.2f"), "Categoria": selecao})
+        editado = atual.copy()
+        for n, g in enumerate(ordem):
+            if novo.loc[n, "Importar"] != tabela.loc[n, "Importar"]:
+                editado.loc[g, "Importar"] = bool(novo.loc[n, "Importar"])
+            escolhida = novo.loc[n, "Categoria"]
+            if isinstance(escolhida, str) and escolhida != tabela.loc[n, "Categoria"]:
+                editado.loc[g, "Categoria"] = escolhida
+        st.caption("Marcar ou trocar a categoria aqui vale para todos os lançamentos do grupo.")
+
+    grupos_novos = {}
+    for i, r in editado[~editado["Já importado"]].iterrows():
+        tipo = "entrada" if r["Valor"] > 0 else "saida"
+        texto = str(r["Descrição"])
+        rotulo = f"{texto} ({'entrada' if tipo == 'entrada' else 'saída'})"
+        grupos_novos.setdefault(rotulo, (tipo, []))[1].append(i)
+
+    def associar(nome, listas):
+        for i in (i for lista in listas for i in lista):
+            estado["mudancas"][(i, "Categoria")] = nome
+        estado["modo"] = None  # a tabela nasce de novo com a categoria
+
+    mudancas = {}
+    for coluna in colunas_editaveis:
+        for i in df.index:
+            a, d = df.loc[i, coluna], editado.loc[i, coluna]
+            if (a != d) and not (pd.isna(a) and pd.isna(d)):
+                mudancas[(i, coluna)] = d
+    estado["mudancas"] = mudancas
+    criar_categoria_na_revisao(f"cat_{chave}", grupos_novos, associar)
+    return editado
+
+
 def importar_extrato():
     b = banco()
     st.caption("Aceita **OFX, CSV ou Excel de qualquer banco** e o **PDF do Itaú e do Banco do Brasil**. O CSV do "
@@ -3086,16 +3200,8 @@ def importar_extrato():
     df = pd.DataFrame(linhas)
     st.caption("Revise as categorias e, nos PIX, o nome da pessoa. "
                "Na próxima importação o app lembra das suas escolhas.")
-    editado = st.data_editor(
-        df, key=f"rev_{hash_arq}_{hashlib.sha1(repr(sorted(respostas.items())).encode()).hexdigest()[:6]}", hide_index=True, width="stretch",
-        disabled=["Data", "Valor", "Já importado", "Tipo de transação"],
-        column_config={
-            "Data": st.column_config.DateColumn(format="DD/MM/YYYY"),
-            "Valor": st.column_config.NumberColumn(format="R$ %.2f"),
-            "Categoria": st.column_config.SelectboxColumn(
-                options=sorted({c["nome"] for c in cats}), required=True),
-        },
-    )
+    editado = revisar_lancamentos(df, f"rev_{hash_arq}", sorted({c["nome"] for c in cats}),
+                                  repr(sorted(respostas.items())))
     selecionados = editado[editado["Importar"] & ~editado["Já importado"]]
     if st.button(f"Importar {len(selecionados)} lançamento(s)", type="primary",
                  disabled=selecionados.empty):

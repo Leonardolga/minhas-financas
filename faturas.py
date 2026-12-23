@@ -6,6 +6,7 @@ com faturas reais desses bancos, a tela de importação pede para a pessoa revis
 """
 import io
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -570,12 +571,45 @@ def dividir_por_cartao(fatura):
     return partes
 
 
+_MESES_NOME = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+
+
+def vencimento_do_nome(nome, ultima_compra):
+    """Data de vencimento que muitos bancos põem no nome do arquivo (Nubank_2026-12-01.csv,
+    fatura-12-2026.csv, fatura dezembro 2026.csv). Só vale se combinar com as compras. None se não der."""
+    n = unicodedata.normalize("NFKD", nome.lower()).encode("ascii", "ignore").decode()
+    dia = None
+    if m := re.search(r"(?<!\d)(20\d\d)[-_. ]?(0[1-9]|1[0-2])[-_. ]?(0[1-9]|[12]\d|3[01])(?!\d)", n):
+        ano, mes, dia = int(m[1]), int(m[2]), int(m[3])
+    elif m := re.search(r"(?<!\d)(0[1-9]|[12]\d|3[01])[-_. ](0[1-9]|1[0-2])[-_. ](20\d\d)(?!\d)", n):
+        dia, mes, ano = int(m[1]), int(m[2]), int(m[3])
+    elif m := re.search(r"(?<!\d)(20\d\d)[-_. ](0[1-9]|1[0-2])(?!\d)", n):
+        ano, mes = int(m[1]), int(m[2])
+    elif m := re.search(r"(?<!\d)(0[1-9]|1[0-2])[-_. ](20\d\d)(?!\d)", n):
+        mes, ano = int(m[1]), int(m[2])
+    elif m := re.search(r"(?<![a-z])(" + "|".join(_MESES_NOME) + r")[a-z]*[-_. ]*(?:de[-_. ]+)?(20\d\d)", n):
+        mes, ano = _MESES_NOME.index(m[1]) + 1, int(m[2])
+    else:
+        return None
+    # sem o dia no nome: o mesmo dia do palpite (uma semana depois da última compra)
+    dia = dia or (ultima_compra + timedelta(days=7)).day
+    for d in range(dia, 27, -1) if dia > 28 else [dia]:
+        try:
+            venc = date(ano, mes, d)
+            break
+        except ValueError:
+            continue
+    else:
+        return None
+    return venc if -5 <= (venc - ultima_compra).days <= 50 else None
+
+
 def ler_fatura(conteudo: bytes, nome=""):
     """Usa o leitor do Itaú quando é fatura do Itaú; senão, o genérico. CSV: Nubank, Inter, C6 e XP."""
     import pdfplumber
 
     if nome.lower().endswith((".csv", ".txt")) or not conteudo.lstrip()[:5].startswith(b"%PDF"):
-        return ler_fatura_csv(conteudo)
+        return ler_fatura_csv(conteudo, nome=nome)
 
     with pdfplumber.open(io.BytesIO(conteudo)) as pdf:
         texto = "\n".join(p.extract_text() or "" for p in pdf.pages)
@@ -616,8 +650,8 @@ def _parcela_csv(txt):
     return f"{int(m.group(1)):02d}/{int(m.group(2)):02d}"
 
 
-def ler_fatura_csv(conteudo: bytes, hoje=None):
-    """Fatura de cartão em CSV. O arquivo não traz o vencimento: a tela pede para a pessoa conferir."""
+def ler_fatura_csv(conteudo: bytes, hoje=None, nome=""):
+    """Fatura de cartão em CSV. O vencimento vem do nome do arquivo quando dá; senão a tela pede para a pessoa conferir."""
     from importador import _achar_cabecalho, _linhas_csv, data_flex, decodificar, normalizar_texto, valor_flex
     texto = decodificar(conteudo)
     banco = banco_fatura_csv(texto)
@@ -655,11 +689,15 @@ def ler_fatura_csv(conteudo: bytes, hoje=None):
         raise ValueError("A fatura em CSV não tem nenhuma compra.")
     ultima = max(i.data for i in itens)
     emissao = ultima
-    vencimento = emissao + timedelta(days=7)
+    do_nome = vencimento_do_nome(nome, ultima)
+    vencimento = do_nome or emissao + timedelta(days=7)
+    if do_nome:
+        emissao = min(ultima, do_nome - timedelta(days=1))
     soma = round(sum(i.valor for i in itens), 2)
     f = Fatura(banco, finais[0] if finais else "", vencimento, emissao, soma, soma, itens, generica=True,
-               avisos=["O arquivo CSV não traz o vencimento: confira a data de vencimento antes de importar "
-                       "(a fatura entra no mês do vencimento)."])
+               avisos=[f"Vencimento {vencimento:%d/%m/%Y}, tirado do nome do arquivo: confira antes de importar."
+                       if do_nome else "O arquivo CSV não traz o vencimento: confira a data de vencimento antes "
+                       "de importar (sem o pagamento no extrato, a fatura entra no mês do vencimento)."])
     for it in itens:  # só o primeiro cartão fica vazio (é o da fatura)
         if it.cartao == f.cartao:
             it.cartao = ""

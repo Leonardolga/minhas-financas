@@ -556,7 +556,7 @@ List<Fatura> dividirPorCartao(Fatura f) {
 Future<Fatura> lerFatura(Uint8List pdf, [String nome = '']) async {
   final n = nome.toLowerCase();
   final ehPdf = pdf.length >= 4 && String.fromCharCodes(pdf.sublist(0, 4)) == '%PDF';
-  if (n.endsWith('.csv') || n.endsWith('.txt') || !ehPdf) return lerFaturaCsv(decodificar(pdf));
+  if (n.endsWith('.csv') || n.endsWith('.txt') || !ehPdf) return lerFaturaCsv(decodificar(pdf), nome);
   final paginas = await lerPdf(pdf);
   return lerFaturaDasPaginas(paginas);
 }
@@ -587,7 +587,40 @@ String parcelaCsv(String txt) {
 }
 
 /// Fatura de cartão em CSV. O arquivo não traz o vencimento: a tela pede para a pessoa conferir.
-Fatura lerFaturaCsv(String texto) {
+const _mesesNome = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+/// Vencimento que muitos bancos põem no nome do arquivo (igual ao vencimento_do_nome do computador).
+DateTime? vencimentoDoNome(String nome, DateTime ultimaCompra) {
+  final n = nome.toLowerCase().replaceAll('ç', 'c');
+  RegExpMatch? m;
+  int ano, mes;
+  int? dia;
+  if ((m = RegExp(r'(?<!\d)(20\d\d)[-_. ]?(0[1-9]|1[0-2])[-_. ]?(0[1-9]|[12]\d|3[01])(?!\d)').firstMatch(n)) != null) {
+    (ano, mes, dia) = (int.parse(m![1]!), int.parse(m[2]!), int.parse(m[3]!));
+  } else if ((m = RegExp(r'(?<!\d)(0[1-9]|[12]\d|3[01])[-_. ](0[1-9]|1[0-2])[-_. ](20\d\d)(?!\d)').firstMatch(n)) != null) {
+    (dia, mes, ano) = (int.parse(m![1]!), int.parse(m[2]!), int.parse(m[3]!));
+  } else if ((m = RegExp(r'(?<!\d)(20\d\d)[-_. ](0[1-9]|1[0-2])(?!\d)').firstMatch(n)) != null) {
+    (ano, mes) = (int.parse(m![1]!), int.parse(m[2]!));
+  } else if ((m = RegExp(r'(?<!\d)(0[1-9]|1[0-2])[-_. ](20\d\d)(?!\d)').firstMatch(n)) != null) {
+    (mes, ano) = (int.parse(m![1]!), int.parse(m[2]!));
+  } else if ((m = RegExp('(?<![a-z])(${_mesesNome.join('|')})[a-z]*[-_. ]*(?:de[-_. ]+)?(20\\d\\d)').firstMatch(n)) != null) {
+    (mes, ano) = (_mesesNome.indexOf(m![1]!) + 1, int.parse(m[2]!));
+  } else {
+    return null;
+  }
+  // sem o dia no nome: o mesmo dia do palpite (uma semana depois da última compra)
+  var d = dia ?? ultimaCompra.add(const Duration(days: 7)).day;
+  final fim = DateTime(ano, mes + 1, 0).day;
+  if (d > fim) {
+    if (dia != null && dia > 31) return null;
+    d = fim;
+  }
+  final venc = DateTime(ano, mes, d);
+  final dist = (venc.difference(ultimaCompra).inHours / 24).round();
+  return dist >= -5 && dist <= 50 ? venc : null;
+}
+
+Fatura lerFaturaCsv(String texto, [String nome = '']) {
   final banco = bancoFaturaCsv(texto);
   if (banco == null) {
     throw const FormatException('Não reconheci esta fatura em CSV (leio as do Nubank, Inter, C6 e XP).');
@@ -630,13 +663,17 @@ Fatura lerFaturaCsv(String texto) {
     if (cartao.isNotEmpty && !finais.contains(cartao)) finais.add(cartao);
   }
   if (itens.isEmpty) throw const FormatException('A fatura em CSV não tem nenhuma compra.');
-  final emissao = itens.map((i) => i.data).reduce((a, b) => a.isAfter(b) ? a : b);
-  final vencimento = emissao.add(const Duration(days: 7));
+  final ultima = itens.map((i) => i.data).reduce((a, b) => a.isAfter(b) ? a : b);
+  final doNome = vencimentoDoNome(nome, ultima);
+  final vencimento = doNome ?? ultima.add(const Duration(days: 7));
+  final emissao = doNome != null && !ultima.isBefore(doNome) ? doNome.subtract(const Duration(days: 1)) : ultima;
   final soma = _r2(itens.fold<double>(0, (a, i) => a + i.valor));
   final f = Fatura(banco, finais.isEmpty ? '' : finais.first, vencimento, emissao, soma, soma,
       itens: itens, generica: true);
-  f.avisos.add('O arquivo CSV não traz o vencimento: confira a data de vencimento antes de importar '
-      '(sem o pagamento no extrato, a fatura entra no mês do vencimento).');
+  f.avisos.add(doNome != null
+      ? 'Vencimento ${dataLonga(vencimento)}, tirado do nome do arquivo: confira antes de importar.'
+      : 'O arquivo CSV não traz o vencimento: confira a data de vencimento antes de importar '
+          '(sem o pagamento no extrato, a fatura entra no mês do vencimento).');
   for (final it in itens) {
     if (it.cartao == f.cartao) it.cartao = '';
   }

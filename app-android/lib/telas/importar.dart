@@ -12,6 +12,7 @@ import '../faturas.dart';
 import '../formato.dart';
 import '../importador.dart';
 import '../regras.dart';
+import 'categorias.dart' show pedirCategoria;
 
 /// Escolher o arquivo e o que ele é (extrato ou fatura).
 class TelaImportar extends StatelessWidget {
@@ -149,6 +150,22 @@ Future<void> abrirExtrato(BuildContext context, Estado estado, String nome, List
   }
 }
 
+const _nova = -1; // "Criar categoria nova" na lista de categorias
+
+Widget _criarNaLista(BuildContext c) => ListTile(
+      leading: const Icon(Icons.add_circle_outline),
+      title: const Text('Criar categoria nova'),
+      onTap: () => Navigator.pop(c, _nova),
+    );
+
+/// Pede o nome (e o emoji) e devolve o id da categoria; se o nome já existe, usa a que existe.
+Future<int?> _criar(BuildContext context, Banco banco, String tipo) async {
+  final r = await pedirCategoria(context, 'Nova categoria');
+  if (r == null || r.$1.trim().isEmpty) return null;
+  final igual = (await banco.categorias(tipo)).where((c) => c.nome.toLowerCase() == r.$1.trim().toLowerCase()).firstOrNull;
+  return igual?.id ?? await banco.criarCategoria(r.$1, tipo, icone: r.$2);
+}
+
 Future<Map<String, String>?> _ensinarColunas(BuildContext context, PrecisaColunas p) {
   final mapa = Map<String, String>.from(p.palpite);
   const papeis = {'data': 'Data', 'descricao': 'Descrição', 'valor': 'Valor'};
@@ -208,6 +225,8 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   List<int> _cats = [];
   final Set<int> _mudou = {};
   bool _lembrar = true;
+  String _agrupar = ''; // '' = lista; 'descricao' ou 'categoria'
+  final Set<int> _fora = {}; // grupos desmarcados: não entram
   Map<int, Categoria> _todas = {};
   bool _pronto = false;
   List<Conta> _contas = [];
@@ -264,11 +283,11 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
 
   bool _outras(int i) => _todas[_cats[i]]?.nome.startsWith('Outras') ?? false;
 
-  Future<void> _trocar(int i) async {
+  Future<void> _trocar(int i, [List<int> grupo = const []]) async {
     final t = widget.extrato.transacoes[i];
     final opcoes = _todas.values.where((c) => c.tipo == t.tipo).toList()..sort((a, b) => a.nome.compareTo(b.nome));
     final palpite = _palpite(i);
-    final escolhida = await showModalBottomSheet<int>(
+    var escolhida = await showModalBottomSheet<int>(
       context: context,
       isScrollControlled: true,
       builder: (c) => DraggableScrollableSheet(
@@ -276,6 +295,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         initialChildSize: .6,
         builder: (c, sc) => ListView(controller: sc, children: [
           ListTile(title: Text(t.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
+          _criarNaLista(c),
           if (palpite != null)
             ListTile(
               leading: Text(palpite.icone, style: const TextStyle(fontSize: 22)),
@@ -293,24 +313,63 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         ]),
       ),
     );
-    if (escolhida == null) return;
+    if (escolhida == null || !mounted) return;
+    if (escolhida == _nova) {
+      escolhida = await _criar(context, widget.banco, t.tipo);
+      if (escolhida == null) return;
+      final todas = {for (final c in await widget.banco.categorias()) c.id: c};
+      if (!mounted) return;
+      _todas = todas;
+    }
     setState(() {
       // a mesma descrição na lista inteira vai junto
       final alvo = normalizar(t.descricao);
       for (var j = 0; j < _cats.length; j++) {
         final tj = widget.extrato.transacoes[j];
-        if (normalizar(tj.descricao) == alvo && tj.tipo == t.tipo) {
-          _cats[j] = escolhida;
+        // num grupo por categoria, muda o grupo inteiro
+        if (grupo.contains(j) || (_agrupar != 'categoria' && normalizar(tj.descricao) == alvo && tj.tipo == t.tipo)) {
+          _cats[j] = escolhida!;
           _mudou.add(j);
         }
       }
     });
   }
 
+  /// Lançamentos novos juntos por descrição ou categoria, os maiores grupos primeiro.
+  List<List<int>> _grupos(List<int> novos) {
+    final ts = widget.extrato.transacoes;
+    final g = <(String, bool), List<int>>{};
+    for (final i in novos) {
+      final nome = _agrupar == 'categoria' ? '${_cats[i]}' : normalizar(ts[i].descricao);
+      (g[(nome.isEmpty ? ts[i].descricao : nome, ts[i].valor > 0)] ??= []).add(i);
+    }
+    return g.values.toList()..sort((a, b) => b.length - a.length);
+  }
+
+  Widget _grupo(List<int> g) {
+    final ts = widget.extrato.transacoes;
+    final total = g.fold<double>(0, (s, i) => s + ts[i].valor);
+    final cats = {for (final i in g) _cats[i]};
+    final categoria = cats.length == 1 ? _todas[cats.single]?.nome ?? '' : 'Várias categorias';
+    final dentro = !g.every(_fora.contains);
+    return ListTile(
+      leading: Checkbox(value: dentro, onChanged: (v) => setState(() => v == true ? _fora.removeAll(g) : _fora.addAll(g))),
+      title: Text(_agrupar == 'categoria' ? categoria : ts[g.first].descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
+      // o total vai embaixo: com letra grande, ao lado ele espremia o nome
+      subtitle: Text.rich(TextSpan(children: [
+        TextSpan(
+            text: '${total > 0 ? '+' : '−'} ${brl(total.abs())}\n',
+            style: TextStyle(fontWeight: FontWeight.w600, color: total > 0 ? corEntrada(context) : null)),
+        TextSpan(text: '${qtd(g.length, 'lançamento')}${_agrupar == 'categoria' ? '' : ' · $categoria'}'),
+      ])),
+      onTap: () => _trocar(g.first, g),
+    );
+  }
+
   Future<void> _importar() async {
     final ext = widget.extrato;
     final ts = ext.transacoes;
-    final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) i];
+    final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i]) && !_fora.contains(i)) i];
     final contaId = _conta ??
         await widget.banco.salvarConta(Conta(nome: _nomeContaNova, banco: ext.banco, numero: ext.numero));
     final chaves = chavesImportacao(ts, contaId);
@@ -393,12 +452,24 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
           title: const Text('Lembrar as categorias que eu trocar'),
           subtitle: const Text('Viram regras para as próximas importações.'),
         ),
-        for (final i in novos)
+        if (novos.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(spacing: 8, children: [
+              for (final (valor, nome) in const [('', 'Lista'), ('descricao', 'Por descrição'), ('categoria', 'Por categoria')])
+                ChoiceChip(
+                    label: Text(nome), selected: _agrupar == valor, onSelected: (_) => setState(() => _agrupar = valor)),
+            ]),
+          ),
+        if (_agrupar.isNotEmpty)
+          for (final g in _grupos(novos)) _grupo(g),
+        for (final i in _agrupar.isEmpty ? novos : const <int>[])
           ListTile(
             leading: CircleAvatar(child: Text(iconeCategoria(_todas[_cats[i]]?.nome ?? ''))),
             title: Text(ts[i].descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
             subtitle: Text('${dataCurta(ts[i].data)} · ${_todas[_cats[i]]?.nome ?? ''}'
-                '${_palpite(i) == null ? '' : ' · palpite: ${_palpite(i)!.nome}'}',
+                '${_palpite(i) == null ? '' : ' · palpite: ${_palpite(i)!.nome}'}'
+                '${_fora.contains(i) ? ' · não vai entrar' : ''}',
                 style: TextStyle(
                     color: _outras(i) ? Theme.of(context).colorScheme.tertiary : null,
                     fontWeight: _outras(i) ? FontWeight.w600 : null)),
@@ -407,10 +478,12 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
             onTap: () => _trocar(i),
           ),
       ])),
-      floatingActionButton: novos.isEmpty
+      floatingActionButton: novos.every(_fora.contains)
           ? null
           : FloatingActionButton.extended(
-              onPressed: _importar, icon: const Icon(Icons.download_done), label: Text('Importar ${novos.length}')),
+              onPressed: _importar,
+              icon: const Icon(Icons.download_done),
+              label: Text('Importar ${novos.where((i) => !_fora.contains(i)).length}')),
     );
   }
 }
@@ -450,13 +523,14 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
 
   Future<void> _trocar(int i) async {
     final opcoes = _todas.values.toList()..sort((a, b) => a.nome.compareTo(b.nome));
-    final r = await showModalBottomSheet<int>(
+    var r = await showModalBottomSheet<int>(
         context: context,
         isScrollControlled: true,
         builder: (c) => DraggableScrollableSheet(
             expand: false,
             initialChildSize: .6,
             builder: (c, sc) => ListView(controller: sc, children: [
+                  _criarNaLista(c),
                   for (final o in opcoes)
                     ListTile(
                         leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
@@ -464,12 +538,19 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
                         selected: o.id == _cats[i],
                         onTap: () => Navigator.pop(c, o.id)),
                 ])));
-    if (r == null) return;
+    if (r == null || !mounted) return;
+    if (r == _nova) {
+      r = await _criar(context, widget.banco, 'saida');
+      if (r == null) return;
+      final todas = {for (final c in await widget.banco.categorias('saida')) c.id: c};
+      if (!mounted) return;
+      _todas = todas;
+    }
     setState(() {
       final alvo = normalizar(widget.fatura.itens[i].descricao);
       for (var j = 0; j < _cats.length; j++) {
         if (normalizar(widget.fatura.itens[j].descricao) == alvo) {
-          _cats[j] = r;
+          _cats[j] = r!;
           _mudou.add(j);
         }
       }

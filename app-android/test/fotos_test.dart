@@ -222,11 +222,16 @@ void main() {
       Transacao(DateTime(h.year, h.month, 21), 'UBER *TRIP', -18.40),
       Transacao(DateTime(h.year, h.month, 22), 'CASA DAS TINTAS LTDA', -145.00),
       Transacao(DateTime(h.year, h.month, 22), 'Supermercado Bom Preço', -230.15),
+      Transacao(DateTime(h.year, h.month, 23), 'UBER *TRIP', -22.90),
       Transacao(DateTime(h.year, h.month, 23), 'PIX RECEBIDO JOAO LIMA', 120),
     ]);
     await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),
         home: TelaConferirExtrato(banco: banco, extrato: ext)));
     await foto(t, '10-conferir-extrato');
+    await t.ensureVisible(find.text('Por descrição'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Por descrição'));
+    await foto(t, '10a-conferir-agrupado');
     late Fatura fat;
     await t.runAsync(() async => fat = await lerFatura(File('test/amostras/caixa-1col.pdf').readAsBytesSync()));
     await t.pumpWidget(MaterialApp(key: UniqueKey(), debugShowCheckedModeBanner: false, builder: limitarLetra, theme: tema(),

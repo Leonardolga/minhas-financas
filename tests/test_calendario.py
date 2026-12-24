@@ -203,7 +203,7 @@ def test_salario_em_duas_partes_com_nome_que_muda():
              sal(10, 6, 2500.0, "BR TECNOLOGIA DIGITAL"), sal(10, 20, 1900.0, "BRASIL TECNOLOGIA DIGI"),
              sal(11, 6, 2500.0, "BRASIL TECNOLOGIA DIGI"), sal(11, 19, 1900.0, "BRASIL TECNOLOGIA DIGI")]
     p = calendario.projecao(lancs, 2027, 1, date(2026, 12, 23))
-    assert [(r["dia"], r["valor"]) for r in p["recorrentes"]] == [(6, 2500.0), (19, 1900.0)]
+    assert [(r["dia"], r["valor"]) for r in p["recorrentes"]] == [(6, 2500.0), (20, 1900.0)]
     # o 13º (uma vez só, em dezembro) não vira padrão
     lancs += [sal(12, 4, 2500.0, "BRASIL"), sal(12, 18, 1949.0, "BRASIL"), sal(12, 18, 1900.0, "BRASIL")]
     p = calendario.projecao(lancs, 2027, 1, date(2027, 1, 2))

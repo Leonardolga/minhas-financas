@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 22
+TOUR_VERSAO = 23
 NOVIDADES = (
+    "- **📅 Dia certo no calendário**: conta que cai sempre no mesmo dia, no mesmo dia útil ou no mesmo dia da "
+    "semana (como a 2ª terça) agora aparece nesse dia.\n"
     "- **🧾 Falta pagar neste mês**: a previsão do Resumo agora é o já gasto mais essa lista, que você ajusta: "
     "desmarque, corrija o valor ou inclua uma conta.\n"
     "- **🔮 Projeção recalculada**: agora olha 6 meses, parte do que você costuma gastar num mês e não conta o "
@@ -335,7 +337,8 @@ FAQ = [
      "entra no saldo e na projeção."),
     ("Planejar", "Como o app projeta o próximo mês?",
      "Na aba **🔮 Projeção** do Calendário, o app olha os 6 meses completos anteriores. O que se repete todo mês "
-     "(salário, aluguel, internet, fatura) cai no dia de costume, pelo valor do meio. O dia a dia completa o "
+     "(salário, aluguel, internet, fatura) cai no dia certo: dia fixo, dia útil ou dia da semana (como a 2ª terça), "
+     "pelo valor do meio. O dia a dia completa o "
      "que você costuma gastar num mês, um pouco por dia. Cada conta vem marcada como 🔒 **Fixa** (valor quase igual) ou 🔀 "
      "**Variável** (o valor muda). Se o saldo previsto ficar negativo, aparece um aviso com o dia."),
     ("Planejar", "O que é \"contas fixas\" e \"dia a dia\"?",

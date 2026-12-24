@@ -186,7 +186,7 @@ void main() {
       L(DateTime(2026, 11, 30), 'CONSERTO', 2500),
     ];
     final p = projecao(ls, 2027, 1, DateTime(2026, 12, 23))!;
-    expect([for (final r in p.recorrentes) (r.dia, r.valor)], [(6, 2500.0), (19, 1900.0)]);
+    expect([for (final r in p.recorrentes) (r.dia, r.valor)], [(6, 2500.0), (20, 1900.0)]);
     expect([for (final l in p.grandes) l.valor], [2500.0]);
   });
 

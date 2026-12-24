@@ -1842,7 +1842,8 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
             st.rerun()
     for i in esperados:
         c1, c2 = st.columns([5, 4], vertical_alignment="center")
-        c1.markdown(f"🔁 **{i['nome']}** · costuma vir neste dia" + (f" · {i['categoria']}" if i["categoria"] else ""))
+        quando = i.get("quando")
+        c1.markdown(f"🔁 **{i['nome']}** · costuma vir " + (f"neste dia ({quando})" if quando else "neste dia") + (f" · {i['categoria']}" if i["categoria"] else ""))
         c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}** (média)")
     if esperados:
         st.caption("🔁 = se repete todo mês nos seus extratos (pelos 6 meses anteriores). Entra no saldo "
@@ -2036,17 +2037,17 @@ def pagina_calendario():
                       "🔒 Fixa: conta de valor quase igual todo mês (aluguel, internet, plano…). "
                       "🔀 Variável: se repete, mas o valor muda (fatura do cartão, luz…). "
                       "Você escolhe quais categorias são sempre fixas em Categorias.")
-        linhas = [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Tipo": GRUPO_CAL[r["grupo"]], "Categoria": r["categoria"],
+        linhas = [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": r["quando"] or "dia de costume", "Tipo": GRUPO_CAL[r["grupo"]], "Categoria": r["categoria"],
                    "Valor": brl(r["valor"] if r["tipo"] == "entrada" else -r["valor"]),
                    "Nos últimos meses": (f"{brl(r['minimo'])}" if r["minimo"] == r["maximo"]
                                          else f"{brl(r['minimo'])} a {brl(r['maximo'])}")
                    + f" ({r['meses']} de {r['de_meses']} meses)"} for r in p["recorrentes"]]
-        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Tipo": GRUPO_CAL["previsto"],
+        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "você anotou", "Tipo": GRUPO_CAL["previsto"],
                     "Categoria": r["categoria"], "Valor": brl(r["valor"] if r["tipo"] == "entrada" else -r["valor"]),
                     "Nos últimos meses": "—"} for r in p["previstos"]]
         linhas.sort(key=lambda l: l["Dia"])
         if p["dia_a_dia"]:
-            linhas.append({"Dia": "todo dia", "Conta": "Gastos do dia a dia (média, todo dia)", "Tipo": GRUPO_CAL["variavel"],
+            linhas.append({"Dia": "todo dia", "Quando": "todo dia", "Conta": "Gastos do dia a dia (média, todo dia)", "Tipo": GRUPO_CAL["variavel"],
                            "Categoria": ", ".join(c for c, _ in p["dia_a_dia_por_categoria"][:3]),
                            "Valor": brl(-p["dia_a_dia"]), "Nos últimos meses": f"{brl(p['dia_a_dia'] / len(p['dias']))} por dia"})
         st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")

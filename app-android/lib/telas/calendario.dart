@@ -189,7 +189,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         leading: Text(p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
         title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
         subtitle: Text(p.esperado
-            ? 'Costuma vir neste dia (pelos 6 meses anteriores) · ainda não veio'
+            ? 'Costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'} · ainda não veio'
             : 'Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
         trailing: Text(brl(p.comSinal),
             style: TextStyle(fontWeight: FontWeight.w600, color: p.tipo == 'entrada' ? corEntrada(context) : null)),
@@ -358,7 +358,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
           leading: CircleAvatar(radius: 16, child: Text('${r.dia}')),
           title: Text(r.nome, maxLines: 2, overflow: TextOverflow.ellipsis),
           subtitle: Text('${_grupos[r.grupo]!.$1} ${_grupos[r.grupo]!.$2} · '
-              '${r.minimo == r.maximo ? brl(r.minimo) : '${brl(r.minimo)} a ${brl(r.maximo)}'}'),
+              '${r.minimo == r.maximo ? brl(r.minimo) : '${brl(r.minimo)} a ${brl(r.maximo)}'}'
+              '${r.quando.isEmpty ? '' : ' · ${r.quando}'}'),
           trailing: Text(brl(r.comSinal),
               style: TextStyle(
                   fontWeight: FontWeight.w600, color: r.tipo == 'entrada' ? corEntrada(context) : null)),

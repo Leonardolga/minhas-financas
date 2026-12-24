@@ -1,6 +1,7 @@
 // Calendário: o que entra e sai em cada dia do mês, o saldo da conta dia a dia e a projeção do
 // mês seguinte pelos meses anteriores. Mesmas contas do calendario.py do computador.
 import 'banco.dart';
+import 'datas.dart';
 import 'formas.dart';
 import 'formato.dart';
 import 'insights.dart';
@@ -136,8 +137,10 @@ class ContaPrevista {
   final double valor, minimo, maximo;
   final int meses, deMeses;
   final String chave; // a mesma chave dos lançamentos que se repetem
+  final int diaMeio; // o dia do meio nos meses de base (não muda de um mês para o outro)
+  final String quando; // a regra do dia: "todo dia 6", "2ª terça do mês"…
   const ContaPrevista(this.dia, this.nome, this.categoria, this.valor, this.tipo, this.grupo,
-      {this.minimo = 0, this.maximo = 0, this.meses = 0, this.deMeses = 0, this.chave = ''});
+      {this.minimo = 0, this.maximo = 0, this.meses = 0, this.deMeses = 0, this.chave = '', this.diaMeio = 0, this.quando = ''});
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 
@@ -247,7 +250,10 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       ]);
     }
     final estavel = somas.every((s) => (s - valor).abs() <= valor * _estavel);
-    final dia = _mediana([for (final l in itens) l.data.day]).round().clamp(1, nDias);
+    final diaMeio = _mediana([for (final l in itens) l.data.day]).round().clamp(1, nDias);
+    // uma data por mês (a primeira): dia fixo, dia útil ou dia da semana
+    final (dia, quando) = diaCostume(
+        [for (final v in porMes.values) v.map((l) => l.data).reduce((a, b) => b.isBefore(a) ? b : a)], ano, mes);
     final categoria = _maisComum(itens);
     final ultimo = itens.reduce((a, b) => b.data.isAfter(a.data) ? b : a);
     final pessoa = ultimo.pessoa ?? '';
@@ -257,7 +263,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     return ContaPrevista(dia, nome, categoria, _r(valor), tipo,
         tipo == 'entrada' ? 'entrada' : grupo ?? _grupoSaida(categoria, estavel, categoriasFixas),
         minimo: _r(somas.reduce((a, b) => a < b ? a : b)), maximo: _r(somas.reduce((a, b) => a > b ? a : b)),
-        meses: porMes.length, deMeses: nMeses, chave: _chave(ultimo));
+        meses: porMes.length, deMeses: nMeses, chave: _chave(ultimo), diaMeio: diaMeio, quando: quando);
   }
 
   final recorrentes = <ContaPrevista>[];
@@ -428,7 +434,7 @@ Falta? faltaPagar(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       continue;
     }
     if (r.meses >= (base.length < 3 ? base.length : 3) && r.dia >= ultimo - _folga) {
-      item('${r.chave}|${r.dia}', r.nome, r.valor, r.dia, r.categoria);
+      item('${r.chave}|${r.diaMeio}', r.nome, r.valor, r.dia, r.categoria);
     }
   }
   // PIX para a mesma pessoa várias vezes no mês (ex.: cada consulta): se este mês veio menos que de costume
@@ -485,7 +491,7 @@ List<Previsto> ajustarEsperados(List<Previsto> esperados, Set<String> tirados, M
           valores.containsKey(e.chaveFalta)
               ? Previsto(
                   data: e.data, descricao: e.descricao, valor: valores[e.chaveFalta]!, tipo: e.tipo,
-                  categoria: e.categoria, esperado: true, chaveFalta: e.chaveFalta)
+                  categoria: e.categoria, esperado: true, chaveFalta: e.chaveFalta, quando: e.quando)
               : e
     ];
 
@@ -512,7 +518,7 @@ List<Previsto> esperadosDoMes(List<Lancamento> lancs, int ano, int mes, DateTime
     if (vistos[k]! <= (feitos[k] ?? 0) || r.dia <= hoje.day) continue;
     out.add(Previsto(
         data: DateTime(ano, mes, r.dia), descricao: r.nome, valor: r.valor, tipo: r.tipo, categoria: r.categoria,
-        esperado: true, chaveFalta: '${r.chave}|${r.dia}'));
+        esperado: true, chaveFalta: '${r.chave}|${r.diaMeio}', quando: r.quando));
   }
   return out;
 }

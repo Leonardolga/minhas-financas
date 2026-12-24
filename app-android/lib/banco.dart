@@ -66,8 +66,9 @@ class Previsto {
   final int? contaId;
   final bool esperado; // não foi a pessoa que pôs: se repete todo mês e ainda não veio
   final String chaveFalta; // nos esperados: a mesma chave da lista "Falta pagar"
+  final String quando; // nos esperados: a regra do dia
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
-      this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = ''});
+      this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = ''});
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 

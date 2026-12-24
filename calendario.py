@@ -4,6 +4,7 @@ import calendar
 import statistics
 from datetime import date, timedelta
 
+from datas import dia_costume
 from insights import (separar_rotina, CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPRE, _chave_recorrente,
                       _meses_antes, nome_exibicao)
 
@@ -53,7 +54,7 @@ def _item_previsto(p):
             "valor": float(p["valor"]), "tipo": p["tipo"], "interna": False, "pessoa": "", "previsto": True,
             "id": p.get("id"), "data": _data(p), "conta_id": p.get("conta_id")}
     if p.get("esperado"):  # vem da média dos meses anteriores, não foi a pessoa que pôs
-        item.update(previsto=False, esperado=True, grupo=p.get("grupo"), dia_costume=p.get("dia_costume"))
+        item.update(previsto=False, esperado=True, grupo=p.get("grupo"), dia_costume=p.get("dia_costume"), quando=p.get("quando"))
     return item
 
 
@@ -93,7 +94,7 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
             feitos[r["chave"]] -= 1
             continue
         if r["meses"] >= min(3, len(p["base"])) and r["dia"] >= ultimo - FOLGA:
-            item(f"{r['chave']}|{r['dia']}", r["nome"], r["valor"], r["dia"], r["categoria"])
+            item(f"{r['chave']}|{r['dia_meio']}", r["nome"], r["valor"], r["dia"], r["categoria"])
     # PIX para a mesma pessoa várias vezes no mês (ex.: cada consulta): se este mês veio menos que de costume
     base = p["base"]
     na_lista = {i["chave"].rsplit("|", 1)[0] for i in itens} | {r["chave"] for r in p["recorrentes"]}
@@ -173,7 +174,7 @@ def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO,
         if r["dia"] <= hoje.day:
             continue
         dia = r["dia"]
-        out.append({"chave_falta": f"{r.get('chave')}|{r['dia']}",
+        out.append({"chave_falta": f"{r.get('chave')}|{r['dia_meio']}", "quando": r["quando"],
                     "data": date(ano, mes, dia), "descricao": r["nome"], "valor": r["valor"], "tipo": r["tipo"],
                     "categoria": r["categoria"], "grupo": r["grupo"], "dia_costume": r["dia"]})
     return out
@@ -339,13 +340,15 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
             # salário muda com aumento: valem os 3 meses mais recentes
             valor = statistics.median(sum(float(l["valor"]) for l in por_mes[m]) for m in sorted(por_mes)[-3:])
         estavel = all(abs(s - valor) <= valor * ESTAVEL for s in somas)
-        dia = min(n_dias, max(1, round(statistics.median(_data(l).day for l in itens))))
+        dia_meio = min(n_dias, max(1, round(statistics.median(_data(l).day for l in itens))))
+        # uma data por mês (a primeira): dia fixo, dia útil ou dia da semana
+        dia, quando = dia_costume([min(_data(l) for l in v) for v in por_mes.values()], ano, mes)
         cats = [l.get("categoria", "") for l in itens]
         categoria = max(set(cats), key=cats.count)
         ultimo = max(itens, key=_data)
         nome = f"PIX para {ultimo['pessoa']}" if tipo == "saida" and ultimo.get("pessoa") else \
             (f"PIX de {ultimo['pessoa']}" if ultimo.get("pessoa") else nome_exibicao(ultimo["descricao"]))
-        return {"dia": dia, "nome": nome, "categoria": categoria, "valor": round(valor, 2), "tipo": tipo,
+        return {"dia": dia, "dia_meio": dia_meio, "quando": quando, "nome": nome, "categoria": categoria, "valor": round(valor, 2), "tipo": tipo,
                 "chave": _chave(ultimo),
                 "grupo": "entrada" if tipo == "entrada" else _grupo_saida(categoria, estavel, categorias_fixas),
                 "estavel": estavel, "meses": len(por_mes), "de_meses": n_meses,

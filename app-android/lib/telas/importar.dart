@@ -279,9 +279,10 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     _conta = await widget.banco.contaSugerida(ext.banco, ext.numero);
     await _calcularChaves();
     final poup = await widget.banco.categorias('saida').then((l) => l.where((c) => c.nome == 'Poupança').firstOrNull);
+    final nomes = <String, Map<String, int>>{}; // lidos uma vez para o extrato todo
     _cats = [
       for (final t in ts)
-        (ext.ehPoupanca(t) && poup != null) ? poup.id : await widget.banco.categoriaPara(t.descricao, t.tipo)
+        (ext.ehPoupanca(t) && poup != null) ? poup.id : await widget.banco.categoriaPara(t.descricao, t.tipo, nomes: nomes)
     ];
     _sugeridas = List.of(_cats);
     _todas = {for (final c in await widget.banco.categorias()) c.id: c};
@@ -576,7 +577,8 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
     super.initState();
     () async {
       final f = widget.fatura;
-      final cats = [for (final i in f.itens) await widget.banco.categoriaPara(i.descricao, 'saida')];
+      final nomes = <String, Map<String, int>>{};
+      final cats = [for (final i in f.itens) await widget.banco.categoriaPara(i.descricao, 'saida', nomes: nomes)];
       final todas = {for (final c in await widget.banco.categorias('saida')) c.id: c};
       final existe = await widget.banco.faturaExiste(f);
       setState(() {

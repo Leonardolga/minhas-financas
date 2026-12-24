@@ -159,6 +159,25 @@ class PerguntaNomes {
   const PerguntaNomes(this.a, this.b, this.nomeA, this.nomeB, this.vezesA, this.vezesB);
 }
 
+/// Um grupo de lançamentos sem categoria (mesma empresa ou pessoa).
+class GrupoPendente {
+  final String tipo, chave, nome;
+  final double total;
+  final DateTime ultima;
+  final List<String> descricoes;
+  final List<(String, int)> linhas; // (tabela, id)
+  final int? palpite; // categoria que o resto do mesmo grupo já tem
+  const GrupoPendente(
+      this.tipo, this.chave, this.nome, this.total, this.ultima, this.descricoes, this.linhas, this.palpite);
+  int get vezes => linhas.length;
+}
+
+/// O que dá para desfazer depois de categorizar um grupo.
+class FeitoPendente {
+  final linhas = <(String, int, int)>[]; // (tabela, id, categoria de antes)
+  final regras = <String, List<Map<String, Object?>>>{};
+}
+
 class Iguais {
   final lancamentos = <(int, int)>[], itens = <(int, int)>[]; // (id, categoria de antes)
   String? padrao;
@@ -512,6 +531,90 @@ class Banco {
     return (grupos, perguntas);
   }
 
+  /// Lançamentos e compras de fatura ainda sem categoria, juntos por empresa/pessoa (quem tem mais primeiro).
+  Future<List<GrupoPendente>> pendentes({bool comPix = false}) async {
+    final soltas = {'Outras despesas', 'Outras receitas', if (comPix) 'PIX'};
+    final cats = {for (final c in await categorias()) c.id: c.nome};
+    final dados = <String, (String, String, double)>{
+      for (final t in ['lancamentos', 'fatura_itens'])
+        for (final r in await db.query(t, columns: ['id', 'data', 'descricao', 'valor']))
+          '$t ${r['id']}': (r['data'] as String, r['descricao'] as String, (r['valor'] as num).toDouble())
+    };
+    final linhas = await linhasComNome();
+    final mapa = {...(await nomesParecidos(linhas)).$1};
+    // quem não tem nome reconhecível (PIX sem pessoa etc.) junta pela descrição
+    final comNome = {for (final l in linhas) '${l.$1} ${l.$2}'};
+    for (final r in await db.query('lancamentos')) {
+      final cat = r['categoria_id'] as int;
+      if (comNome.contains('lancamentos ${r['id']}') || r['par_id'] != null || !soltas.contains(cats[cat])) continue;
+      final chave = '=${normalizar(r['descricao'] as String)}';
+      linhas.add(('lancamentos', r['id'] as int, r['tipo'] as String, r['descricao'] as String, chave, cat));
+      mapa[chave] = chave;
+    }
+    final grupos = <(String, String), List<(String, int, String)>>{};
+    final classificadas = <(String, String), Map<int, int>>{};
+    for (final (tabela, id, tipo, desc, chave, cat) in linhas) {
+      final g = (tipo, mapa[chave]!);
+      if (soltas.contains(cats[cat])) {
+        grupos.putIfAbsent(g, () => []).add((tabela, id, desc));
+      } else if (cats[cat] != 'PIX') {
+        final m = classificadas.putIfAbsent(g, () => {});
+        m[cat] = (m[cat] ?? 0) + 1;
+      }
+    }
+    final saida = <GrupoPendente>[];
+    grupos.forEach((g, itens) {
+      var total = 0.0;
+      var ultima = '';
+      var desc = itens.first.$3;
+      for (final i in itens) {
+        final d = dados['${i.$1} ${i.$2}']!;
+        total += d.$3;
+        if (d.$1.compareTo(ultima) > 0) {
+          ultima = d.$1;
+          desc = i.$3;
+        }
+      }
+      final nome = g.$2.startsWith('PESSOA ')
+          ? formatarPessoa(g.$2.substring(7).toLowerCase())!
+          : nomeCurto(desc);
+      final ja = classificadas[g]?.entries.toList()?..sort((a, b) => b.value.compareTo(a.value));
+      saida.add(GrupoPendente(g.$1, g.$2, nome, total, DateTime.parse(ultima),
+          ({for (final i in itens) i.$3}.toList()..sort()), [for (final i in itens) (i.$1, i.$2)], ja?.first.key));
+    });
+    saida.sort((a, b) => a.vezes != b.vezes ? b.vezes.compareTo(a.vezes) : b.total.compareTo(a.total));
+    return saida;
+  }
+
+  /// Põe o grupo na categoria e aprende para as próximas importações.
+  Future<FeitoPendente> categorizarPendente(GrupoPendente g, int categoria) async {
+    final feito = FeitoPendente();
+    for (final (tabela, id) in g.linhas) {
+      final r = await db.query(tabela, columns: ['categoria_id'], where: 'id = ?', whereArgs: [id]);
+      if (r.isEmpty) continue;
+      feito.linhas.add((tabela, id, r.first['categoria_id'] as int));
+      await db.update(tabela, {'categoria_id': categoria}, where: 'id = ?', whereArgs: [id]);
+    }
+    for (final d in g.descricoes) {
+      final padrao = normalizar(d.replaceAll(RegExp(r'\d+'), ' '));
+      feito.regras[padrao] ??= [...await db.query('regras', where: 'padrao = ?', whereArgs: [padrao])];
+      await aprenderRegra(d, categoria);
+    }
+    return feito;
+  }
+
+  Future<void> desfazerPendente(FeitoPendente feito) async {
+    for (final (tabela, id, cat) in feito.linhas) {
+      await db.update(tabela, {'categoria_id': cat}, where: 'id = ?', whereArgs: [id]);
+    }
+    for (final e in feito.regras.entries) {
+      await db.delete('regras', where: 'padrao = ?', whereArgs: [e.key]);
+      for (final r in e.value) {
+        await db.insert('regras', r);
+      }
+    }
+  }
+
   Future<void> juntarNomes(String a, String b) async {
     bool mesmo((String, String) p) => (p.$1 == a && p.$2 == b) || (p.$1 == b && p.$2 == a);
     await _gravarPares('nomes_juntos', [...await _paresConfig('nomes_juntos'), (a, b)]);
@@ -554,18 +657,24 @@ class Banco {
   }
 
   /// Nome novo que é, com certeza, o mesmo de um já classificado: usa a mesma categoria.
-  Future<int?> _categoriaDoNomeParecido(String descricao, String tipo) async {
+  /// [guardados]: {tipo: {nome limpo: categoria}} reaproveitado quando são muitos de uma vez.
+  Future<int?> _categoriaDoNomeParecido(String descricao, String tipo, [Map<String, Map<String, int>>? guardados]) async {
     final chave = chaveNome(descricao);
     if (chave.isEmpty) return null;
-    final vistas = <String>{};
-    for (final r in await db.rawQuery(
-        'SELECT l.descricao, l.categoria_id FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id '
-        "WHERE l.tipo = ? AND c.nome NOT IN ('Outras despesas', 'Outras receitas', 'PIX') ORDER BY l.data DESC",
-        [tipo])) {
-      final desc = r['descricao'] as String;
-      if (!vistas.add(desc)) continue;
-      final outra = chaveNome(desc);
-      if (outra.isNotEmpty && parecidos(chave, outra) == 'certo') return r['categoria_id'] as int;
+    guardados ??= {};
+    var conhecidos = guardados[tipo];
+    if (conhecidos == null) {
+      conhecidos = guardados[tipo] = <String, int>{};
+      for (final r in await db.rawQuery(
+          'SELECT l.descricao, l.categoria_id FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id '
+          "WHERE l.tipo = ? AND c.nome NOT IN ('Outras despesas', 'Outras receitas', 'PIX') ORDER BY l.data DESC",
+          [tipo])) {
+        final outra = chaveNome(r['descricao'] as String);
+        if (outra.isNotEmpty) conhecidos.putIfAbsent(outra, () => r['categoria_id'] as int); // vale o mais recente
+      }
+    }
+    for (final e in conhecidos.entries) {
+      if (parecidos(chave, e.key) == 'certo') return e.value;
     }
     return null;
   }
@@ -945,7 +1054,8 @@ class Banco {
   // ---------------------------------------------------------------- importação
   /// Categoria para uma transação importada (igual ao computador): PIX/transferência para o
   /// próprio titular = Transferência entre contas; poupança; regra; senão PIX ou Outras.
-  Future<int> categoriaPara(String descricao, String tipo, {Set<String>? internos}) async {
+  Future<int> categoriaPara(String descricao, String tipo,
+      {Set<String>? internos, Map<String, Map<String, int>>? nomes}) async {
     final (forma, pessoa) = classificarForma(descricao);
     internos ??= await _internosNorm();
     Future<int?> porNome(String nome) async {
@@ -969,7 +1079,7 @@ class Banco {
       final id = await porNome(peloTexto);
       if (id != null) return id;
     }
-    final parecida = await _categoriaDoNomeParecido(descricao, tipo);
+    final parecida = await _categoriaDoNomeParecido(descricao, tipo, nomes);
     if (parecida != null) return parecida;
     if (tipo == 'saida') {
       // nenhuma regra: vê se é empresa conhecida (só quando não há dúvida do setor)
@@ -1003,13 +1113,15 @@ class Banco {
     if (base == null || await config('empresas_dispensado') != null) return const [];
     final cats = {for (final c in await categorias('saida')) c.id: c};
     final achados = <(Lancamento, Categoria)>[];
+    final nomes = <String, Map<String, int>>{};
+    final sugeridas = <String, int>{}; // descrições repetidas são calculadas uma vez
     for (final c in cats.values.where((c) => c.nome == 'Outras despesas' || c.nome == 'PIX')) {
       final linhas = await db.query('lancamentos', where: "categoria_id = ? AND tipo = 'saida'", whereArgs: [c.id]);
       for (final l in linhas) {
         final desc = l['descricao'] as String;
         final emp = base.consultar(desc);
         if (emp == null || !emp.claro) continue;
-        final novo = cats[await categoriaPara(desc, 'saida')];
+        final novo = cats[sugeridas[desc] ??= await categoriaPara(desc, 'saida', nomes: nomes)];
         if (novo == null || novo.id == c.id || novo.nome != emp.categoria) continue; // regra da pessoa manda
         achados.add((
           Lancamento(
@@ -1279,6 +1391,7 @@ class Banco {
   /// sem contar os espaços) ganha o texto certo e a chave nova, e não entra repetido. Se estava em
   /// "Outras", a categoria é sugerida de novo. Devolve quantos foram consertados.
   Future<int> consertarColados(List<Transacao> ts, List<String> chaves) async {
+    final nomes = <String, Map<String, int>>{};
     String sem(String s) => s.replaceAll(RegExp(r'\s+'), '');
     var n = 0;
     final usados = <int>{};
@@ -1301,7 +1414,7 @@ class Banco {
               'chave': chaves[i],
               'forma': forma,
               'pessoa': pessoa,
-              if ((x['nome'] as String).startsWith('Outras')) 'categoria_id': await categoriaPara(desc, t.tipo),
+              if ((x['nome'] as String).startsWith('Outras')) 'categoria_id': await categoriaPara(desc, t.tipo, nomes: nomes),
             },
             where: 'id = ?',
             whereArgs: [id],

@@ -208,6 +208,11 @@ PAGINAS = {
         "Crie contas sem extrato, como **Dinheiro**, para os gastos anotados à mão.",
         "Para ver só uma conta em todas as páginas, use o filtro **Conta** na barra da esquerda.",
     ]),
+    "categorizar": ("Dar categoria ao que ficou sem, um grupo de cada vez.", [
+        "Os lançamentos da mesma empresa ou pessoa vêm juntos, começando por quem tem mais.",
+        "Toque na categoria: vale para o grupo todo e para as próximas importações. Dá para desfazer.",
+        "Não sabe? Use Pular este e volte depois.",
+    ]),
     "sincronizar": ("Juntar os dados do computador e do celular por um arquivo no seu Google Drive.", [
         "Primeiro sincronize no computador, depois no celular (Ajustes › Sincronizar), com a mesma senha.",
         "Depois disso basta tocar em Sincronizar nos dois: o que for novo num aparece no outro.",

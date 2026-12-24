@@ -7,6 +7,7 @@ import '../formato.dart';
 import '../regras.dart';
 import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
 import 'comum.dart';
+import 'pendentes.dart';
 import 'editar.dart';
 
 class TelaLancamentos extends StatefulWidget {
@@ -223,6 +224,13 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                       label: Text('Sem categoria ($nSem)'),
                       selected: soSem,
                       onSelected: (v) => e.soSemCategoria.value = v,
+                    ),
+                    const SizedBox(width: 8),
+                    ActionChip(
+                      avatar: const Icon(Icons.auto_awesome_motion_outlined, size: 18),
+                      label: const Text('Categorizar em grupos'),
+                      onPressed: () => Navigator.of(context).push(
+                          MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaPendentes()))),
                     ),
                     const SizedBox(width: 8),
                   ],

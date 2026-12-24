@@ -161,6 +161,9 @@ CSS_GERAL = """<style>
 </style>"""
 
 
+CSS_NUMEROS = ("<style>.st-key-kpis [data-testid='stMetricValue'], .st-key-kpis [data-testid='stMetricValue'] *"
+               "{font-size:clamp(1.3rem, 2vw, 2.25rem)}</style>")
+
 CSS_CELULAR = """<style>
 /* colunas lado a lado também no celular (o padrão empilha tudo) */
 .st-key-kpis [data-testid="stHorizontalBlock"] {flex-wrap: wrap !important; gap: .5rem !important}
@@ -212,7 +215,7 @@ def barra_celular():
 # Os 5 lugares do menu; cada um mostra as suas páginas como abas no topo.
 SECOES = [
     ("🏠 Início", ["resumo"]),
-    ("📒 Lançamentos", ["lancamentos", "importar"]),
+    ("📒 Lançamentos", ["lancamentos", "categorizar", "importar"]),
     ("🎯 Planejar", ["calendario", "orcamento", "metas", "calculadora", "fechamento"]),
     ("📊 Gráficos e avisos", ["painel", "insights"]),
     ("⚙️ Ajustes e ajuda", ["categorias", "contas", "sincronizar", "celular", "backup", "ajuda"]),
@@ -582,9 +585,8 @@ def pagina_lancamentos():
             c_aviso, c_bt = st.columns([4, 1], vertical_alignment="center")
             c_aviso.info(f"{len(em_outras)} lançamento(s) {'neste mês' if mes else f'em {ano}'} estão em Outras. "
                          "Vale conferir a categoria.", icon="🔸")
-            if c_bt.button("Revisar", width="stretch"):
-                st.session_state[f"{chave}_cats"] = cats_outras
-                st.rerun()
+            if c_bt.button("Categorizar", width="stretch"):
+                st.switch_page(PAGINAS["categorizar"])
         if busca.strip():
             todos_meses = st.toggle("Buscar em todos os meses", key=f"{chave}_todos")
             if todos_meses:
@@ -2457,7 +2459,7 @@ def primeiros_passos(b, lancs, tem_dados):
         ("Traga seus lançamentos", tem_dados, "importar",
          "Importe o extrato do seu banco (OFX, CSV ou Excel de qualquer banco, ou PDF do Itaú) ou as faturas do cartão. "
          "Se preferir, cadastre à mão em Lançamentos."),
-        ("Confira as categorias", cats_ok, "lancamentos",
+        ("Confira as categorias", cats_ok, "categorizar",
          "O app sugere a categoria de cada gasto e aprende com as suas correções. "
          f"{f'Há {outras} lançamento(s) em Outras: vale dar uma olhada.' if outras else ''}"),
         ("Defina o orçamento", b.orcamento_visto(), "orcamento",
@@ -2504,7 +2506,6 @@ def pagina_resumo():
     gastos = insights.gastos_detalhados(lancs, [] if conta_filtro() else fats, itens_todos)
     fixas_cat = b.categorias_fixas()
     previsao, falta = previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat)
-
     def botao_pdf():
         try:
             pdf = relatorio_pdf(b, ano, mes, lancs, fats, gastos)
@@ -2518,10 +2519,19 @@ def pagina_resumo():
 
     cabecalho("resumo", f"{MESES[mes - 1]} de {ano}", extra=botao_pdf if atual["tem_dados"] else None)
     primeiros_passos(b, lancs, tem_dados)
+    soltos = sum(1 for l in [*lancs, *itens_todos] if l["categoria"] in INCERTAS)
+    if soltos:
+        with st.container(border=True):
+            c1, c2 = st.columns([3, 1], vertical_alignment="center")
+            c1.markdown(f"🏷️ **{soltos} lançamento(s) sem categoria.** Eles vêm juntos por empresa ou pessoa: "
+                        "um toque resolve vários.")
+            if c2.button("Categorizar agora", type="primary", width="stretch", key="inicio_categorizar"):
+                st.switch_page(PAGINAS["categorizar"])
     aviso_transferencias(b)
 
     # ---- números do topo: entradas, saídas, saldo e a previsão do mês ----
     celular = e_celular()
+    st.html(CSS_NUMEROS)
     caixa_kpis = st.container(key="kpis")
     c1, c2, c3, c4 = caixa_kpis.columns(4)
     kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3), linhas=not celular)
@@ -3699,8 +3709,8 @@ def revisar_extratos(b, arquivos, pasta_extratos):
         st.write(f"**{len(lidos)} extratos** · {len(itens_lidos)} transações")
         st.dataframe(pd.DataFrame(resumo), hide_index=True, width="stretch", column_config={"Mês": coluna_mes()})
 
-    sugestoes = [importador.POUPANCA if x["poupanca"]
-                 else nome_cat.get(b.sugerir_categoria(x["t"].descricao, x["t"].tipo)) for x in itens_lidos]
+    sugeridas = b.sugerir_categorias([(x["t"].descricao, x["t"].tipo) for x in itens_lidos])
+    sugestoes = [importador.POUPANCA if x["poupanca"] else nome_cat.get(c) for x, c in zip(itens_lidos, sugeridas)]
     duvidas = [(i, x["t"].descricao, x["t"].valor, x["t"].tipo, x["t"].data,
                 {"forma": importador.classificar_forma(x["t"].descricao)[0]})
                for i, x in enumerate(itens_lidos) if sugestoes[i] in INCERTAS and not x["ja"]]
@@ -3794,6 +3804,9 @@ def revisar_extratos(b, arquivos, pasta_extratos):
             if c["id"] in conta_de.values() and b.conferir_saldo(c["id"]):
                 st.markdown(f"**{c['nome']}**")
                 quadro_conferencia(b, c)
+        soltos = sum(1 for l in b.listar_lancamentos() if l["categoria"] in INCERTAS)
+        if soltos:
+            st.page_link(PAGINAS["categorizar"], label=f"Categorizar os {soltos} que ficaram sem categoria", icon="🏷️")
         c1, c2, c3 = st.columns(3)
         c1.page_link(PAGINAS["resumo"], label="Ver o resumo do mês", icon="🏠")
         c2.page_link(PAGINAS["lancamentos"], label="Ver os lançamentos", icon="📒")
@@ -4128,6 +4141,76 @@ def _texto_sincronia(r):
     partes = lambda x: ", ".join(f"{x[k]} {nome}" for k, nome in (
         ("novos", "novos"), ("mudados", "alterados"), ("apagados", "apagados"), ("outros", "ajustes")) if x[k]) or "nada"
     return f"Sincronizado. Chegou neste computador: {partes(vem)}. Foi para o arquivo: {partes(vai)}."
+
+
+def pagina_categorizar():
+    b = banco()
+    cabecalho("categorizar", "Categorizar pendentes")
+    com_pix = st.toggle("Incluir os que estão só como PIX", key="pend_pix")
+    grupos = b.pendentes(com_pix)
+    feitos = st.session_state.setdefault("pend_feitos", [])
+    pulados = st.session_state.setdefault("pend_pulados", [])
+    if feitos:
+        nome, onde, _ = feitos[-1]
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.success(f"{nome} foi para {visual.rotulo(onde)}.", icon="✅")
+        if c2.button("↩️ Desfazer", width="stretch"):
+            b.desfazer_pendente(feitos.pop()[2])
+            _limpar_caches()
+            st.rerun()
+    if not grupos:
+        vazio("Tudo categorizado 🎉", "Nenhum lançamento está sem categoria.")
+        return
+    fila = sorted(grupos, key=lambda g: pulados.index((g["tipo"], g["chave"])) + 1
+                  if (g["tipo"], g["chave"]) in pulados else 0)
+    g = fila[0]
+    falta = sum(x["vezes"] for x in grupos)
+    total = len(b.listar_lancamentos()) + len(b.itens_fatura([f["id"] for f in b.listar_faturas()]))
+    st.progress(max(0.0, min(1.0, 1 - falta / total)) if total else 1.0,
+                text=f"Faltam {falta} lançamentos em {len(grupos)} grupos")
+
+    def guardar(categoria_id, nome_cat):
+        feitos.append((g["nome"], nome_cat, b.categorizar_pendente(g, categoria_id)))
+        del feitos[:-20]
+        _limpar_caches()
+
+    opcoes = sorted((c for c in b.listar_categorias(g["tipo"]) if c["nome"] not in (*INCERTAS, "PIX")),
+                    key=lambda c: c["nome"])
+    with st.container(border=True):
+        st.subheader(g["nome"].replace("$", "\\$"))
+        vezes = f"{g['vezes']} vezes" if g["vezes"] > 1 else "1 vez"
+        st.markdown(f"**{vezes}** · {brl(g['total'])} · {'entrada' if g['tipo'] == 'entrada' else 'saída'}"
+                    f" · última em {date.fromisoformat(g['ultima']):%d/%m/%Y}".replace("$", "\\$"))
+        st.caption(" · ".join(g["exemplos"]).replace("$", "\\$"))
+        palpite = g["palpite"] or dicas.pistas(g["descricao"], g["total"] / g["vezes"], None,
+                                               {c["nome"] for c in opcoes})[0]
+        sugerida = next((c for c in opcoes if c["nome"] == palpite), None)
+        if sugerida:
+            st.button(f"Sim, é {visual.rotulo(sugerida['nome'])}", type="primary", key="pend_sugerida",
+                      on_click=guardar, args=(sugerida["id"], sugerida["nome"]))
+        st.write("**Em qual categoria entra?**")
+        colunas = st.columns(2 if e_celular() else 4)
+        for n, c in enumerate(opcoes):
+            colunas[n % len(colunas)].button(visual.rotulo(c["nome"]), key=f"pend_{c['id']}", width="stretch",
+                                             on_click=guardar, args=(c["id"], c["nome"]))
+        c1, c2 = st.columns([1, 1])
+        with c1.popover("➕ Criar categoria", width="stretch"):
+            with st.form("pend_nova", clear_on_submit=True):
+                novo = maiuscula(st.text_input("Nome da categoria nova").strip())
+                if st.form_submit_button("Criar e usar", type="primary") and novo:
+                    existente = next((c for c in opcoes if c["nome"].lower() == novo.lower()), None)
+                    if not existente:
+                        b.criar_categoria(novo, g["tipo"])
+                    cid = existente["id"] if existente else next(
+                        c["id"] for c in b.listar_categorias(g["tipo"]) if c["nome"] == novo)
+                    guardar(cid, novo)
+                    st.rerun()
+        if c2.button("⏭️ Pular este", width="stretch"):
+            marca = (g["tipo"], g["chave"])
+            if marca in pulados:
+                pulados.remove(marca)
+            pulados.append(marca)
+            st.rerun()
 
 
 def pagina_sincronizar():
@@ -4523,6 +4606,7 @@ PAGINAS = {
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),
     "celular": st.Page(pagina_celular, title="Celular", icon="📱", url_path="celular"),
+    "categorizar": st.Page(pagina_categorizar, title="Categorizar pendentes", icon="🏷️", url_path="categorizar"),
     "sincronizar": st.Page(pagina_sincronizar, title="Sincronizar", icon="🔄", url_path="sincronizar"),
     "backup": st.Page(pagina_backup, title="Backup", icon="💾", url_path="backup"),
     "ajuda": st.Page(pagina_ajuda, title="Ajuda", icon="❓", url_path="ajuda"),

@@ -16,6 +16,7 @@ import 'importar.dart';
 import 'nomes.dart';
 import 'perfis.dart';
 import 'pix.dart';
+import 'pendentes.dart';
 import 'sincronizar.dart';
 
 /// Lista de atalhos com grupos, usada em "Gráficos" e em "Ajustes".
@@ -74,6 +75,8 @@ class TelaMais extends StatelessWidget {
       item(Icons.sync, 'Sincronizar com o computador', 'Pelo arquivo no seu Google Drive',
           () => abrir(const TelaSincronizar(), '')),
       grupo('Organizar'),
+      item(Icons.label_outline, 'Categorizar pendentes', 'O que ficou sem categoria, um grupo de cada vez',
+          () => abrir(const TelaPendentes(), '')),
       item(Icons.account_balance_outlined, 'Contas', 'Bancos, titular e transferências entre contas',
           () => abrir(const TelaContas(), '')),
       item(Icons.sell_outlined, 'Categorias e regras', null, () => abrir(const TelaCategorias(), 'Categorias')),

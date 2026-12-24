@@ -11,6 +11,7 @@ import '../regras.dart';
 import 'analises.dart';
 import 'cartao.dart';
 import 'nomes.dart';
+import 'pendentes.dart';
 import 'contas.dart';
 import 'copia.dart';
 import 'graficos.dart';
@@ -184,8 +185,8 @@ class _Avisos extends StatelessWidget {
                 Icons.label_off_outlined,
                 corAtencao(context),
                 semCat == 1 ? '1 lançamento sem categoria' : '$semCat lançamentos sem categoria',
-                'Ficaram em "Outras". Toque para escolher a categoria',
-                e.verSemCategoria,
+                'Ficaram em "Outras". Toque para categorizar em grupos',
+                () => abrir(const TelaPendentes()),
               ),
             if (nomesEmDuvida > 0)
               _LinhaAviso(

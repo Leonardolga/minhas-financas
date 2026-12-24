@@ -206,6 +206,10 @@ void main() {
     await foto(t, '7e-fechamento');
     await t.tap(find.text('Ajustes').last);
     await foto(t, '8-mais');
+    await t.tap(find.text('Categorizar pendentes'));
+    await foto(t, '8p-pendentes');
+    await t.pageBack();
+    await t.pumpAndSettle();
     await t.tap(find.text('Sincronizar com o computador'));
     await foto(t, '8s-sincronizar');
     await t.pageBack();

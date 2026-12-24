@@ -1,6 +1,7 @@
 // Análises do mês: o que fugiu do normal, contas fixas, parcelas que vêm por aí, previsão e onde economizar.
 import 'banco.dart';
 import 'formato.dart';
+import 'nomes.dart';
 
 class ForaDoNormal {
   final String categoria;
@@ -226,6 +227,8 @@ String _semNumeros(String s) => normalizar(s.replaceAll(RegExp(r'\d+'), ' '));
 
 /// Nome para reconhecer a mesma cobrança em meses diferentes (no PIX vale a pessoa).
 String chaveRecorrente(Gasto g) {
+  final apelido = apelidosNomes[chaveNome(g.descricao, g.pessoa)];
+  if (apelido != null) return apelido; // nomes parecidos da mesma empresa contam como um
   if (g.pessoa.isNotEmpty) {
     return {'Desconhecido', ...categoriasPoupanca}.contains(g.pessoa) ? '' : 'PESSOA ${normalizar(g.pessoa)}';
   }

@@ -41,7 +41,9 @@ class Estado extends ChangeNotifier {
     notifyListeners();
   }
 
-  void mudou() => notifyListeners();
+  void mudou() {
+    banco.carregarNomes().whenComplete(notifyListeners);
+  }
 }
 
 class EstadoScope extends InheritedNotifier<Estado> {

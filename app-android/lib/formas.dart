@@ -35,6 +35,9 @@ const _formas = [
   ['ENTRADA PGTO', 'Benefício', ''],
 ];
 
+/// (prefixo, tem pessoa) de cada tipo de transação.
+final prefixosForma = [for (final f in _formas) (f[0], f[2].isNotEmpty)];
+
 const _genericas = [
   [r'\bPIX\b', 'PIX', 'pessoa'],
   [r'\b(TED|DOC|TEV|TRANSF\w*|TRANSFERENCIA)\b', 'Transferência', 'pessoa'],

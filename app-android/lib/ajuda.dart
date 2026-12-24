@@ -25,6 +25,10 @@ const passosTour = [
 
 /// (pergunta, resposta).
 const perguntas = [
+  ('A mesma empresa aparece com nomes diferentes. Dá para juntar?',
+      'Sim. O app junta sozinho quando o nome só foi cortado, abreviado ou grudado, e pergunta quando há dúvida. Em '
+          'Mais › Nomes parecidos você responde, separa o que juntou errado e troca a categoria do grupo inteiro. '
+          'Juntar à mão o que ele não percebeu é pelo computador.'),
   ('Consigo ver cada conta bancária separada?',
       'Sim. Em Mais › Contas bancárias, "Todas lado a lado" compara as contas; tocando numa conta você vê o que '
           'entrou, saiu e sobrou nela, o saldo, no que foi gasto e o mês a mês. Transferências entre as suas '

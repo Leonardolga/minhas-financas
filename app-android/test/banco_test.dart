@@ -15,6 +15,37 @@ Future<Banco> novoBanco() async {
 }
 
 void main() {
+  test('nomes parecidos: junta, pergunta e troca a categoria do grupo', () async {
+    final b = await novoBanco();
+    final cats = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    Future<void> lanc(String d, String cat, int mes) => b.salvarLancamento(Lancamento(
+        data: DateTime(2026, mes, 5), descricao: d, valor: 10, tipo: 'saida', categoriaId: cats[cat]!));
+    await lanc('CONSTRUTORA AZULAO', 'Outras despesas', 10);
+    await lanc('CONSTRUTORA AZU', 'Outras despesas', 11);
+    await lanc('ZANZIBAR ROSA', 'Lazer', 10);
+    await lanc('ZANZIBAR LIRIO', 'Outras despesas', 10);
+    var (grupos, perguntas) = await b.gruposDeNomes();
+    expect(grupos.length, 1);
+    expect(perguntas.length, 1);
+
+    Future<Map<String, String>> porNome() async =>
+        {for (final l in await b.lancamentos(2026, 1, anoTodo: true)) l.descricao: l.categoria};
+    await b.mudarIguais('CONSTRUTORA AZULAO', 'saida', cats['Outras despesas']!, cats['Moradia']!);
+    expect((await porNome())['CONSTRUTORA AZU'], 'Moradia');
+
+    await b.juntarNomes(perguntas.first.a, perguntas.first.b);
+    (grupos, perguntas) = await b.gruposDeNomes();
+    expect(grupos.length, 2);
+    expect(perguntas, isEmpty);
+    final g = grupos.firstWhere((g) => g.chave.startsWith('ZANZIBAR'));
+    await b.mudarCategoriaGrupo(g.chave, 'saida', cats['Compras']!);
+    expect((await porNome())['ZANZIBAR LIRIO'], 'Compras');
+    expect((await porNome())['ZANZIBAR ROSA'], 'Compras');
+    await b.separarNome(g.variantes.first.$1);
+    expect((await b.gruposDeNomes()).$1.length, 1);
+    expect(await b.categoriaPara('CONSTRUTORA AZUL', 'saida'), cats['Moradia']);
+  });
+
   test('aplicação e resgate de CDB ficam fora dos totais', () async {
     final b = await novoBanco();
     Future<void> lanc(int dia, String d, double v, String tipo) async => b.salvarLancamento(Lancamento(

@@ -13,6 +13,7 @@ import 'contas.dart';
 import 'contas_bancarias.dart';
 import 'graficos.dart';
 import 'importar.dart';
+import 'nomes.dart';
 import 'perfis.dart';
 import 'pix.dart';
 
@@ -54,6 +55,8 @@ class TelaMais extends StatelessWidget {
       item(Icons.account_balance_outlined, 'Contas', 'Bancos, titular e transferências entre contas',
           () => abrir(const TelaContas(), '')),
       item(Icons.sell_outlined, 'Categorias e regras', null, () => abrir(const TelaCategorias(), 'Categorias')),
+      item(Icons.join_inner, 'Nomes parecidos', 'A mesma empresa escrita de jeitos diferentes',
+          () => abrir(const TelaNomes(), '')),
       item(Icons.share_outlined, 'Exportar / importar categorias', 'Salvar as lojas que você ensinou ou usar as de um arquivo',
           () => abrir(const TelaCompartilharRegras(), '')),
       grupo('App'),

@@ -10,6 +10,7 @@ import '../insights.dart';
 import '../regras.dart';
 import 'analises.dart';
 import 'cartao.dart';
+import 'nomes.dart';
 import 'contas.dart';
 import 'copia.dart';
 import 'graficos.dart';
@@ -154,6 +155,7 @@ class _Avisos extends StatelessWidget {
           lembrarCopia(e.banco),
           e.banco.lancamentos(e.ano, e.mes, contaId: e.contaId),
           e.banco.reconhecerEmpresas(),
+          e.banco.nomesParecidos(),
         ]),
         builder: (c, s) {
           if (!s.hasData) return const SizedBox.shrink();
@@ -167,6 +169,7 @@ class _Avisos extends StatelessWidget {
           void abrir(Widget t) =>
               Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: t)));
           final reconhecidos = (s.data![5] as List).length;
+          final nomesEmDuvida = (s.data![6] as (Map<String, String>, List<(String, String)>, Map<String, int>)).$2.length;
           final linhas = <Widget>[
             if (reconhecidos > 0)
               _LinhaAviso(
@@ -183,6 +186,14 @@ class _Avisos extends StatelessWidget {
                 semCat == 1 ? '1 lançamento sem categoria' : '$semCat lançamentos sem categoria',
                 'Ficaram em "Outras". Toque para escolher a categoria',
                 e.verSemCategoria,
+              ),
+            if (nomesEmDuvida > 0)
+              _LinhaAviso(
+                Icons.join_inner,
+                corAtencao(context),
+                nomesEmDuvida == 1 ? 'É a mesma empresa?' : '$nomesEmDuvida pares de nomes parecidos',
+                'Responda para somar tudo no mesmo lugar',
+                () => abrir(const TelaNomes()),
               ),
             if (estouradas.isNotEmpty)
               _LinhaAviso(

@@ -12,6 +12,7 @@ import 'faturas.dart';
 import 'formas.dart';
 import 'formato.dart';
 import 'importador.dart';
+import 'nomes.dart';
 import 'regras.dart';
 
 class Categoria {
@@ -141,6 +142,20 @@ Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, d
   return datas;
 }
 
+class GrupoNomes {
+  final String chave, nome;
+  final int vezes;
+  final List<(String, String, int)> variantes; // (chave, nome, vezes)
+  final Map<String, List<String>> categorias; // por tipo
+  const GrupoNomes(this.chave, this.nome, this.vezes, this.variantes, this.categorias);
+}
+
+class PerguntaNomes {
+  final String a, b, nomeA, nomeB;
+  final int vezesA, vezesB;
+  const PerguntaNomes(this.a, this.b, this.nomeA, this.nomeB, this.vezesA, this.vezesB);
+}
+
 class Iguais {
   final lancamentos = <(int, int)>[], itens = <(int, int)>[]; // (id, categoria de antes)
   String? padrao;
@@ -225,6 +240,7 @@ class Banco {
     await _sincronizarRegrasNovas(db);
     final b = Banco._(db);
     await b.carregarIcones();
+    await b.carregarNomes();
     return b;
   }
   final Database db;
@@ -392,6 +408,144 @@ class Banco {
   }
 
   Future<void> excluirPrevisto(int id) => db.delete('previstos', where: 'id = ?', whereArgs: [id]);
+
+  // ---------------------------------------------------------------- nomes parecidos da mesma empresa
+  Future<List<String>> _listaConfig(String chave) async =>
+      (jsonDecode(await config(chave) ?? '[]') as List).cast<String>();
+
+  Future<List<(String, String)>> _paresConfig(String chave) async => [
+        for (final p in jsonDecode(await config(chave) ?? '[]') as List) ((p as List)[0] as String, p[1] as String)
+      ];
+
+  Future<void> _gravarPares(String chave, List<(String, String)> pares) =>
+      definirConfig(chave, jsonEncode([for (final (a, b) in pares) [a, b]]));
+
+  /// (tabela, id, tipo, descrição, chave do nome, categoria) de lançamentos e itens de fatura.
+  Future<List<(String, int, String, String, String, int)>> linhasComNome() async => [
+        for (final r in await db.query('lancamentos'))
+          if (r['par_id'] == null && r['pessoa'] != poupanca)
+            ('lancamentos', r['id'] as int, r['tipo'] as String, r['descricao'] as String,
+                chaveNome(r['descricao'] as String, r['pessoa'] as String? ?? ''), r['categoria_id'] as int),
+        for (final r in await db.query('fatura_itens'))
+          ('fatura_itens', r['id'] as int, 'saida', r['descricao'] as String, chaveNome(r['descricao'] as String),
+              r['categoria_id'] as int),
+      ].where((l) => l.$5.isNotEmpty).toList();
+
+  Future<(Map<String, String>, List<(String, String)>, Map<String, int>)> nomesParecidos(
+      [List<(String, int, String, String, String, int)>? linhas]) async {
+    final contagens = <String, int>{};
+    for (final l in linhas ?? await linhasComNome()) {
+      contagens[l.$5] = (contagens[l.$5] ?? 0) + 1;
+    }
+    final (mapa, duvidas) = agrupar(contagens,
+        juntos: await _paresConfig('nomes_juntos'),
+        diferentes: await _paresConfig('nomes_diferentes'),
+        sozinhos: (await _listaConfig('nomes_sozinhos')).toSet());
+    return (mapa, duvidas, contagens);
+  }
+
+  /// Atualiza os apelidos usados pelas análises e pelo calendário.
+  Future<void> carregarNomes() async {
+    final mapa = (await nomesParecidos()).$1;
+    final tamanho = <String, int>{};
+    for (final p in mapa.values) {
+      tamanho[p] = (tamanho[p] ?? 0) + 1;
+    }
+    apelidosNomes
+      ..clear()
+      ..addAll({for (final m in mapa.entries) if (tamanho[m.value]! > 1) m.key: m.value});
+  }
+
+  /// (grupos com 2 nomes ou mais, perguntas).
+  Future<(List<GrupoNomes>, List<PerguntaNomes>)> gruposDeNomes() async {
+    final linhas = await linhasComNome();
+    final (mapa, duvidas, contagens) = await nomesParecidos(linhas);
+    final cats = {for (final c in await categorias()) c.id: c.nome};
+    final exemplo = <String, String>{};
+    final porGrupo = <String, List<(String, String, int)>>{}; // (tipo, chave, categoria)
+    for (final (_, _, tipo, desc, chave, cat) in linhas) {
+      exemplo[chave] = desc;
+      porGrupo.putIfAbsent(mapa[chave]!, () => []).add((tipo, chave, cat));
+    }
+    String rotulo(String chave) => chave.startsWith('PESSOA ')
+        ? formatarPessoa(chave.substring(7).toLowerCase())!
+        : nomeCurto(exemplo[chave]!);
+
+    final grupos = <GrupoNomes>[];
+    porGrupo.forEach((principal, itens) {
+      final variantes = {for (final i in itens) i.$2}.toList()..sort((a, b) => contagens[b]!.compareTo(contagens[a]!));
+      if (variantes.length < 2) return;
+      grupos.add(GrupoNomes(principal, rotulo(principal), itens.length, [
+        for (final v in variantes) (v, rotulo(v), contagens[v]!)
+      ], {
+        for (final tipo in {for (final i in itens) i.$1})
+          tipo: {for (final i in itens) if (i.$1 == tipo) cats[i.$3] ?? ''}.toList()..sort()
+      }));
+    });
+    grupos.sort((a, b) => b.vezes.compareTo(a.vezes));
+    final perguntas = [
+      for (final (a, b) in duvidas) PerguntaNomes(a, b, rotulo(a), rotulo(b), contagens[a]!, contagens[b]!)
+    ]..sort((x, y) => (y.vezesA + y.vezesB).compareTo(x.vezesA + x.vezesB));
+    return (grupos, perguntas);
+  }
+
+  Future<void> juntarNomes(String a, String b) async {
+    bool mesmo((String, String) p) => (p.$1 == a && p.$2 == b) || (p.$1 == b && p.$2 == a);
+    await _gravarPares('nomes_juntos', [...await _paresConfig('nomes_juntos'), (a, b)]);
+    await _gravarPares('nomes_diferentes', [...await _paresConfig('nomes_diferentes')]..removeWhere(mesmo));
+    await definirConfig('nomes_sozinhos',
+        jsonEncode([...await _listaConfig('nomes_sozinhos')]..removeWhere((c) => c == a || c == b)));
+    await carregarNomes();
+  }
+
+  Future<void> nomesDiferentes(String a, String b) async {
+    await _gravarPares('nomes_diferentes', [...await _paresConfig('nomes_diferentes'), (a, b)]);
+    await carregarNomes();
+  }
+
+  /// Tira um nome do grupo em que estava.
+  Future<void> separarNome(String chave) async {
+    await _gravarPares(
+        'nomes_juntos', [...await _paresConfig('nomes_juntos')]..removeWhere((p) => p.$1 == chave || p.$2 == chave));
+    await definirConfig('nomes_sozinhos', jsonEncode({...await _listaConfig('nomes_sozinhos'), chave}.toList()));
+    await carregarNomes();
+  }
+
+  /// Todos do grupo (deste tipo) passam para a categoria, e as próximas importações também.
+  Future<void> mudarCategoriaGrupo(String principal, String tipo, int categoria) async {
+    final linhas = await linhasComNome();
+    final mapa = (await nomesParecidos(linhas)).$1;
+    final feito = Iguais();
+    final descricoes = <String, String>{};
+    for (final (tabela, id, t, desc, chave, cat) in linhas) {
+      if (t != tipo || mapa[chave] != principal) continue;
+      descricoes[chave] = desc;
+      if (cat == categoria) continue;
+      await db.update(tabela, {'categoria_id': categoria}, where: 'id = ?', whereArgs: [id]);
+      (tabela == 'lancamentos' ? feito.lancamentos : feito.itens).add((id, cat));
+    }
+    for (final d in descricoes.values) {
+      await aprenderRegra(d, categoria);
+    }
+    if (feito.total > 0) iguaisFeitos.add(feito);
+  }
+
+  /// Nome novo que é, com certeza, o mesmo de um já classificado: usa a mesma categoria.
+  Future<int?> _categoriaDoNomeParecido(String descricao, String tipo) async {
+    final chave = chaveNome(descricao);
+    if (chave.isEmpty) return null;
+    final vistas = <String>{};
+    for (final r in await db.rawQuery(
+        'SELECT l.descricao, l.categoria_id FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id '
+        "WHERE l.tipo = ? AND c.nome NOT IN ('Outras despesas', 'Outras receitas', 'PIX') ORDER BY l.data DESC",
+        [tipo])) {
+      final desc = r['descricao'] as String;
+      if (!vistas.add(desc)) continue;
+      final outra = chaveNome(desc);
+      if (outra.isNotEmpty && parecidos(chave, outra) == 'certo') return r['categoria_id'] as int;
+    }
+    return null;
+  }
 
   // ---------------------------------------------------------------- categorias
   /// Lê os emojis escolhidos pela pessoa (iconeCategoria passa a usá-los em todas as telas).
@@ -567,18 +721,38 @@ class Banco {
       for (final r in await db.query('categorias', where: "tipo = ? AND nome LIKE 'Outras %'", whereArgs: [tipo]))
         r['id'] as int
     }..remove(para);
+    // outros nomes da mesma empresa acompanham (também saem do que o app pôs sozinho: PIX, Provável poupança)
+    final linhas = await linhasComNome();
+    final mapa = (await nomesParecidos(linhas)).$1;
+    final dele = chaveNome(descricao, classificarForma(descricao).$2 ?? '');
+    final grupo = mapa[dele] ?? dele;
+    final doGrupo = {
+      for (final (tabela, id, t, _, chave_, _) in linhas)
+        if (t == tipo && grupo.isNotEmpty && mapa[chave_] == grupo) '$tabela:$id'
+    };
+    final automaticas = {
+      ...antigas,
+      for (final r in await db.query('categorias',
+          where: "tipo = ? AND nome IN ('PIX', ?)", whereArgs: [tipo, provavelPoupanca]))
+        r['id'] as int
+    }..remove(para);
     final feito = Iguais();
     for (final r in await db.query('lancamentos', where: 'tipo = ?', whereArgs: [tipo])) {
       final cat = r['categoria_id'] as int;
-      if (antigas.contains(cat) && r['par_id'] == null && !semNome.contains(r['pessoa']) &&
-          chave(r['descricao'] as String) == padrao) {
+      if (r['par_id'] == null &&
+          !semNome.contains(r['pessoa']) &&
+          ((antigas.contains(cat) && chave(r['descricao'] as String) == padrao) ||
+              (automaticas.contains(cat) && doGrupo.contains('lancamentos:${r['id']}')))) {
         feito.lancamentos.add((r['id'] as int, cat));
       }
     }
     if (tipo == 'saida') {
       for (final r in await db.query('fatura_itens')) {
         final cat = r['categoria_id'] as int;
-        if (antigas.contains(cat) && chave(r['descricao'] as String) == padrao) feito.itens.add((r['id'] as int, cat));
+        if ((antigas.contains(cat) && chave(r['descricao'] as String) == padrao) ||
+            (automaticas.contains(cat) && doGrupo.contains('fatura_itens:${r['id']}'))) {
+          feito.itens.add((r['id'] as int, cat));
+        }
       }
     }
     for (final (tabela, lista) in [('lancamentos', feito.lancamentos), ('fatura_itens', feito.itens)]) {
@@ -772,6 +946,8 @@ class Banco {
       final id = await porNome(peloTexto);
       if (id != null) return id;
     }
+    final parecida = await _categoriaDoNomeParecido(descricao, tipo);
+    if (parecida != null) return parecida;
     if (tipo == 'saida') {
       // nenhuma regra: vê se é empresa conhecida (só quando não há dúvida do setor)
       final emp = (await empresas())?.consultar(descricao);

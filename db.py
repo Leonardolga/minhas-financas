@@ -1,5 +1,6 @@
 """Camada de dados: SQLite local com categorias e lançamentos."""
 import json
+from collections import Counter
 import re
 import sqlite3
 from contextlib import contextmanager
@@ -623,7 +624,7 @@ class Banco:
             for lid in ids:
                 desc, tipo = con.execute("SELECT descricao, tipo FROM lancamentos WHERE id = ?", (lid,)).fetchone()
                 con.execute("UPDATE lancamentos SET par_id = NULL, categoria_id = ? WHERE id = ?",
-                            (self._sugerir(con, desc, tipo, ignorar_internos=True), lid))
+                            (self._sugerir(con, desc, tipo, ignorar_internos=True, pelo_nome=False), lid))
 
     def _migrar_v7(self, con):
         """Categoria "Provável poupança" (conta nos totais) e tabelas de orçamento."""
@@ -785,7 +786,7 @@ class Banco:
                 if self._eh_interno(pessoa, internos):
                     novo = cat_int.get(tipo)
                 elif cid in cat_int.values():
-                    novo = self._sugerir(con, desc, tipo, ignorar_internos=True)
+                    novo = self._sugerir(con, desc, tipo, ignorar_internos=True, pelo_nome=False)
                 else:
                     continue
                 if novo and novo != cid:
@@ -884,7 +885,7 @@ class Banco:
                     "SELECT id, descricao, tipo, categoria_id FROM lancamentos WHERE par_id IS NULL").fetchall():
                 if cid not in soltas:
                     continue
-                novo = self._sugerir(con, desc, tipo)
+                novo = self._sugerir(con, desc, tipo, pelo_nome=False)
                 if novo and novo != cid:
                     con.execute("UPDATE lancamentos SET categoria_id = ? WHERE id = ?", (novo, lid))
         self.aplicar_transferencias_internas()
@@ -1289,7 +1290,7 @@ class Banco:
                 padrao = normalizar(it["descricao"])
                 interna = con.execute("SELECT interna FROM categorias WHERE id = ?",
                                       (it["categoria_id"],)).fetchone()[0]
-                if padrao and not interna and pessoa != POUPANCA and self._sugerir(con, it["descricao"], it["tipo"]) != it["categoria_id"]:
+                if padrao and not interna and pessoa != POUPANCA and self._sugerir(con, it["descricao"], it["tipo"], pelo_nome=False) != it["categoria_id"]:
                     # aprende só quando a escolha difere do que as regras já sugerem
                     con.execute(
                         "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 1)"
@@ -1363,7 +1364,7 @@ class Banco:
                         f" WHERE categoria_id IN ({marcas}){so_saida} ORDER BY data DESC", paradas).fetchall():
                     novo = self._categoria_da_empresa(con, desc)
                     # _sugerir manda: se há regra da pessoa para esta descrição, ela já decidiu
-                    if novo and novo != atual and self._sugerir(con, desc, "saida") == novo:
+                    if novo and novo != atual and self._sugerir(con, desc, "saida", pelo_nome=False) == novo:
                         achados.append({"origem": origem, "id": i, "data": data_, "descricao": desc, "valor": valor,
                                         "categoria_id": novo, "categoria": nomes[novo]})
         return achados
@@ -1376,7 +1377,7 @@ class Banco:
                 con.execute(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?", (a["categoria_id"], a["id"]))
         return len(achados)
 
-    def _sugerir(self, con, descricao, tipo, ignorar_internos=False):
+    def _sugerir(self, con, descricao, tipo, ignorar_internos=False, pelo_nome=True):
         """Usa a regra mais específica (padrão mais longo) que casa com a descrição."""
         from importador import classificar_forma, normalizar, normalizar_texto
 
@@ -1416,6 +1417,9 @@ class Banco:
             r = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = ?", (pelo_texto, tipo)).fetchone()
             if r:
                 return r[0]
+        cid = pelo_nome and self._categoria_do_nome_parecido(con, descricao, tipo)
+        if cid:
+            return cid
         if tipo == "saida":  # nenhuma regra: vê se é empresa conhecida (só quando não há dúvida do setor)
             cid = self._categoria_da_empresa(con, descricao)
             if cid:
@@ -1464,6 +1468,126 @@ class Banco:
             return cur.rowcount
 
     # ---------------- lançamentos que se repetem ----------------
+    # ---------------- nomes parecidos da mesma empresa ----------------
+    def _lista_config(self, chave):
+        return json.loads(self.obter_config(chave) or "[]")
+
+    def _linhas_com_nome(self):
+        """(tabela, id, tipo, descricao, chave do nome, categoria_id) de lançamentos e itens de fatura."""
+        from importador import POUPANCA
+        from insights import chave_nome
+
+        with self._conexao() as con:
+            lancs = con.execute("SELECT id, tipo, descricao, pessoa, categoria_id, par_id FROM lancamentos").fetchall()
+            itens = con.execute("SELECT id, descricao, categoria_id FROM fatura_itens").fetchall()
+        linhas = [("lancamentos", i, t, d, chave_nome(d, p or ""), c) for i, t, d, p, c, par in lancs
+                  if not par and p != POUPANCA]
+        linhas += [("fatura_itens", i, "saida", d, chave_nome(d, ""), c) for i, d, c in itens]
+        return [l for l in linhas if l[4]]
+
+    def nomes_parecidos(self, linhas=None):
+        """(mapa {chave: chave principal}, pares em dúvida, {chave: quantas vezes})."""
+        import nomes
+
+        contagens = Counter(l[4] for l in (linhas if linhas is not None else self._linhas_com_nome()))
+        mapa, duvidas = nomes.agrupar(contagens, self._lista_config("nomes_juntos"),
+                                      self._lista_config("nomes_diferentes"), self._lista_config("nomes_sozinhos"))
+        return mapa, duvidas, contagens
+
+    def grupos_de_nomes(self):
+        """(grupos com 2+ nomes, perguntas). Cada grupo: chave principal, nome, variantes e categorias."""
+        from insights import nome_exibicao
+
+        linhas = self._linhas_com_nome()
+        mapa, duvidas, contagens = self.nomes_parecidos(linhas)
+        nomes_cat = {c["id"]: c["nome"] for c in self.listar_categorias()}
+        exemplo, por_grupo = {}, {}
+        for tabela, i, tipo, desc, chave, cat in linhas:
+            exemplo[chave] = desc
+            por_grupo.setdefault(mapa[chave], []).append((tipo, chave, cat))
+
+        def rotulo(chave):
+            return chave[7:].title() if chave.startswith("PESSOA ") else nome_exibicao(exemplo[chave])
+
+        grupos = []
+        for principal, itens in por_grupo.items():
+            variantes = sorted({c for _, c, _ in itens}, key=lambda c: (-contagens[c], c))
+            if len(variantes) < 2:
+                continue
+            grupos.append({
+                "chave": principal, "nome": rotulo(principal), "vezes": len(itens),
+                "variantes": [{"chave": c, "nome": rotulo(c), "vezes": contagens[c]} for c in variantes],
+                "categorias": {t: sorted({nomes_cat.get(c, "") for tt, _, c in itens if tt == t})
+                               for t in {t for t, _, _ in itens}},
+            })
+        grupos.sort(key=lambda g: (-g["vezes"], g["nome"]))
+        perguntas = [{"a": a, "b": b, "nome_a": rotulo(a), "nome_b": rotulo(b),
+                      "vezes_a": contagens[a], "vezes_b": contagens[b]} for a, b in duvidas]
+        perguntas.sort(key=lambda p: -(p["vezes_a"] + p["vezes_b"]))
+        return grupos, perguntas
+
+    def juntar_nomes(self, a, b):
+        self.definir_config("nomes_juntos", json.dumps(self._lista_config("nomes_juntos") + [[a, b]]))
+        par = {a, b}
+        self.definir_config("nomes_diferentes", json.dumps(
+            [p for p in self._lista_config("nomes_diferentes") if set(p) != par]))
+        self.definir_config("nomes_sozinhos", json.dumps(
+            [c for c in self._lista_config("nomes_sozinhos") if c not in par]))
+
+    def nomes_diferentes(self, a, b):
+        self.definir_config("nomes_diferentes", json.dumps(self._lista_config("nomes_diferentes") + [[a, b]]))
+
+    def separar_nome(self, chave):
+        """Tira um nome do grupo em que estava."""
+        self.definir_config("nomes_juntos", json.dumps(
+            [p for p in self._lista_config("nomes_juntos") if chave not in p]))
+        self.definir_config("nomes_sozinhos", json.dumps(
+            sorted(set(self._lista_config("nomes_sozinhos")) | {chave})))
+
+    def mudar_categoria_grupo(self, principal, tipo, categoria_id):
+        """Todos os lançamentos do grupo de nomes (deste tipo) passam para a categoria, e as próximas
+        importações também. Devolve o que dá para desfazer."""
+        linhas = self._linhas_com_nome()
+        mapa = self.nomes_parecidos(linhas)[0]
+        feito = {"lancamentos": [], "itens": [], "regra": None}
+        descricoes = {}
+        for tabela, i, t, desc, chave, cat in linhas:
+            if t == tipo and mapa[chave] == principal:
+                descricoes[chave] = desc
+                if cat != categoria_id:
+                    feito["lancamentos" if tabela == "lancamentos" else "itens"].append((i, cat))
+        with self._conexao() as con:
+            r = con.execute("SELECT tipo FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
+            if not r or r[0] != tipo:
+                raise ValueError("Escolha uma categoria do mesmo tipo.")
+            for tabela, chave in (("lancamentos", "lancamentos"), ("fatura_itens", "itens")):
+                con.executemany(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?",
+                                [(categoria_id, i) for i, _ in feito[chave]])
+        for desc in descricoes.values():
+            self.aprender_regra(desc, categoria_id)
+        return feito
+
+    def _categoria_do_nome_parecido(self, con, descricao, tipo):
+        """Nome novo que é, com certeza, o mesmo de um já classificado: usa a mesma categoria."""
+        import nomes
+        from insights import chave_nome
+
+        chave = chave_nome(descricao, "")
+        if not chave:
+            return None
+        vistas = set()
+        for desc, cid in con.execute(
+                "SELECT l.descricao, l.categoria_id FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
+                " WHERE l.tipo = ? AND c.nome NOT IN ('Outras despesas', 'Outras receitas', 'PIX')"
+                " ORDER BY l.data DESC", (tipo,)):
+            if desc in vistas:
+                continue
+            vistas.add(desc)
+            outra = chave_nome(desc, "")
+            if outra and nomes.parecidos(chave, outra) == "certo":
+                return cid
+        return None
+
     def mudar_iguais(self, descricao, tipo, de_id, para_id, aprender=True):
         """A pessoa trocou a categoria de um item: os outros de mesma descrição (números não contam), no
         extrato e nas faturas, vão junto. Só mudam os que estavam na categoria antiga ou em "Outras": o
@@ -1475,18 +1599,33 @@ class Banco:
         sem_nome = ("Desconhecido", POUPANCA)  # PIX/transferência sem nome: podem ser coisas diferentes
         if de_id == para_id or len(padrao) < 3 or classificar_forma(descricao)[1] in sem_nome:
             return feito
+        linhas = self._linhas_com_nome()
+        mapa = self.nomes_parecidos(linhas)[0]
+        forma, pessoa_dele = classificar_forma(descricao)
+        from insights import chave_nome
+        dele = chave_nome(descricao, pessoa_dele or "")
+        grupo = mapa.get(dele, dele)
+        # outros nomes da mesma empresa: (tabela, id) que acompanham
+        do_grupo = {(tab, i) for tab, i, t, _, c, _ in linhas if t == tipo and grupo and mapa[c] == grupo}
         with self._conexao() as con:
             antigas = {de_id} | {r[0] for r in con.execute(
                 "SELECT id FROM categorias WHERE tipo = ? AND nome LIKE 'Outras %'", (tipo,))}
             antigas -= {para_id, None}
+            # no outro nome, também sai do que o app pôs sozinho (PIX, Provável poupança)
+            automaticas = antigas | ({r[0] for r in con.execute(
+                "SELECT id FROM categorias WHERE tipo = ? AND nome IN ('PIX', 'Provável poupança')", (tipo,))}
+                - {para_id})
             for i, desc, cat, pessoa, par in con.execute(
                     "SELECT id, descricao, categoria_id, pessoa, par_id FROM lancamentos WHERE tipo = ?",
                     (tipo,)).fetchall():
-                if cat in antigas and not par and pessoa not in sem_nome and normalizar(desc) == padrao:
+                if not par and pessoa not in sem_nome and (
+                        (cat in antigas and normalizar(desc) == padrao)
+                        or (cat in automaticas and ("lancamentos", i) in do_grupo)):
                     feito["lancamentos"].append((i, cat))
             if tipo == "saida":
                 for i, desc, cat in con.execute("SELECT id, descricao, categoria_id FROM fatura_itens").fetchall():
-                    if cat in antigas and normalizar(desc) == padrao:
+                    if (cat in antigas and normalizar(desc) == padrao) or (
+                            cat in automaticas and ("fatura_itens", i) in do_grupo):
                         feito["itens"].append((i, cat))
             for tabela, chave in (("lancamentos", "lancamentos"), ("fatura_itens", "itens")):
                 con.executemany(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?",

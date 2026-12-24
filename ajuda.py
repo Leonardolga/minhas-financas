@@ -48,8 +48,11 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 19
+TOUR_VERSAO = 20
 NOVIDADES = (
+    "- **🏪 Nomes parecidos**: a mesma empresa escrita de jeitos diferentes agora conta como uma só. O app junta o "
+    "que é certo, pergunta na dúvida, e trocar a categoria de um vale para o grupo. Revise em "
+    "**Categorias › Nomes parecidos**.\n"
     "- **🛒 Compra do mês x pedido extra**: na mesma loja, o app separa a compra que se repete dos pedidos fora "
     "da rotina. Para mudar, edite o lançamento em **Conta fixa ou dia a dia?**\n"
     "- **🔮 Projeção mais certeira**: olha 4 meses, separa o salário pago em duas partes e deixa de fora compra "
@@ -144,7 +147,9 @@ PAGINAS = {
     "categorias": ("Crie categorias e ensine o app a reconhecer seus gastos automaticamente.", [
         "**Regra** = \"quando a descrição tiver tal palavra, use tal categoria\".",
         "Ao criar uma regra, os lançamentos já importados também são corrigidos.",
-        "Use as abas: categorias, regras (com busca), contas fixas, contas próprias e exportar / importar categorias.",
+        "**Nomes parecidos** junta a mesma empresa escrita de jeitos diferentes: revise, separe ou troque a "
+        "categoria do grupo todo.",
+        "Use as abas: categorias, nomes parecidos, regras (com busca), contas fixas, contas próprias e exportar / importar categorias.",
         "Transferências para você mesmo não contam como gasto: confira a aba **Entre contas próprias**.",
     ]),
     "metas": ("Objetivos de dinheiro, como uma viagem ou uma reserva. O app mostra quanto já juntou e quanto "
@@ -305,6 +310,10 @@ FAQ = [
      "Transferências para você mesmo (entre suas contas) não são gasto nem ganho, então ficam fora dos "
      "totais como **Transferência entre contas**. A lista de nomes considerados \"você\" fica em "
      "**🏷️ Categorias › Entre contas próprias**."),
+    ("Categorias", "A mesma empresa aparece com nomes diferentes. Dá para juntar?",
+     "Sim. O app junta sozinho quando o nome só foi cortado, abreviado ou grudado, e pergunta quando há dúvida. Em "
+     "**🏷️ Categorias › Nomes parecidos** você responde, separa o que juntou errado, junta à mão o que ele não "
+     "percebeu e troca a categoria do grupo inteiro."),
     ("Categorias", "Como crio uma categoria nova?",
      "Em **🏷️ Categorias**, na primeira aba, digite o nome, escolha se é Saída ou Entrada e clique em **Adicionar**."),
     ("Categorias", "Como escolho o emoji de uma categoria?",

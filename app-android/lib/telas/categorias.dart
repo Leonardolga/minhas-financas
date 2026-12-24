@@ -5,16 +5,17 @@ import '../banco.dart';
 import '../estado.dart';
 import '../regras.dart';
 import 'escolher_emoji.dart';
+import 'nomes.dart';
 
 class TelaCategorias extends StatelessWidget {
   const TelaCategorias({super.key});
   @override
   Widget build(BuildContext context) {
     return const DefaultTabController(
-      length: 2,
+      length: 3,
       child: Column(children: [
-        TabBar(tabs: [Tab(text: 'Categorias'), Tab(text: 'Regras automáticas')]),
-        Expanded(child: TabBarView(children: [_Categorias(), _Regras()])),
+        TabBar(tabs: [Tab(text: 'Categorias'), Tab(text: 'Regras'), Tab(text: 'Nomes')]),
+        Expanded(child: TabBarView(children: [_Categorias(), _Regras(), NomesParecidos()])),
       ]),
     );
   }

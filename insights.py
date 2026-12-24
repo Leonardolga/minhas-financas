@@ -1,5 +1,6 @@
 """Cálculos da página Insights (funções puras, testáveis sem Streamlit)."""
 import re
+import threading
 from datetime import date
 from functools import lru_cache
 
@@ -90,8 +91,21 @@ def fora_do_normal(gastos, ano, mes, meses_base=3, limite_pct=30, minimo_reais=5
     return sorted(alertas, key=lambda a: a["atual"] - a["media"], reverse=True)
 
 
-@lru_cache(maxsize=50000)
+_APELIDOS = threading.local()  # {chave do nome: chave principal do grupo}, do perfil aberto
+
+
+def definir_apelidos(mapa):
+    _APELIDOS.mapa = dict(mapa or {})
+
+
 def _chave_recorrente(descricao, pessoa=""):
+    """chave_nome já juntando os nomes parecidos da mesma empresa (nomes.py)."""
+    chave = chave_nome(descricao, pessoa)
+    return getattr(_APELIDOS, "mapa", {}).get(chave, chave)
+
+
+@lru_cache(maxsize=50000)
+def chave_nome(descricao, pessoa=""):
     """Nome "limpo" para reconhecer a mesma cobrança em meses diferentes.
     Em PIX e transferências vale a pessoa; sem nome conhecido, não dá para saber se é a mesma."""
     from importador import DESCONHECIDO, FORMAS, POUPANCA, PROVAVEL_POUPANCA

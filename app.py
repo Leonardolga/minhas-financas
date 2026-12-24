@@ -501,6 +501,12 @@ def pagina_lancamentos():
     b = banco()
     cabecalho("lancamentos", "Lançamentos")
     aviso_transferencias(b)
+    perguntas = b.nomes_parecidos()[1]
+    if perguntas:
+        c1, c2 = st.columns([5, 2], vertical_alignment="center")
+        c1.info(f"{len(perguntas)} par(es) de nomes parecidos esperam sua resposta: é a mesma empresa?", icon="🏪")
+        if c2.button("Revisar nomes", width="stretch"):
+            st.switch_page(PAGINAS["categorias"])
 
     with st.expander("➕ Novo lançamento", expanded=st.session_state.pop("abrir_novo", False)):
         dados = formulario_lancamento("novo")
@@ -724,13 +730,69 @@ def editar_varios(b, escolhidos, chave):
         st.rerun()
 
 
+def secao_nomes(b, grupos, perguntas):
+    """Revisão dos nomes que o app juntou como a mesma empresa (e as dúvidas)."""
+    st.caption("O app junta sozinho quando o nome só foi cortado, abreviado ou grudado. Na dúvida, pergunta. "
+               "Trocar a categoria de um vale para o grupo.")
+    md = lambda s: s.replace("$", "\\$").replace("*", "\\*")
+    if perguntas:
+        st.markdown(f"**É a mesma empresa?** ({len(perguntas)})")
+        for p in perguntas[:15]:
+            c1, c2, c3 = st.columns([5, 2, 2], vertical_alignment="center")
+            c1.markdown(f"**{md(p['nome_a'])}** ({p['vezes_a']}x)  e  **{md(p['nome_b'])}** ({p['vezes_b']}x)")
+            if c2.button("É a mesma", key=f"sim_{p['a']}|{p['b']}", type="primary", width="stretch"):
+                b.juntar_nomes(p["a"], p["b"])
+                st.rerun()
+            if c3.button("São diferentes", key=f"nao_{p['a']}|{p['b']}", width="stretch"):
+                b.nomes_diferentes(p["a"], p["b"])
+                st.rerun()
+    st.markdown(f"**Juntados** ({len(grupos)})" if grupos else "Nenhum nome juntado ainda.")
+    for g in grupos[:60]:
+        cats = ", ".join(sorted({c for v in g["categorias"].values() for c in v}))
+        with st.expander(md(f"{g['nome']} · {g['vezes']} lançamentos · {cats}")):
+            for v in g["variantes"]:
+                c1, c2 = st.columns([6, 2], vertical_alignment="center")
+                c1.markdown(f"{md(v['nome'])}  ·  {v['vezes']}x")
+                if c2.button("Separar", key=f"sep_{g['chave']}|{v['chave']}", width="stretch",
+                             help="Tira este nome do grupo"):
+                    b.separar_nome(v["chave"])
+                    st.rerun()
+            for tipo in sorted(g["categorias"]):
+                cats_t = b.listar_categorias(tipo)
+                nomes_t = {c["id"]: c["nome"] for c in cats_t}
+                c1, c2 = st.columns([6, 2], vertical_alignment="bottom")
+                cid = c1.selectbox(f"Categoria de todos ({ROTULO_TIPO[tipo].lower()})", list(nomes_t), index=None,
+                                   placeholder="escolha a categoria", format_func=lambda i: visual.rotulo(nomes_t[i]),
+                                   key=f"cat_{tipo}_{g['chave']}")
+                if c2.button("Aplicar", key=f"apl_{tipo}_{g['chave']}", disabled=cid is None, width="stretch"):
+                    feito = b.mudar_categoria_grupo(g["chave"], tipo, cid)
+                    if feito["lancamentos"] or feito["itens"]:
+                        st.session_state.setdefault("iguais_feitos", []).append(feito)
+                    st.rerun()
+    with st.expander("Juntar dois nomes que o app não percebeu"):
+        linhas = b._linhas_com_nome()
+        rotulos = {}
+        for *_, desc, chave, _ in linhas:
+            rotulos.setdefault(chave, chave[7:].title() if chave.startswith("PESSOA ") else insights.nome_exibicao(desc))
+        opcoes = sorted(rotulos, key=lambda c: rotulos[c].lower())
+        a = st.selectbox("Este nome", opcoes, index=None, format_func=rotulos.get, key="juntar_a")
+        outro = st.selectbox("é a mesma empresa que", opcoes, index=None, format_func=rotulos.get, key="juntar_b")
+        if st.button("Juntar", disabled=not (a and outro and a != outro)):
+            b.juntar_nomes(a, outro)
+            st.rerun()
+
+
 def pagina_categorias():
     b = banco()
     cabecalho("categorias", "Categorias")
     n_regras = len(b.listar_regras())
-    aba_cat, aba_regras, aba_fixas, aba_int, aba_comp = st.tabs(
-        ["🏷️ Categorias", f"⚙️ Regras automáticas ({n_regras})", "🧾 Contas fixas", "🔁 Entre contas próprias",
+    grupos_nomes, perguntas = b.grupos_de_nomes()
+    aba_cat, aba_nomes, aba_regras, aba_fixas, aba_int, aba_comp = st.tabs(
+        ["🏷️ Categorias", "🏪 Nomes parecidos" + (f" ({len(perguntas)} ❓)" if perguntas else ""),
+         f"⚙️ Regras automáticas ({n_regras})", "🧾 Contas fixas", "🔁 Entre contas próprias",
          "📤 Exportar / importar categorias"])
+    with aba_nomes:
+        secao_nomes(b, grupos_nomes, perguntas)
     with aba_regras:
         secao_regras()
     with aba_fixas:
@@ -4075,6 +4137,7 @@ def _avisos_menu():
 
 _n_outras, _estouro = _avisos_menu()
 visual.definir_escolhidos(banco().icones_categorias())
+insights.definir_apelidos(banco().nomes_parecidos()[0])
 PAGINAS = {
     "resumo": st.Page(pagina_resumo, title="Resumo", icon="🏠", url_path="resumo", default=not _primeira_vez),
     "painel": st.Page(pagina_painel, title="Painel", icon="📊", url_path="painel"),

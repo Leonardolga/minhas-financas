@@ -1,5 +1,6 @@
 """App de finanças pessoais. Rode com: streamlit run app.py"""
 import calendar
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -3013,6 +3014,45 @@ def perguntar_duvidas(duvidas, cats, chave, historico=(), limite=15):
     return respostas
 
 
+@contextmanager
+def carregando(texto, mostrar=True):
+    """Cobre a tela com um aviso enquanto o trabalho dura. Só aparece se passar de um instante (0,3 s)."""
+    espaco = st.empty()
+    if mostrar:
+        espaco.markdown(
+            "<style>.carregando{position:fixed;inset:0;z-index:1000000;display:flex;flex-direction:column;"
+            "align-items:center;justify-content:center;gap:18px;background:rgba(14,17,23,.86);color:#fff;"
+            "text-align:center;padding:24px;opacity:0;animation:aparece .2s ease .3s forwards}"
+            "@keyframes aparece{to{opacity:1}}@keyframes gira{to{transform:rotate(360deg)}}"
+            ".carregando i{width:58px;height:58px;border-radius:50%;border:6px solid rgba(255,255,255,.25);"
+            "border-top-color:#4c9bf5;animation:gira .9s linear infinite}"
+            ".carregando b{font-size:1.4rem}.carregando span{opacity:.8}</style>"
+            f"<div class='carregando' role='status'><i></i><b>{html.escape(texto)}</b>"
+            "<span>Aguarde, não feche nem clique em nada.</span></div>", unsafe_allow_html=True)
+    try:
+        yield
+    finally:
+        espaco.empty()
+
+
+def arquivos_novos(arquivos):
+    """True na primeira vez que este conjunto de arquivos é lido (o aviso de carregando não volta a cada clique)."""
+    marca = hashlib.sha1(b"".join(hashlib.sha1(c).digest() for _, c in arquivos)).hexdigest()
+    lidos = st.session_state.setdefault("arquivos_lidos", set())
+    return marca, marca not in lidos
+
+
+@st.cache_data(max_entries=40, ttl=3600, show_spinner=False)
+def ler_extrato_guardado(nome, conteudo, formatos):
+    """Lê uma vez só: a cada clique na conferência a tela é refeita."""
+    return importador.ler_extrato(nome, conteudo, formatos)
+
+
+@st.cache_data(max_entries=40, ttl=3600, show_spinner=False)
+def ler_fatura_guardada(conteudo, nome):
+    return faturas.ler_fatura(conteudo, nome)
+
+
 def importar_faturas():
     b = banco()
     st.caption("Faturas do cartão em PDF, uma por mês, de **qualquer banco**, ou em CSV (Nubank, Inter, C6 e "
@@ -3021,94 +3061,98 @@ def importar_faturas():
     arquivos = st.file_uploader("Escolha as faturas (PDF ou CSV)", type=["pdf", "csv"], accept_multiple_files=True,
                                 key=f"up_faturas_{st.session_state.get('perfil', '')}")
     if arquivos:
-        lidas, vistas, linhas = [], {}, []
-        existentes = {(f["banco"], f["cartao"], f["vencimento"]) for f in b.listar_faturas()}
-        lidos, pendentes = [], []
-        for arq in arquivos:
-            conteudo = arq.getvalue()
-            try:
-                lidos.append((arq, conteudo, faturas.ler_fatura(conteudo, arq.name)))
-            except faturas.EhExtrato:
-                st.error(f"**{arq.name}** é o extrato da conta, não a fatura do cartão. Envie na aba "
-                         "**Extrato**, aqui em cima.", icon="🏦")
-                linhas.append({"Arquivo": arq.name, "Vencimento": "–", "Cartão": "–", "Itens": 0,
-                               "Gastos": "–", "Situação": "❌ é extrato"})
-            except Exception as e:
-                linhas.append({"Arquivo": arq.name, "Vencimento": "–", "Cartão": "–", "Itens": 0,
-                               "Gastos": "–", "Situação": f"❌ {e}"})
-        genericas = [x for x in lidos if x[2].generica]
-        if genericas:
-            st.info(f"**{len(genericas)} fatura(s) de outro banco.** O leitor genérico procura data, descrição e "
-                    "valor em cada linha e acerta a maioria, mas pode pular ou trazer linha a mais. Abra cada uma "
-                    "abaixo, corrija o que precisar e marque **Conferi**.", icon="🔎")
-        revisados = []
-        for arq, conteudo, fat in lidos:
-            if not fat.generica:
-                revisados.append((arq, conteudo, fat))
-                continue
-            fat, ok = revisar_fatura_generica(arq.name, conteudo, fat)
-            if not ok:
-                pendentes.append(arq.name)
-            # fatura com titular + adicionais: uma por cartão (o filtro de cartão do Painel separa)
-            revisados += [(arq, conteudo, parte) for parte in faturas.dividir_por_cartao(fat)]
-        lidos = revisados
-        for arq, conteudo, fat in lidos:
-            if not fat.itens:
-                linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}", "Cartão": "–",
-                               "Itens": 0, "Gastos": "–", "Situação": "❌ sem itens depois da revisão"})
-                continue
-            chave = (fat.banco, fat.cartao, fat.vencimento.isoformat())
-            if chave in vistas:
-                situacao = f"↩️ repetida (igual a {vistas[chave]}), será ignorada"
-            else:
-                vistas[chave] = arq.name
-                lidas.append((arq.name, conteudo, fat))
-                situacao = "🔄 já importada, será atualizada" if chave in existentes else "🆕 nova"
-                if fat.generica:
-                    situacao += " · 🔎 conferida" if arq.name not in pendentes else " · 🔎 falta conferir"
-                    if abs(fat.total_fatura - fat.soma_itens) >= 0.01:
-                        situacao += f" · ⚠️ soma diferente do total da fatura ({brl(fat.total_fatura)})"
-                elif not fat.confere:
-                    situacao += f" · ⚠️ soma dos itens ({brl(fat.soma_itens)}) diferente do total"
-            linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}",
-                           "Cartão": f"{fat.banco} final {fat.cartao or '?'}", "Itens": len(fat.itens),
-                           "Gastos": brl(fat.total_lancamentos), "Situação": situacao})
-        linhas.sort(key=lambda l: pd.to_datetime(l["Vencimento"], format="%d/%m/%Y", errors="coerce"))
-        st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
-        cats = b.listar_categorias()
-        nome_cat = {c["id"]: c["nome"] for c in cats}
-        id_saida = {c["nome"]: c["id"] for c in cats if c["tipo"] == "saida"}
-        duvidas = [((k, n), it.descricao, it.valor, "saida", it.data, {"parcela": it.parcela})
-                   for k, (_, _, fat) in enumerate(lidas) for n, it in enumerate(fat.itens)
-                   if it.valor > 0 and nome_cat.get(b.sugerir_categoria(it.descricao, "saida")) in INCERTAS]
-        historico = []
-        if duvidas:
-            fats_h = b.listar_faturas()
-            historico = dicas.agrupar_historico(b.listar_lancamentos(), b.itens_fatura([f["id"] for f in fats_h]))
-            historico += [(it.descricao, fat.vencimento, it.valor) for _, _, fat in lidas for it in fat.itens]
-        respostas = perguntar_duvidas(duvidas, cats, "fat_" + hashlib.sha1(
-            "".join(nome for nome, _, _ in lidas).encode()).hexdigest()[:8], historico)
-        if pendentes:
-            st.warning("Falta conferir: " + ", ".join(pendentes) + ". Marque **Conferi** em cada uma para importar.",
-                       icon="🔎")
-        if lidas and st.button(f"Importar {len(lidas)} fatura(s)", type="primary", disabled=bool(pendentes)):
-            pasta = perfil_atual().extratos
-            for (k, n), cat in respostas.items():
-                b.aprender_regra(lidas[k][2].itens[n].descricao, id_saida[cat])
-            for k, (nome, conteudo, fat) in enumerate(lidas):
-                destino = importador.arquivar(nome, conteudo, f"{fat.banco} Cartão {fat.cartao}",
-                                              fat.vencimento.year, fat.vencimento.month, pasta, chave_atual())
-                b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP),
-                                categorias=[id_saida.get(respostas.get((k, n))) for n in range(len(fat.itens))])
-            mudar_iguais({(lidas[k][2].itens[n].descricao, "saida",
-                           id_saida["Outras despesas"],
-                           id_saida[cat]) for (k, n), cat in respostas.items()})
-            ultima = max(fat.vencimento for _, _, fat in lidas)
-            definir_periodo(ultima.year, ultima.month)
-            st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que for paga. "
-                       "As compras aparecem na aba **💳 Cartão de crédito** do Painel.", icon="✅")
-            aviso_iguais("fatura")
-            st.page_link(PAGINAS["painel"], label="Ver a fatura no Painel", icon="💳")
+        marca, novo = arquivos_novos([(a.name, a.getvalue()) for a in arquivos])
+        with carregando("Lendo a fatura…", novo):
+            lidas, vistas, linhas = [], {}, []
+            existentes = {(f["banco"], f["cartao"], f["vencimento"]) for f in b.listar_faturas()}
+            lidos, pendentes = [], []
+            for arq in arquivos:
+                conteudo = arq.getvalue()
+                try:
+                    lidos.append((arq, conteudo, ler_fatura_guardada(conteudo, arq.name)))
+                except faturas.EhExtrato:
+                    st.error(f"**{arq.name}** é o extrato da conta, não a fatura do cartão. Envie na aba "
+                             "**Extrato**, aqui em cima.", icon="🏦")
+                    linhas.append({"Arquivo": arq.name, "Vencimento": "–", "Cartão": "–", "Itens": 0,
+                                   "Gastos": "–", "Situação": "❌ é extrato"})
+                except Exception as e:
+                    linhas.append({"Arquivo": arq.name, "Vencimento": "–", "Cartão": "–", "Itens": 0,
+                                   "Gastos": "–", "Situação": f"❌ {e}"})
+            genericas = [x for x in lidos if x[2].generica]
+            if genericas:
+                st.info(f"**{len(genericas)} fatura(s) de outro banco.** O leitor genérico procura data, descrição e "
+                        "valor em cada linha e acerta a maioria, mas pode pular ou trazer linha a mais. Abra cada uma "
+                        "abaixo, corrija o que precisar e marque **Conferi**.", icon="🔎")
+            revisados = []
+            for arq, conteudo, fat in lidos:
+                if not fat.generica:
+                    revisados.append((arq, conteudo, fat))
+                    continue
+                fat, ok = revisar_fatura_generica(arq.name, conteudo, fat)
+                if not ok:
+                    pendentes.append(arq.name)
+                # fatura com titular + adicionais: uma por cartão (o filtro de cartão do Painel separa)
+                revisados += [(arq, conteudo, parte) for parte in faturas.dividir_por_cartao(fat)]
+            lidos = revisados
+            for arq, conteudo, fat in lidos:
+                if not fat.itens:
+                    linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}", "Cartão": "–",
+                                   "Itens": 0, "Gastos": "–", "Situação": "❌ sem itens depois da revisão"})
+                    continue
+                chave = (fat.banco, fat.cartao, fat.vencimento.isoformat())
+                if chave in vistas:
+                    situacao = f"↩️ repetida (igual a {vistas[chave]}), será ignorada"
+                else:
+                    vistas[chave] = arq.name
+                    lidas.append((arq.name, conteudo, fat))
+                    situacao = "🔄 já importada, será atualizada" if chave in existentes else "🆕 nova"
+                    if fat.generica:
+                        situacao += " · 🔎 conferida" if arq.name not in pendentes else " · 🔎 falta conferir"
+                        if abs(fat.total_fatura - fat.soma_itens) >= 0.01:
+                            situacao += f" · ⚠️ soma diferente do total da fatura ({brl(fat.total_fatura)})"
+                    elif not fat.confere:
+                        situacao += f" · ⚠️ soma dos itens ({brl(fat.soma_itens)}) diferente do total"
+                linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}",
+                               "Cartão": f"{fat.banco} final {fat.cartao or '?'}", "Itens": len(fat.itens),
+                               "Gastos": brl(fat.total_lancamentos), "Situação": situacao})
+            linhas.sort(key=lambda l: pd.to_datetime(l["Vencimento"], format="%d/%m/%Y", errors="coerce"))
+            st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+            cats = b.listar_categorias()
+            nome_cat = {c["id"]: c["nome"] for c in cats}
+            id_saida = {c["nome"]: c["id"] for c in cats if c["tipo"] == "saida"}
+            duvidas = [((k, n), it.descricao, it.valor, "saida", it.data, {"parcela": it.parcela})
+                       for k, (_, _, fat) in enumerate(lidas) for n, it in enumerate(fat.itens)
+                       if it.valor > 0 and nome_cat.get(b.sugerir_categoria(it.descricao, "saida")) in INCERTAS]
+            historico = []
+            if duvidas:
+                fats_h = b.listar_faturas()
+                historico = dicas.agrupar_historico(b.listar_lancamentos(), b.itens_fatura([f["id"] for f in fats_h]))
+                historico += [(it.descricao, fat.vencimento, it.valor) for _, _, fat in lidas for it in fat.itens]
+            respostas = perguntar_duvidas(duvidas, cats, "fat_" + hashlib.sha1(
+                "".join(nome for nome, _, _ in lidas).encode()).hexdigest()[:8], historico)
+            if pendentes:
+                st.warning("Falta conferir: " + ", ".join(pendentes) + ". Marque **Conferi** em cada uma para importar.",
+                           icon="🔎")
+            if lidas and st.button(f"Importar {len(lidas)} fatura(s)", type="primary", disabled=bool(pendentes)):
+                with carregando("Importando a fatura…"):
+                    pasta = perfil_atual().extratos
+                    for (k, n), cat in respostas.items():
+                        b.aprender_regra(lidas[k][2].itens[n].descricao, id_saida[cat])
+                    for k, (nome, conteudo, fat) in enumerate(lidas):
+                        destino = importador.arquivar(nome, conteudo, f"{fat.banco} Cartão {fat.cartao}",
+                                                      fat.vencimento.year, fat.vencimento.month, pasta, chave_atual())
+                        b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP),
+                                        categorias=[id_saida.get(respostas.get((k, n))) for n in range(len(fat.itens))])
+                    mudar_iguais({(lidas[k][2].itens[n].descricao, "saida",
+                                   id_saida["Outras despesas"],
+                                   id_saida[cat]) for (k, n), cat in respostas.items()})
+                ultima = max(fat.vencimento for _, _, fat in lidas)
+                definir_periodo(ultima.year, ultima.month)
+                st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que for paga. "
+                           "As compras aparecem na aba **💳 Cartão de crédito** do Painel.", icon="✅")
+                aviso_iguais("fatura")
+                st.page_link(PAGINAS["painel"], label="Ver a fatura no Painel", icon="💳")
+        st.session_state["arquivos_lidos"].add(marca)
 
     salvas = b.listar_faturas()
     if salvas:
@@ -3375,7 +3419,10 @@ def importar_extrato():
         if not enviados:
             return
         arquivos = [(a.name, a.getvalue()) for a in enviados]
-    revisar_extratos(b, arquivos, pasta_extratos)
+    marca, novo = arquivos_novos(arquivos)
+    with carregando("Lendo o extrato…", novo):
+        revisar_extratos(b, arquivos, pasta_extratos)
+    st.session_state["arquivos_lidos"].add(marca)
 
 
 def ler_extratos(b, arquivos):
@@ -3386,7 +3433,7 @@ def ler_extratos(b, arquivos):
     for nome, conteudo in arquivos:
         rotulo = f"**{nome}**: " if len(arquivos) > 1 else ""
         try:
-            extrato = importador.ler_extrato(nome, conteudo, formatos)
+            extrato = ler_extrato_guardado(nome, conteudo, formatos)
         except importador.PrecisaColunas as e:
             ensinar_colunas(b, e, formatos)
             return None
@@ -3535,29 +3582,30 @@ def revisar_extratos(b, arquivos, pasta_extratos):
                     st.error(str(e))
                     return
             conta_de[grupo] = criadas[nome_nova.strip()]
-        # o que a pessoa trocou em relação à sugestão vale também para os lançamentos antigos iguais
-        trocas = Counter()
-        for i, it in itens.items():
-            de = id_cat.get((sugestoes[i], it["tipo"]))
-            if de and de != it["categoria_id"]:
-                trocas[(it["descricao"], it["tipo"], de, it["categoria_id"])] += 1
-        # uma escolha por descrição (a mais usada): a exceção de uma linha só não leva os antigos
-        por_descricao = {}
-        for troca, _ in trocas.most_common():
-            por_descricao.setdefault((importador.normalizar(troca[0]), troca[1]), troca)
-        mudar_iguais(por_descricao.values())
-        total, inicio, guardados = 0, 0, []
-        for n, (nome, conteudo, extrato) in enumerate(lidos):
-            conta_id = conta_de[(extrato.banco, extrato.numero or "")]
-            finais = importador.chave_importacao(extrato.transacoes, conta_id)
-            do_arquivo = [{**itens[inicio + k], "chave": ch} for k, ch in enumerate(finais) if inicio + k in itens]
-            inicio += len(extrato.transacoes)
-            total += b.importar(do_arquivo, origem=extrato.banco, conta_id=conta_id)
-            b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
-                             extrato.saldo_data.isoformat() if extrato.saldo_data else None)
-            ano, mes = extrato.mes_referencia()
-            destino = importador.arquivar(nome, conteudo, extrato.banco, ano, mes, pasta_extratos, chave_atual())
-            guardados.append((ano, mes, destino.relative_to(perfis.PASTA_APP)))
+        with carregando("Importando o extrato…"):
+            # o que a pessoa trocou em relação à sugestão vale também para os lançamentos antigos iguais
+            trocas = Counter()
+            for i, it in itens.items():
+                de = id_cat.get((sugestoes[i], it["tipo"]))
+                if de and de != it["categoria_id"]:
+                    trocas[(it["descricao"], it["tipo"], de, it["categoria_id"])] += 1
+            # uma escolha por descrição (a mais usada): a exceção de uma linha só não leva os antigos
+            por_descricao = {}
+            for troca, _ in trocas.most_common():
+                por_descricao.setdefault((importador.normalizar(troca[0]), troca[1]), troca)
+            mudar_iguais(por_descricao.values())
+            total, inicio, guardados = 0, 0, []
+            for n, (nome, conteudo, extrato) in enumerate(lidos):
+                conta_id = conta_de[(extrato.banco, extrato.numero or "")]
+                finais = importador.chave_importacao(extrato.transacoes, conta_id)
+                do_arquivo = [{**itens[inicio + k], "chave": ch} for k, ch in enumerate(finais) if inicio + k in itens]
+                inicio += len(extrato.transacoes)
+                total += b.importar(do_arquivo, origem=extrato.banco, conta_id=conta_id)
+                b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
+                                 extrato.saldo_data.isoformat() if extrato.saldo_data else None)
+                ano, mes = extrato.mes_referencia()
+                destino = importador.arquivar(nome, conteudo, extrato.banco, ano, mes, pasta_extratos, chave_atual())
+                guardados.append((ano, mes, destino.relative_to(perfis.PASTA_APP)))
         ano, mes, destino = max(guardados)
         definir_periodo(ano, mes)  # as outras páginas já abrem no mês importado
         quando = (f"de {importador.MESES[mes - 1].lower()}/{ano}. O arquivo ficou guardado em {destino}."

@@ -59,7 +59,7 @@ class TelaImportar extends StatelessWidget {
   Future<void> _fatura(BuildContext context) async {
     final a = await _escolher(context, ['pdf', 'csv']);
     if (a == null || !context.mounted) return;
-    final sair = await _carregando(context, () => lerFatura(Uint8List.fromList(a.$2), a.$1));
+    final sair = await _carregando(context, 'Lendo a fatura…', () => lerFatura(Uint8List.fromList(a.$2), a.$1));
     if (sair == null || !context.mounted) return;
     final partes = dividirPorCartao(sair);
     final m = ScaffoldMessenger.of(context);
@@ -106,13 +106,35 @@ class TelaImportar extends StatelessWidget {
   }
 }
 
-Future<T?> _carregando<T>(BuildContext context, Future<T> Function() f) async {
+/// Aviso que cobre a tela enquanto o app lê, separa ou grava.
+class _Aguarde extends StatelessWidget {
+  const _Aguarde(this.texto);
+  final String texto;
+  @override
+  Widget build(BuildContext context) => Center(
+        child: Card(
+          margin: const EdgeInsets.all(32),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const CircularProgressIndicator(),
+              const SizedBox(height: 16),
+              Text(texto, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+              const SizedBox(height: 4),
+              const Text('Aguarde, não feche o app.', textAlign: TextAlign.center),
+            ]),
+          ),
+        ),
+      );
+}
+
+Future<T?> _carregando<T>(BuildContext context, String texto, Future<T> Function() f) async {
   showDialog(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const PopScope(
-          canPop: false, child: Center(child: Card(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator())))));
+      builder: (_) => PopScope(canPop: false, child: _Aguarde(texto)));
   try {
+    await Future<void>.delayed(const Duration(milliseconds: 80)); // o aviso aparece antes do trabalho pesado
     final r = await f();
     if (context.mounted) Navigator.pop(context);
     return r;
@@ -139,7 +161,7 @@ Future<bool> abrirExtrato(BuildContext context, Estado estado, String nome, List
   if (!context.mounted) return false;
   Extrato? ext;
   try {
-    ext = await _carregando(context, () => lerExtrato(nome, dados, formatos));
+    ext = await _carregando(context, 'Lendo o extrato…', () => lerExtrato(nome, dados, formatos));
   } on PrecisaColunas catch (p) {
     if (!context.mounted) return false;
     final mapa = await _ensinarColunas(context, p);
@@ -376,6 +398,13 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   }
 
   Future<void> _importar() async {
+    final n = await _carregando(context, 'Importando o extrato…', _gravar);
+    if (n == null || !mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n == 1 ? '1 lançamento importado.' : '$n lançamentos importados.')));
+    Navigator.pop(context, true);
+  }
+
+  Future<int> _gravar() async {
     final ext = widget.extrato;
     final ts = ext.transacoes;
     final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i]) && !_fora.contains(i)) i];
@@ -409,15 +438,13 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
       final i = escolhas.values.reduce((a, b) => b.length > a.length ? b : a).first;
       await widget.banco.mudarIguais(ts[i].descricao, ts[i].tipo, _sugeridas[i], _cats[i], aprender: _lembrar);
     }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n == 1 ? '1 lançamento importado.' : '$n lançamentos importados.')));
-    Navigator.pop(context, true);
+    return n;
   }
 
   @override
   Widget build(BuildContext context) {
     final ts = widget.extrato.transacoes;
-    if (!_pronto) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (!_pronto) return const Scaffold(body: _Aguarde('Separando por categoria…'));
     final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) i];
     final emOutras = novos.where(_outras).length;
     return Scaffold(
@@ -581,6 +608,11 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
   }
 
   Future<void> _salvar() async {
+    final ok = await _carregando(context, 'Importando a fatura…', _gravar);
+    if (ok == true && mounted) Navigator.pop(context, true);
+  }
+
+  Future<bool> _gravar() async {
     final f = widget.fatura;
     for (final i in _mudou) {
       await widget.banco.mudarIguais(f.itens[i].descricao, 'saida', _sugeridas[i], _cats[i]);
@@ -590,14 +622,14 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
     for (final i in _mudou) {
       if (feitos.add(normalizar(f.itens[i].descricao))) await widget.banco.aprenderRegra(f.itens[i].descricao, _cats[i]);
     }
-    if (mounted) Navigator.pop(context, true);
+    return true;
   }
 
   @override
   Widget build(BuildContext context) {
     final f = widget.fatura;
     final cores = Theme.of(context).colorScheme;
-    if (_cats.length != f.itens.length) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_cats.length != f.itens.length) return const Scaffold(body: _Aguarde('Separando por categoria…'));
     final podeSalvar = !f.generica || _conferi;
     return Scaffold(
       appBar: AppBar(title: Text(widget.parte ?? 'Fatura do cartão')),

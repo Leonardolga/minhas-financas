@@ -1774,7 +1774,7 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
         c1.markdown(f"🔁 **{i['nome']}** · costuma vir neste dia" + (f" · {i['categoria']}" if i["categoria"] else ""))
         c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}** (média)")
     if esperados:
-        st.caption("🔁 = se repete todo mês nos seus extratos (pela média dos 3 meses anteriores). Entra no saldo "
+        st.caption("🔁 = se repete todo mês nos seus extratos (pela média dos 4 meses anteriores). Entra no saldo "
                    "previsto até o lançamento de verdade chegar.")
     if not reais and not previstos and not esperados:
         st.caption("Nada neste dia.")
@@ -1952,6 +1952,10 @@ def pagina_calendario():
                        f"grade_{kp}")
         st.caption("Quadrinhos tracejados = projeção, não aconteceu ainda. Sabe de algo que vai entrar ou sair? "
                    "Clique no dia (ou escolha na lista abaixo) e adicione: a projeção já conta com ele.")
+        if p["grandes"]:
+            fora = ", ".join(f"{g['nome']} ({brl(g['valor'])}, {g['data']:%d/%m})" for g in p["grandes"][:4])
+            st.caption(f"Ficaram de fora por serem compras grandes que não se repetem: {fora}. Se alguma vai "
+                       "acontecer de novo, clique no dia e adicione.".replace("$", "\\$"))
         if p["dia_a_dia"]:
             st.caption(f"Os gastos do dia a dia (cerca de **{brl(p['dia_a_dia'] / len(p['dias']))} por dia**) não "
                        "aparecem em cada quadrinho, mas já estão descontados do saldo.")

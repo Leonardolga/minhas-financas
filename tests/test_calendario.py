@@ -42,8 +42,8 @@ def test_dias_futuros_sem_saldo_e_entre_contas_nao_conta_como_gasto():
 
 
 def test_meses_base_pula_o_mes_de_hoje():
-    assert calendario.meses_base(2027, 1, date(2026, 12, 23)) == [(2026, 9), (2026, 10), (2026, 11)]
-    assert calendario.meses_base(2026, 12, date(2027, 2, 1)) == [(2026, 9), (2026, 10), (2026, 11)]
+    assert calendario.meses_base(2027, 1, date(2026, 12, 23)) == [(2026, 8), (2026, 9), (2026, 10), (2026, 11)]
+    assert calendario.meses_base(2026, 12, date(2027, 2, 1)) == [(2026, 8), (2026, 9), (2026, 10), (2026, 11)]
 
 
 def _tres_meses():
@@ -190,3 +190,30 @@ def test_dia_do_mes_projetado_nao_tem_lancamento_para_editar():
     assert reais == []
     assert [i["nome"] for i in meus] == ["Presente"]
     assert len(repetem) == 1 and "id" not in repetem[0]
+
+
+def test_salario_em_duas_partes_com_nome_que_muda():
+    import calendario
+
+    def sal(mes, dia, valor, nome):
+        return {"data": date(2026, mes, dia), "descricao": f"SALÁRIO ACME {nome}", "valor": valor,
+                "tipo": "entrada", "categoria": "Salário"}
+
+    lancs = [sal(9, 4, 2500.0, "BR TECNOLOGIA DIGITAL"), sal(9, 18, 1900.0, "BR TECNOLOGIA DIGITAL"),
+             sal(10, 6, 2500.0, "BR TECNOLOGIA DIGITAL"), sal(10, 20, 1900.0, "BRASIL TECNOLOGIA DIGI"),
+             sal(11, 6, 2500.0, "BRASIL TECNOLOGIA DIGI"), sal(11, 19, 1900.0, "BRASIL TECNOLOGIA DIGI")]
+    p = calendario.projecao(lancs, 2027, 1, date(2026, 12, 23))
+    assert [(r["dia"], r["valor"]) for r in p["recorrentes"]] == [(6, 2500.0), (19, 1900.0)]
+    # o 13º (uma vez só, em dezembro) não vira padrão
+    lancs += [sal(12, 4, 2500.0, "BRASIL"), sal(12, 18, 1949.0, "BRASIL"), sal(12, 18, 1900.0, "BRASIL")]
+    p = calendario.projecao(lancs, 2027, 1, date(2027, 1, 2))
+    assert [r["valor"] for r in p["recorrentes"]] == [2500.0, 1900.0]
+
+
+def test_compra_grande_que_nao_se_repete_fica_fora_do_dia_a_dia():
+    import calendario
+    lancs = [{"data": date(2026, m, 8), "descricao": nome, "valor": v, "tipo": "saida", "categoria": "Outras despesas"}
+             for m, nome, v in ((9, "PADARIA", 40.0), (10, "LANCHE", 60.0), (11, "CONSERTO", 2500.0))]
+    p = calendario.projecao(lancs, 2027, 1, date(2026, 12, 23))
+    assert [g["valor"] for g in p["grandes"]] == [2500.0]
+    assert p["dia_a_dia"] == round(100 / 3, 2)

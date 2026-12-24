@@ -63,8 +63,8 @@ void main() {
   });
 
   test('meses de base pulam o mês de hoje', () {
-    expect(mesesBase(2027, 1, DateTime(2026, 12, 23)), [(2026, 9), (2026, 10), (2026, 11)]);
-    expect(mesesBase(2026, 12, DateTime(2027, 2, 1)), [(2026, 9), (2026, 10), (2026, 11)]);
+    expect(mesesBase(2027, 1, DateTime(2026, 12, 23)), [(2026, 8), (2026, 9), (2026, 10), (2026, 11)]);
+    expect(mesesBase(2026, 12, DateTime(2027, 2, 1)), [(2026, 8), (2026, 9), (2026, 10), (2026, 11)]);
   });
 
   test('projeção põe cada conta no dia e separa fixa de variável', () {
@@ -173,5 +173,20 @@ void main() {
     ls.add(L(DateTime(2026, 12, 20), 'PIX ENVIADO FULANO', 100, cat: 'PIX', pessoa: 'Fulano'));
     expect(esperadosDoMes(ls, 2026, 12, hoje), isEmpty);
     expect(esperadosDoMes(ls, 2026, 11, hoje), isEmpty);
+  });
+
+  test('salário em duas partes com nome que muda; compra grande fica fora do dia a dia', () {
+    Lancamento sal(int m, int d, double v, String nome) =>
+        L(DateTime(2026, m, d), 'SALÁRIO ACME $nome', v, tipo: 'entrada', cat: 'Salário');
+    final ls = [
+      sal(9, 4, 2500, 'BR TECNOLOGIA'), sal(9, 18, 1900, 'BR TECNOLOGIA'),
+      sal(10, 6, 2500, 'BR TECNOLOGIA'), sal(10, 20, 1900, 'BRASIL TECNOLOGIA'),
+      sal(11, 6, 2500, 'BRASIL TECNOLOGIA'), sal(11, 19, 1900, 'BRASIL TECNOLOGIA'),
+      L(DateTime(2026, 9, 8), 'PADARIA', 40), L(DateTime(2026, 10, 8), 'LANCHE', 60),
+      L(DateTime(2026, 11, 30), 'CONSERTO', 2500),
+    ];
+    final p = projecao(ls, 2027, 1, DateTime(2026, 12, 23))!;
+    expect([for (final r in p.recorrentes) (r.dia, r.valor)], [(6, 2500.0), (19, 1900.0)]);
+    expect([for (final l in p.grandes) l.valor], [2500.0]);
   });
 }

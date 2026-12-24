@@ -117,7 +117,10 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
 }
 
 /// Os [n] meses antes de (ano, mes) usados na projeção, pulando o mês de hoje e os seguintes.
-List<(int, int)> mesesBase(int ano, int mes, DateTime hoje, {int n = 3}) {
+// A projeção olha 4 meses: com os dados de teste, errou menos que com 3 ou 6.
+const mesesDaProjecao = 4;
+
+List<(int, int)> mesesBase(int ano, int mes, DateTime hoje, {int n = mesesDaProjecao}) {
   final out = <(int, int)>[];
   for (var k = 1; k <= n + 24 && out.length < n; k++) {
     final d = DateTime(ano, mes - k, 1);
@@ -147,10 +150,12 @@ class Projecao {
   final double entradas, fixas, variaveisRecorrentes, diaADia, poupanca, outrasEntradasMedia;
   final double saldoInicio, saldoFim;
   final List<(String, double)> diaADiaPorCategoria;
+  final List<Lancamento> grandes; // compras grandes que não se repetem (fora da média do dia a dia)
   final (DateTime, double)? menor;
   final DateTime? negativoEm;
   const Projecao(this.ano, this.mes, this.base, this.dias, this.recorrentes,
       {this.postos = const [],
+      this.grandes = const [],
       required this.entradas, required this.fixas, required this.variaveisRecorrentes, required this.diaADia,
       required this.poupanca, required this.outrasEntradasMedia, required this.saldoInicio,
       required this.saldoFim, required this.diaADiaPorCategoria, this.menor, this.negativoEm});
@@ -167,7 +172,27 @@ double _mediana(List<num> v) {
 String _chave(Lancamento l) {
   final c = chaveRecorrente(Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? ''));
   if (c.startsWith('PESSOA ') || c.isEmpty) return c;
-  return c.replaceAll(RegExp(r'[^A-Z ]'), ' ').split(' ').where((p) => p.length > 1).take(3).join(' ');
+  final palavras = c.replaceAll(RegExp(r'[^A-Z ]'), ' ').split(' ').where((p) => p.length > 1).toList();
+  // no salário vale o primeiro nome do empregador: o banco escreve o resto de jeitos diferentes
+  if (l.tipo == 'entrada' && l.categoria == 'Salário') {
+    final nome = palavras.where((p) => p != 'SALARIO');
+    if (nome.isNotEmpty) return 'SALARIO ${nome.first}';
+  }
+  return palavras.take(3).join(' ');
+}
+
+/// Separa o que entra mais de uma vez por mês em épocas diferentes (ex.: salário no começo e no meio do mês).
+List<List<Lancamento>> _porEpocaDoMes(List<Lancamento> itens, {int folga = 6}) {
+  if ({for (final l in itens) (l.data.year, l.data.month)}.length == itens.length) return [itens];
+  final grupos = <List<Lancamento>>[];
+  for (final l in [...itens]..sort((a, b) => a.data.day.compareTo(b.data.day))) {
+    if (grupos.isNotEmpty && l.data.day - grupos.last.last.data.day <= folga) {
+      grupos.last.add(l);
+    } else {
+      grupos.add([l]);
+    }
+  }
+  return grupos;
 }
 
 String _maisComum(List<Lancamento> itens) {
@@ -187,7 +212,7 @@ String _grupoSaida(String categoria, bool estavel, Set<String> fixas) {
 
 /// Projeção de (ano, mes) pelos [n] meses anteriores completos (veja calendario.projecao no PC).
 Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
-    {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = 3, List<Previsto> previstos = const []}) {
+    {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = mesesDaProjecao, List<Previsto> previstos = const []}) {
   final base = mesesBase(ano, mes, hoje, n: n).toSet();
   final ls = lancs.where((l) => base.contains((l.data.year, l.data.month)) && !l.interna).toList();
   final comDados = {for (final l in ls) (l.data.year, l.data.month)}.toList()
@@ -204,7 +229,14 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   ContaPrevista contaPrevista(String tipo, Map<(int, int), List<Lancamento>> porMes) {
     final itens = [for (final v in porMes.values) ...v];
     final somas = [for (final v in porMes.values) v.fold(0.0, (a, l) => a + l.valor)];
-    final valor = _mediana(somas);
+    var valor = _mediana(somas);
+    if (tipo == 'entrada' && itens.every((l) => l.categoria == 'Salário')) {
+      // salário muda com aumento: valem os 3 meses mais recentes
+      final meses = porMes.keys.toList()..sort((a, b) => (a.$1 * 12 + a.$2).compareTo(b.$1 * 12 + b.$2));
+      valor = _mediana([
+        for (final m in meses.skip(meses.length > 3 ? meses.length - 3 : 0)) porMes[m]!.fold(0.0, (a, l) => a + l.valor)
+      ]);
+    }
     final estavel = somas.every((s) => (s - valor).abs() <= valor * _estavel);
     final dia = _mediana([for (final l in itens) l.data.day]).round().clamp(1, nDias);
     final categoria = _maisComum(itens);
@@ -221,8 +253,11 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
 
   final recorrentes = <ContaPrevista>[];
   final soltasSaida = <Lancamento>[], soltasEntrada = <Lancamento>[];
-  grupos.forEach((k, itens) {
-    final (tipo, chave) = k;
+  final separados = [
+    for (final e in grupos.entries)
+      for (final parte in (e.key.$1 == 'entrada' ? _porEpocaDoMes(e.value) : [e.value])) (e.key.$1, e.key.$2, parte)
+  ];
+  for (final (tipo, chave, itens) in separados) {
     final porMes = <(int, int), List<Lancamento>>{};
     for (final l in itens) {
       porMes.putIfAbsent((l.data.year, l.data.month), () => []).add(l);
@@ -239,7 +274,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     }
     if (chave.isEmpty || porMes.length < 2 || partes == 0) {
       (tipo == 'entrada' ? soltasEntrada : soltasSaida).addAll(itens);
-      return;
+      continue;
     }
     for (var i = 0; i < partes; i++) {
       recorrentes.add(contaPrevista(tipo, {
@@ -247,13 +282,18 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
           e.key: partes > 1 ? [([...e.value]..sort((a, b) => a.data.compareTo(b.data)))[i]] : e.value
       }));
     }
-  });
+  }
   recorrentes.sort((a, b) => a.dia != b.dia
       ? a.dia.compareTo(b.dia)
       : a.tipo != b.tipo
           ? (a.tipo == 'entrada' ? -1 : 1)
           : b.valor.compareTo(a.valor));
 
+  // compra grande que não se repete não é "dia a dia": fica de fora
+  final valores = [for (final l in soltasSaida) l.valor];
+  final corte = valores.isEmpty ? 0.0 : (4 * _mediana(valores) > 500 ? 4 * _mediana(valores) : 500.0);
+  final grandes = soltasSaida.where((l) => l.valor > corte).toList()..sort((a, b) => b.valor.compareTo(a.valor));
+  soltasSaida.removeWhere((l) => l.valor > corte);
   final diaADia = soltasSaida.fold(0.0, (a, l) => a + l.valor) / nMeses;
   final porCat = <String, double>{};
   for (final l in soltasSaida) {
@@ -284,6 +324,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   final postosEnt = postos.where((p) => p.tipo == 'entrada').fold(0.0, (a, p) => a + p.valor);
   return Projecao(ano, mes, comDados, dias, recorrentes,
       postos: postos,
+      grandes: grandes,
       entradas: _r(soma('entrada') + postosEnt),
       fixas: soma('fixa'),
       variaveisRecorrentes: soma('variavel'),
@@ -299,7 +340,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
 }
 
 /// Junta o que o calendário precisa do banco: o mês escolhido e a projeção do seguinte.
-/// No mês de hoje: o que costuma entrar ou sair todo mês (pelos 3 meses anteriores), cai depois de hoje
+/// No mês de hoje: o que costuma entrar ou sair todo mês (pelos 4 meses anteriores), cai depois de hoje
 /// e ainda não veio. Entra no saldo previsto dos dias que não chegaram (ex.: o PIX de todo fim de mês).
 List<Previsto> esperadosDoMes(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     {Set<String> categoriasFixas = fixasPadrao}) {

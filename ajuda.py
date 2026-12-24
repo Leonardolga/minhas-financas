@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 17
+TOUR_VERSAO = 18
 NOVIDADES = (
+    "- **🔮 Projeção mais certeira**: olha 4 meses, separa o salário pago em duas partes e deixa de fora compra "
+    "grande que não se repete.\n"
     "- **📅 Calendário mais claro**: quadrinhos maiores, ▲ verde para o que entrou, ▼ vermelho para o que saiu e "
     "o saldo identificado, com legenda.\n"
     "- **⚡ Mais rápido** para quem tem muitos meses importados.\n"
@@ -169,8 +171,8 @@ PAGINAS = {
         "e na projeção, mas não nos totais do mês.",
         "O saldo de verdade aparece quando o extrato tem o saldo do banco (OFX ou PDF do Banco do Brasil). "
         "Sem ele, o mês começa com o saldo final do mês anterior (tudo o que entrou menos tudo o que saiu antes).",
-        "A aba **Projeção** usa os 3 meses anteriores: as contas que se repetem caem no dia de costume e o "
-        "resto entra pela média.",
+        "A aba **Projeção** usa os 4 meses anteriores: as contas que se repetem caem no dia de costume e o "
+        "resto entra pela média (compra grande que não se repete fica de fora).",
         "🔒 **Fixa** = valor quase igual todo mês. 🔀 **Variável** = se repete, mas o valor muda (como a fatura "
         "do cartão), ou é gasto do dia a dia.",
     ]),
@@ -313,7 +315,7 @@ FAQ = [
      "ou adicionar lançamentos. Em dias que ainda não chegaram, o que você adiciona fica como **previsto** e já "
      "entra no saldo e na projeção."),
     ("Planejar", "Como o app projeta o próximo mês?",
-     "Na aba **🔮 Projeção** do Calendário, o app olha os 3 meses completos anteriores. O que se repete todo mês "
+     "Na aba **🔮 Projeção** do Calendário, o app olha os 4 meses completos anteriores. O que se repete todo mês "
      "(salário, aluguel, internet, fatura) cai no dia de costume, pelo valor do meio. O resto dos gastos entra "
      "pela média, um pouco por dia. Cada conta vem marcada como 🔒 **Fixa** (valor quase igual) ou 🔀 "
      "**Variável** (o valor muda). Se o saldo previsto ficar negativo, aparece um aviso com o dia."),

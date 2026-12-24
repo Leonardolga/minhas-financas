@@ -26,7 +26,7 @@ String curtoCal(double v) {
 }
 
 /// Os dias do mês com o que entrou e saiu e o saldo da conta (verde/vermelho),
-/// mais a projeção do mês seguinte pelos 3 meses anteriores.
+/// mais a projeção do mês seguinte pelos 4 meses anteriores.
 class TelaCalendario extends StatefulWidget {
   const TelaCalendario({super.key});
   @override
@@ -189,7 +189,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         leading: Text(p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
         title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
         subtitle: Text(p.esperado
-            ? 'Costuma vir neste dia (média dos 3 meses anteriores) · ainda não veio'
+            ? 'Costuma vir neste dia (média dos 4 meses anteriores) · ainda não veio'
             : 'Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
         trailing: Text(brl(p.comSinal),
             style: TextStyle(fontWeight: FontWeight.w600, color: p.tipo == 'entrada' ? corEntrada(context) : null)),
@@ -338,6 +338,15 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         const SizedBox(height: 4),
         _botaoAdicionar(context, _dia!, real: false),
       ],
+      if (p.grandes.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text(
+              'Ficaram de fora por serem compras grandes que não se repetem: '
+              '${p.grandes.take(4).map((l) => '${nomeCurto(l.descricao)} (${brl(l.valor)}, ${_dm(l.data)})').join(', ')}. '
+              'Se alguma vai acontecer de novo, toque no dia e adicione.',
+              style: tema.bodySmall),
+        ),
       const SizedBox(height: 12),
       Text('O que deve cair em cada dia', style: tema.titleMedium),
       Text('🔒 Fixa: quase o mesmo valor todo mês. 🔀 Variável: se repete, mas o valor muda.', style: tema.bodySmall),

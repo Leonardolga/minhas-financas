@@ -10,6 +10,10 @@ from insights import (CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPR
 ESTAVEL = 0.15  # valor que varia até 15% de um mês para o outro conta como "mesmo valor"
 
 
+# A projeção olha 4 meses: com os dados de teste, errou menos que com 3 ou 6.
+MESES_BASE = 4
+
+
 def _sinal(l):
     return float(l["valor"]) if l["tipo"] == "entrada" else -float(l["valor"])
 
@@ -53,7 +57,7 @@ def _item_previsto(p):
     return item
 
 
-def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, n=3):
+def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, n=MESES_BASE):
     """No mês de hoje: o que costuma entrar ou sair todo mês (pelos `n` meses anteriores) e ainda não veio.
     Só os que costumam cair depois de hoje (o que era para ter vindo e não veio pode ter mudado de nome
     ou não vir mais). Cada um cai no dia de costume e conta no saldo previsto. Ex.: o PIX que a pessoa faz
@@ -69,7 +73,7 @@ def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO,
     feitos = {}
     for l in lancamentos:
         if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna"):
-            k = (l["tipo"], _chave_recorrente(l["descricao"], l.get("pessoa") or ""))
+            k = (l["tipo"], _chave(l))
             feitos[k] = feitos.get(k, 0) + 1
     out, vistos = [], {}
     for r in p["recorrentes"]:  # já vêm em ordem de dia
@@ -159,7 +163,7 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
             "entradas": round(tot_ent, 2), "saidas": round(tot_sai, 2)}
 
 
-def meses_base(ano, mes, hoje, n=3):
+def meses_base(ano, mes, hoje, n=MESES_BASE):
     """Os n meses antes de (ano, mes) usados na projeção, pulando o mês de hoje e os seguintes
     (mês pela metade puxaria a média para baixo). Do mais antigo ao mais recente."""
     out = []
@@ -181,13 +185,40 @@ def _grupo_saida(categoria, estavel, categorias_fixas):
     return "fixa" if estavel else "variavel"
 
 
-def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=3, previstos=()):
+def _chave(l):
+    """Como a projeção reconhece a mesma conta em meses diferentes. No salário vale o primeiro nome do
+    empregador: o banco escreve o resto de jeitos diferentes ("BR TECNOLOGIA", "BRASIL TECNOLOGIA")."""
+    chave = _chave_recorrente(l["descricao"], l.get("pessoa") or "")
+    if l["tipo"] == "entrada" and l.get("categoria") == "Salário":
+        palavras = [p for p in chave.split() if p != "SALARIO"]
+        if palavras:
+            return "SALARIO " + palavras[0]
+    return chave
+
+
+def _por_epoca_do_mes(itens, folga=6):
+    """Separa o que entra mais de uma vez por mês em épocas diferentes (ex.: salário no começo e no meio do
+    mês). Cada grupo tem os dias próximos entre si."""
+    meses = [(_data(l).year, _data(l).month) for l in itens]
+    if len(meses) == len(set(meses)):
+        return [itens]
+    grupos = []
+    for l in sorted(itens, key=lambda l: _data(l).day):
+        if grupos and _data(l).day - _data(grupos[-1][-1]).day <= folga:
+            grupos[-1].append(l)
+        else:
+            grupos.append([l])
+    return grupos
+
+
+def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=MESES_BASE, previstos=()):
     """Projeção de (ano, mes) pelos `n` meses anteriores completos.
 
     - O que se repete (mesmo nome em pelo menos 2 dos meses, uma vez por mês) cai no dia de costume,
       pelo valor mediano. Saída marcada como "fixa" (categoria fixa ou mesmo valor todo mês),
       "variavel" (se repete mas o valor muda, como a fatura do cartão) ou "poupanca".
-    - O resto dos gastos (dia a dia) entra pela média mensal, espalhado igual pelos dias.
+    - O resto dos gastos (dia a dia) entra pela média mensal, espalhado igual pelos dias. Compra bem maior
+      que o normal e que não se repete fica de fora (vem em "grandes").
     - Entradas que não se repetem ficam de fora (não dá para contar com elas).
     - O que a pessoa pôs no calendário para o mês (previstos) entra no dia escolhido, grupo "previsto".
     Devolve None se não há nenhum lançamento nos meses de base."""
@@ -201,7 +232,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
 
     grupos = {}
     for l in ls:
-        chave = _chave_recorrente(l["descricao"], l.get("pessoa") or "")
+        chave = _chave(l)
         grupos.setdefault((l["tipo"], chave), []).append(l)
 
     def conta_prevista(tipo, por_mes):
@@ -209,6 +240,9 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         itens = [l for v in por_mes.values() for l in v]
         somas = [sum(float(l["valor"]) for l in v) for v in por_mes.values()]
         valor = statistics.median(somas)
+        if tipo == "entrada" and all(l.get("categoria") == "Salário" for l in itens):
+            # salário muda com aumento: valem os 3 meses mais recentes
+            valor = statistics.median(sum(float(l["valor"]) for l in por_mes[m]) for m in sorted(por_mes)[-3:])
         estavel = all(abs(s - valor) <= valor * ESTAVEL for s in somas)
         dia = min(n_dias, max(1, round(statistics.median(_data(l).day for l in itens))))
         cats = [l.get("categoria", "") for l in itens]
@@ -217,13 +251,15 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         nome = f"PIX para {ultimo['pessoa']}" if tipo == "saida" and ultimo.get("pessoa") else \
             (f"PIX de {ultimo['pessoa']}" if ultimo.get("pessoa") else nome_exibicao(ultimo["descricao"]))
         return {"dia": dia, "nome": nome, "categoria": categoria, "valor": round(valor, 2), "tipo": tipo,
-                "chave": _chave_recorrente(ultimo["descricao"], ultimo.get("pessoa") or ""),
+                "chave": _chave(ultimo),
                 "grupo": "entrada" if tipo == "entrada" else _grupo_saida(categoria, estavel, categorias_fixas),
                 "estavel": estavel, "meses": len(por_mes), "de_meses": n_meses,
                 "minimo": round(min(somas), 2), "maximo": round(max(somas), 2)}
 
     recorrentes, soltas_saida, soltas_entrada = [], [], []
-    for (tipo, chave), itens in grupos.items():
+    separados = [(tipo, chave, parte) for (tipo, chave), todos in grupos.items()
+                 for parte in (_por_epoca_do_mes(todos) if tipo == "entrada" else [todos])]
+    for tipo, chave, itens in separados:
         por_mes = {}
         for l in itens:
             por_mes.setdefault((_data(l).year, _data(l).month), []).append(l)
@@ -245,6 +281,11 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                                                      for m, v in por_mes.items()}))
     recorrentes.sort(key=lambda r: (r["dia"], r["tipo"] != "entrada", -r["valor"]))
 
+    # compra grande que não se repete (um conserto, uma entrada de algo) não é "dia a dia": fica de fora
+    valores = [float(l["valor"]) for l in soltas_saida]
+    corte = max(500.0, 4 * statistics.median(valores)) if valores else 0.0
+    grandes = sorted((l for l in soltas_saida if float(l["valor"]) > corte), key=lambda l: -float(l["valor"]))
+    soltas_saida = [l for l in soltas_saida if float(l["valor"]) <= corte]
     dia_a_dia = sum(float(l["valor"]) for l in soltas_saida) / n_meses
     por_cat = {}
     for l in soltas_saida:
@@ -277,6 +318,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     entradas = round(soma("entrada") + prev_ent, 2)
     var_recorrente = soma("variavel")
     return {
+        "grandes": [{"data": _data(l), "nome": nome_exibicao(l["descricao"]), "valor": float(l["valor"])}
+                    for l in grandes],
         "ano": ano, "mes": mes, "base": com_dados, "dias": dias, "recorrentes": recorrentes,
         "entradas": entradas, "fixas": soma("fixa"), "variaveis_recorrentes": var_recorrente,
         "dia_a_dia": round(dia_a_dia, 2), "variaveis": round(var_recorrente + dia_a_dia, 2),

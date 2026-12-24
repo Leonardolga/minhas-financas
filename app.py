@@ -2046,7 +2046,7 @@ def pagina_calendario():
     with aba_prox:
         inicio = cal["saldo_previsto_fim"]
         p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
-                                previstos=previstos)
+                                previstos=previstos, so_recentes=True)
         if p is None:
             st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
                     "antes dele.", icon="🔮")
@@ -2076,6 +2076,8 @@ def pagina_calendario():
                        f"grade_{kp}")
         st.caption("Quadrinhos tracejados = projeção, não aconteceu ainda. Sabe de algo que vai entrar ou sair? "
                    "Clique no dia (ou escolha na lista abaixo) e adicione: a projeção já conta com ele.")
+        if p["sugestoes"]:
+            sugestoes_da_projecao(b, p["sugestoes"], prox_a, prox_m)
         if p["grandes"]:
             fora = ", ".join(f"{g['nome']} ({brl(g['valor'])}, {g['data']:%d/%m})" for g in p["grandes"][:4])
             st.caption(f"Ficaram de fora por serem compras grandes que não se repetem: {fora}. Se alguma vai "
@@ -2106,6 +2108,26 @@ def pagina_calendario():
         if p["outras_entradas_media"]:
             st.caption(f"Ficaram de fora {brl(p['outras_entradas_media'])} por mês, em média, de entradas que "
                        "não se repetem.")
+
+
+def sugestoes_da_projecao(b, sugestoes, ano, mes):
+    """Despesas que se repetiam mas não vieram nos 2 últimos meses: ficam fora, a pessoa inclui se quiser."""
+    total = sum(r["valor"] for r in sugestoes)
+    titulo = f"💡 Sugestões fora da projeção: {len(sugestoes)} ({brl(total)})".replace("$", "\\$")
+    with st.expander(titulo):
+        st.caption("Já se repetiram, mas não vieram nos 2 últimos meses, então não entram nas contas. "
+                   "Marque o que vai acontecer de novo e clique em incluir.")
+        tab = pd.DataFrame({"Incluir": False, "Dia": [r["dia"] for r in sugestoes],
+                            "Conta": [r["nome"] for r in sugestoes], "Valor": [r["valor"] for r in sugestoes],
+                            "Veio em": [f"{r['meses']} de {r['de_meses']} meses" for r in sugestoes]})
+        editada = st.data_editor(em_reais(tab, ["Valor"]), hide_index=True, width="stretch",
+                                 disabled=["Dia", "Conta", "Valor", "Veio em"], key=f"sugestoes_{ano}_{mes}_{len(tab)}")
+        escolhidas = [r for r, sim in zip(sugestoes, editada["Incluir"]) if sim]
+        if st.button("Incluir na projeção", disabled=not escolhidas, key=f"incluir_sug_{ano}_{mes}"):
+            for r in escolhidas:
+                b.salvar_previsto(date(ano, mes, r["dia"]), r["nome"], r["valor"], "saida", r["categoria"],
+                                  conta_filtro())
+            st.rerun()
 
 
 def pagina_calculadora():

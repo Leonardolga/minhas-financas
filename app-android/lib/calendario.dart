@@ -153,12 +153,14 @@ class Projecao {
   final double entradas, fixas, variaveisRecorrentes, diaADia, poupanca, outrasEntradasMedia;
   final double saldoInicio, saldoFim;
   final List<(String, double)> diaADiaPorCategoria;
+  final List<ContaPrevista> sugestoes; // não vieram nos 2 últimos meses (fora dos totais)
   final List<Lancamento> grandes; // compras grandes que não se repetem (fora da média do dia a dia)
   final (DateTime, double)? menor;
   final DateTime? negativoEm;
   const Projecao(this.ano, this.mes, this.base, this.dias, this.recorrentes,
       {this.postos = const [],
       this.grandes = const [],
+      this.sugestoes = const [],
       required this.entradas, required this.fixas, required this.variaveisRecorrentes, required this.diaADia,
       required this.poupanca, required this.outrasEntradasMedia, required this.saldoInicio,
       required this.saldoFim, required this.diaADiaPorCategoria, this.menor, this.negativoEm});
@@ -224,7 +226,7 @@ String _grupoSaida(String categoria, bool estavel, Set<String> fixas) {
 
 /// Projeção de (ano, mes) pelos [n] meses anteriores completos (veja calendario.projecao no PC).
 Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
-    {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = mesesDaProjecao, List<Previsto> previstos = const []}) {
+    {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = mesesDaProjecao, List<Previsto> previstos = const [], bool soRecentes = false}) {
   final base = mesesBase(ano, mes, hoje, n: n).toSet();
   final ls = lancs.where((l) => base.contains((l.data.year, l.data.month)) && !l.interna).toList();
   final comDados = {for (final l in ls) (l.data.year, l.data.month)}.toList()
@@ -268,6 +270,13 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
 
   final recorrentes = <ContaPrevista>[];
   final soltasSaida = <Lancamento>[], soltasEntrada = <Lancamento>[];
+  // so_recentes: despesa que não veio nos 2 últimos meses fica fora e vira sugestão
+  final sugestoes = <ContaPrevista>[];
+  final ultimos = comDados.sublist(comDados.length > 2 ? comDados.length - 2 : 0);
+  final agora = {
+    for (final l in lancs)
+      if ((l.data.year, l.data.month) == (hoje.year, hoje.month) && l.tipo == 'saida' && !l.interna) _chave(l)
+  };
   final rotina = _rotina(ls);
   final separados = <(String, String, List<Lancamento>, bool)>[];
   final extras = <Lancamento>[];
@@ -307,10 +316,13 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       continue;
     }
     for (var i = 0; i < partes; i++) {
-      recorrentes.add(contaPrevista(tipo, {
+      final conta = contaPrevista(tipo, {
         for (final e in porMes.entries)
           e.key: partes > 1 ? [([...e.value]..sort((a, b) => a.data.compareTo(b.data)))[i]] : e.value
-      }, ehDoMes ? 'fixa' : null));
+      }, ehDoMes ? 'fixa' : null);
+      final veio = porMes.containsKey(ultimos.last) &&
+          (marcada || porMes.containsKey(ultimos.first) || agora.contains(chave));
+      (soRecentes && tipo == 'saida' && ultimos.length == 2 && !veio ? sugestoes : recorrentes).add(conta);
     }
   }
   recorrentes.sort((a, b) => a.dia != b.dia
@@ -335,7 +347,8 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       for (final m in comDados)
         ls.where((l) => l.tipo == 'saida' && (l.data.year, l.data.month) == m).fold<double>(0, (a, l) => a + l.valor)
     ]);
-    final falta = tipico - recorrentes.where((r) => r.tipo == 'saida').fold<double>(0, (a, r) => a + r.valor);
+    // o que virou sugestão não pode voltar pelo dia a dia
+    final falta = tipico - [...recorrentes, ...sugestoes].where((r) => r.tipo == 'saida').fold<double>(0, (a, r) => a + r.valor);
     final resto = falta > 0 ? falta : 0.0;
     if (diaADia > 0) {
       porCat.updateAll((c, v) => v * resto / diaADia);
@@ -346,6 +359,10 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   }
   final porDiaVar = diaADia / nDias;
   final postos = [for (final p in previstos) if (p.data.year == ano && p.data.month == mes) p];
+
+  final anotados = {for (final p in postos) p.descricao.toLowerCase()};
+  sugestoes.removeWhere((r) => anotados.contains(r.nome.toLowerCase()));
+  sugestoes.sort((a, b) => a.dia != b.dia ? a.dia.compareTo(b.dia) : b.valor.compareTo(a.valor));
 
   var saldo = saldoInicio;
   final dias = <DiaCalendario>[];
@@ -369,6 +386,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   final postosEnt = postos.where((p) => p.tipo == 'entrada').fold(0.0, (a, p) => a + p.valor);
   return Projecao(ano, mes, comDados, dias, recorrentes,
       postos: postos,
+      sugestoes: sugestoes,
       grandes: grandes,
       entradas: _r(soma('entrada') + postosEnt),
       fixas: soma('fixa'),
@@ -542,6 +560,6 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
   final esperados = ajustarEsperados(esperadosDoMes(lancs, ano, mes, h), tirados, valores);
   final cal = diasDoMes(lancs, ano, mes, contas, hoje: h, previstos: [...prev, ...esperados]);
   final prox = DateTime(ano, mes + 1, 1);
-  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: prev);
+  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: prev, soRecentes: true);
   return (cal, p);
 }

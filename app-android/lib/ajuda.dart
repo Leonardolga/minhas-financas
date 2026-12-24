@@ -60,7 +60,7 @@ const perguntas = [
       'Em Calendário › Projeção, o app olha os 6 meses completos anteriores. O que se repete todo mês (salário, '
           'aluguel, internet, fatura) cai no dia certo: dia fixo, dia útil ou dia da semana (como a 2ª terça). O dia a dia completa o que você costuma gastar num mês. '
           'Cada conta vem marcada como 🔒 Fixa (quase o mesmo valor) ou 🔀 Variável (o valor muda). Se o saldo '
-          'previsto ficar negativo, aparece um aviso com o dia.'),
+          'previsto ficar negativo, aparece um aviso com o dia. Despesa que não veio nos 2 últimos meses fica fora e aparece em 💡 Sugestões, para incluir se quiser.'),
   ('Como importo a fatura do cartão?',
       'Importe o PDF da fatura pelo mesmo botão. As do Itaú e do Nubank são lidas direto. De outros bancos, confira a soma com '
           'o total da fatura e marque "Conferi" antes de importar. Fatura em CSV do Nubank, Inter, C6 e XP também '

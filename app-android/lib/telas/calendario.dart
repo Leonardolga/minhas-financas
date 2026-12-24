@@ -295,6 +295,37 @@ class _TelaCalendarioState extends State<TelaCalendario> {
     }
   }
 
+  /// Despesas que se repetiam mas não vieram nos 2 últimos meses: ficam fora, a pessoa inclui se quiser.
+  Widget _sugestoes(BuildContext context, Projecao p) {
+    final e = EstadoScope.of(context);
+    final total = p.sugestoes.fold<double>(0, (a, r) => a + r.valor);
+    return Card(
+      margin: const EdgeInsets.only(top: 8),
+      child: ExpansionTile(
+        shape: const Border(),
+        title: Text('💡 Sugestões fora da projeção: ${p.sugestoes.length} (${brl(total)})'),
+        subtitle: const Text('Não vieram nos 2 últimos meses. Inclua o que vai acontecer de novo.'),
+        children: [
+          for (final r in p.sugestoes)
+            ListTile(
+              dense: true,
+              title: Text(r.nome, maxLines: 2, overflow: TextOverflow.ellipsis),
+              subtitle: Text('Dia ${r.dia} · ${brl(r.valor)} · veio em ${r.meses} de ${r.deMeses} meses'),
+              trailing: TextButton(
+                onPressed: () async {
+                  await e.banco.salvarPrevisto(Previsto(
+                      data: DateTime(p.ano, p.mes, r.dia), descricao: r.nome, valor: r.valor, tipo: 'saida',
+                      categoria: r.categoria, contaId: e.contaId));
+                  e.mudou();
+                },
+                child: const Text('Incluir'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   List<Widget> _proj(BuildContext context, MesCalendario cal, Projecao? p) {
     if (p == null) {
       return [
@@ -338,6 +369,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         const SizedBox(height: 4),
         _botaoAdicionar(context, _dia!, real: false),
       ],
+      if (p.sugestoes.isNotEmpty) _sugestoes(context, p),
       if (p.grandes.isNotEmpty)
         Padding(
           padding: const EdgeInsets.only(top: 6),

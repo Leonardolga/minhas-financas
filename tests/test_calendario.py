@@ -279,3 +279,23 @@ def test_falta_pagar_lista_o_que_falta_e_respeita_os_ajustes():
                                ajustes={"tirados": [chave], "valores": {outra: 150}})
     assert f["total"] == 450
     assert calendario.falta_pagar(ls, 2026, 11, date(2026, 12, 18)) is None
+
+
+def test_despesa_que_nao_veio_nos_dois_ultimos_meses_vira_sugestao():
+    def saida(mes, dia, desc, valor):
+        return {"data": date(2026, mes, dia), "descricao": desc, "valor": valor, "tipo": "saida",
+                "categoria": "Lazer", "interna": 0}
+    ls = [saida(m, 5, "CLUBE INVENTADO", 90.0) for m in (1, 2, 3)]
+    ls += [saida(m, 8, "ACADEMIA INVENTADA", 100.0) for m in (1, 2, 3, 4)]
+    ls += [saida(m, 9, "CURSO INVENTADO", 50.0) for m in (1, 2, 4)]  # só um dos 2 últimos
+    p = calendario.projecao(ls, 2026, 5, date(2026, 5, 2), so_recentes=True)
+    assert [r["nome"].upper() for r in p["recorrentes"]] == ["ACADEMIA INVENTADA"]
+    assert sorted(r["valor"] for r in p["sugestoes"]) == [50.0, 90.0]
+    sem = calendario.projecao(ls, 2026, 5, date(2026, 5, 2))
+    assert len(sem["recorrentes"]) == 3 and not sem["sugestoes"]
+    saidas = lambda x: sum(d["saidas"] for d in x["dias"])
+    assert saidas(p) <= saidas(sem) - 139
+    # anotada pela pessoa: deixa de ser sugestão e passa a contar
+    anotada = [{"data": date(2026, 5, 5), "descricao": p["sugestoes"][0]["nome"], "valor": 90.0, "tipo": "saida"}]
+    q = calendario.projecao(ls, 2026, 5, date(2026, 5, 2), so_recentes=True, previstos=anotada)
+    assert [r["valor"] for r in q["sugestoes"]] == [50.0]

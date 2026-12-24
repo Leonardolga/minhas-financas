@@ -27,6 +27,20 @@ List<Lancamento> tresMeses() {
 }
 
 void main() {
+  test('despesa que não veio nos 2 últimos meses vira sugestão', () {
+    final ls = [
+      for (final m in [1, 2, 3]) L(DateTime(2026, m, 5), 'CLUBE INVENTADO', 90, cat: 'Lazer'),
+      for (final m in [1, 2, 3, 4]) L(DateTime(2026, m, 8), 'ACADEMIA INVENTADA', 100, cat: 'Lazer'),
+      for (final m in [1, 2, 4]) L(DateTime(2026, m, 9), 'CURSO INVENTADO', 50, cat: 'Lazer'),
+    ];
+    final p = projecao(ls, 2026, 5, DateTime(2026, 5, 2), soRecentes: true)!;
+    expect(p.recorrentes.length, 1);
+    expect(p.sugestoes.map((r) => r.valor).toList()..sort(), [50.0, 90.0]);
+    final sem = projecao(ls, 2026, 5, DateTime(2026, 5, 2))!;
+    expect(sem.recorrentes.length, 3);
+    expect(sem.sugestoes, isEmpty);
+  });
+
   test('saldo dia a dia a partir do saldo da conta', () {
     final contas = [Conta(id: 1, nome: 'Banco Teste', saldo: 1000, saldoData: DateTime(2026, 3, 31))];
     final ls = [

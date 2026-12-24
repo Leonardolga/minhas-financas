@@ -187,7 +187,7 @@ PAGINAS = {
         "O saldo de verdade aparece quando o extrato tem o saldo do banco (OFX ou PDF do Banco do Brasil). "
         "Sem ele, o mês começa com o saldo final do mês anterior (tudo o que entrou menos tudo o que saiu antes).",
         "A aba **Projeção** usa os 6 meses anteriores: as contas que se repetem caem no dia de costume e o "
-        "dia a dia completa o que você costuma gastar num mês (o gasto total do mês do meio).",
+        "dia a dia completa o que você costuma gastar num mês (o gasto total do mês do meio). Despesa que não veio nos 2 últimos meses vira **💡 Sugestão**.",
         "🔒 **Fixa** = valor quase igual todo mês. 🔀 **Variável** = se repete, mas o valor muda (como a fatura "
         "do cartão), ou é gasto do dia a dia.",
     ]),
@@ -342,7 +342,7 @@ FAQ = [
      "(salário, aluguel, internet, fatura) cai no dia certo: dia fixo, dia útil ou dia da semana (como a 2ª terça), "
      "pelo valor do meio. O dia a dia completa o "
      "que você costuma gastar num mês, um pouco por dia. Cada conta vem marcada como 🔒 **Fixa** (valor quase igual) ou 🔀 "
-     "**Variável** (o valor muda). Se o saldo previsto ficar negativo, aparece um aviso com o dia."),
+     "**Variável** (o valor muda). Se o saldo previsto ficar negativo, aparece um aviso com o dia. Despesa que não veio nos 2 últimos meses fica fora e aparece em **💡 Sugestões**, para incluir se quiser."),
     ("Planejar", "O que é \"contas fixas\" e \"dia a dia\"?",
      "**Contas fixas** são as que vêm todo mês: aluguel, luz, internet, assinaturas, parcelas e tudo que se "
      "repete com o mesmo valor. **Dia a dia** é o resto (mercado, lazer, delivery): é ali que dá para "

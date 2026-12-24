@@ -306,7 +306,8 @@ def _rotina(lancamentos):
                            for l in lancamentos])
 
 
-def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=MESES_BASE, previstos=()):
+def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=MESES_BASE, previstos=(),
+             so_recentes=False):
     """Projeção de (ano, mes) pelos `n` meses anteriores completos.
 
     - O que se repete (mesmo nome em pelo menos 2 dos meses, uma vez por mês) cai no dia de costume,
@@ -317,6 +318,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
       compra bem maior que o normal (vem em "grandes").
     - Entradas que não se repetem ficam de fora (não dá para contar com elas).
     - O que a pessoa pôs no calendário para o mês (previstos) entra no dia escolhido, grupo "previsto".
+    - so_recentes: despesa só entra se veio nos 2 últimos meses (vale o mês corrente junto com o anterior);
+      as outras que se repetiam vêm em "sugestoes", fora dos totais.
     Devolve None se não há nenhum lançamento nos meses de base."""
     base = meses_base(ano, mes, hoje, n)
     ls = [l for l in lancamentos if (_data(l).year, _data(l).month) in base and not l.get("interna")]
@@ -354,7 +357,10 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                 "estavel": estavel, "meses": len(por_mes), "de_meses": n_meses,
                 "minimo": round(min(somas), 2), "maximo": round(max(somas), 2)}
 
-    recorrentes, soltas_saida, soltas_entrada = [], [], []
+    recorrentes, soltas_saida, soltas_entrada, sugestoes = [], [], [], []
+    ultimos = com_dados[-2:]
+    agora = {_chave(l) for l in lancamentos if (_data(l).year, _data(l).month) == (hoje.year, hoje.month)
+             and l["tipo"] == "saida" and not l.get("interna")}
     rotina = dict(zip(map(id, ls), _rotina(ls)))
     separados = []
     for (tipo, chave), todos in grupos.items():
@@ -394,7 +400,11 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                                           for m, v in por_mes.items()})
             if do_mes:
                 conta["grupo"] = "fixa"
-            recorrentes.append(conta)
+            veio = ultimos[-1] in por_mes and (marcada or ultimos[0] in por_mes or chave in agora)
+            if so_recentes and tipo == "saida" and len(ultimos) == 2 and not veio:
+                sugestoes.append(conta)
+            else:
+                recorrentes.append(conta)
     recorrentes.sort(key=lambda r: (r["dia"], r["tipo"] != "entrada", -r["valor"]))
 
     # compra grande que não se repete (um conserto, uma entrada de algo) não é "dia a dia": fica de fora
@@ -411,7 +421,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         tipico = statistics.median(sum(float(l["valor"]) for l in ls
                                        if l["tipo"] == "saida" and (_data(l).year, _data(l).month) == m)
                                    for m in com_dados)
-        resto = max(0.0, tipico - sum(r["valor"] for r in recorrentes if r["tipo"] == "saida"))
+        # o que virou sugestão não pode voltar pelo dia a dia
+        resto = max(0.0, tipico - sum(r["valor"] for r in recorrentes + sugestoes if r["tipo"] == "saida"))
         escala = resto / dia_a_dia if dia_a_dia else 0.0
         por_cat = {c: v * escala for c, v in por_cat.items()} if dia_a_dia else ({"": resto} if resto else {})
         dia_a_dia = resto
@@ -421,6 +432,9 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
              "id": p.get("id")}
             for p in previstos if _data(p).year == ano and _data(p).month == mes]
 
+    anotados = {p["nome"].casefold() for p in prev}
+    sugestoes = sorted((r for r in sugestoes if r["nome"].casefold() not in anotados),
+                       key=lambda r: (r["dia"], -r["valor"]))
     saldo, dias, menor, negativo_em = float(saldo_inicio), [], None, None
     for d in range(1, n_dias + 1):
         hoje_itens = [r for r in recorrentes + prev if r["dia"] == d]
@@ -445,7 +459,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     return {
         "grandes": [{"data": _data(l), "nome": nome_exibicao(l["descricao"]), "valor": float(l["valor"])}
                     for l in grandes],
-        "ano": ano, "mes": mes, "base": com_dados, "dias": dias, "recorrentes": recorrentes,
+        "ano": ano, "mes": mes, "base": com_dados, "dias": dias, "recorrentes": recorrentes, "sugestoes": sugestoes,
         "entradas": entradas, "fixas": soma("fixa"), "variaveis_recorrentes": var_recorrente,
         "dia_a_dia": round(dia_a_dia, 2), "variaveis": round(var_recorrente + dia_a_dia, 2),
         "poupanca": soma("poupanca"), "previstos": prev, "previstos_saidas": prev_sai,

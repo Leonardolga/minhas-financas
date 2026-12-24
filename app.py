@@ -4566,10 +4566,6 @@ if "perfil" not in st.session_state:
                   position="hidden").run()
     st.stop()
 
-# perfil com lançamentos e sem orçamento: abre direto no orçamento; perfil novo abre no Início (com o guia)
-_primeira_vez = not banco().orcamento_visto() and bool(banco().ultimo_mes_com_dados())
-
-
 def _avisos_menu():
     """Textos curtos para o menu: orçamento estourado e lançamentos em Outras no mês escolhido."""
     b = banco()
@@ -4592,13 +4588,13 @@ _n_outras, _estouro = _avisos_menu()
 visual.definir_escolhidos(banco().icones_categorias())
 insights.definir_apelidos(banco().nomes_parecidos()[0])
 PAGINAS = {
-    "resumo": st.Page(pagina_resumo, title="Início", icon="🏠", url_path="resumo", default=not _primeira_vez),
+    "resumo": st.Page(pagina_resumo, title="Início", icon="🏠", url_path="resumo", default=True),
     "painel": st.Page(pagina_painel, title="Gráficos", icon="📊", url_path="painel"),
     "insights": st.Page(pagina_insights, title="Avisos", icon="💡", url_path="insights"),
     "lancamentos": st.Page(pagina_lancamentos, icon="📒", url_path="lancamentos", title="Lançamentos"),
     "importar": st.Page(pagina_importar, title="Importar", icon="📥", url_path="importar"),
     "orcamento": st.Page(pagina_orcamento, title="Orçamento ⚠️" if _estouro else "Orçamento", icon="🎯",
-                         url_path="orcamento", default=_primeira_vez),
+                         url_path="orcamento"),
     "metas": st.Page(pagina_metas, title="Metas", icon="🏁", url_path="metas"),
     "calendario": st.Page(pagina_calendario, title="Calendário", icon="📅", url_path="calendario"),
     "calculadora": st.Page(pagina_calculadora, title="Calculadora", icon="🧮", url_path="calculadora"),

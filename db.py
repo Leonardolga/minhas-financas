@@ -334,6 +334,11 @@ class Banco:
             if con.execute("PRAGMA user_version").fetchone()[0] < 21:
                 self._migrar_v21(con)
                 con.execute("PRAGMA user_version = 21")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 22:
+                # escolha da pessoa: 1 = conta fixa, 0 = dia a dia, vazio = o app decide
+                if "fixa" not in [r[1] for r in con.execute("PRAGMA table_info(lancamentos)")]:
+                    con.execute("ALTER TABLE lancamentos ADD COLUMN fixa INTEGER")
+                con.execute("PRAGMA user_version = 22")
             self._sincronizar_comunidade(con)
 
     def _migrar_v17(self, con):
@@ -1233,7 +1238,7 @@ class Banco:
         if cat["tipo"] != tipo:
             raise ValueError("A categoria escolhida não corresponde ao tipo.")
 
-    def criar_lancamento(self, data_, descricao, valor, tipo, categoria_id, origem="manual", conta_id=None):
+    def criar_lancamento(self, data_, descricao, valor, tipo, categoria_id, origem="manual", conta_id=None, fixa=None):
         with self._conexao() as con:
             self._validar(con, data_, descricao, valor, tipo, categoria_id)
             from importador import classificar_forma
@@ -1244,6 +1249,8 @@ class Banco:
                 (data_.isoformat(), descricao.strip(), round(valor, 2), tipo, categoria_id, origem,
                  forma, pessoa, conta_id),
             )
+            if fixa is not None:
+                con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (fixa, cur.lastrowid))
             return cur.lastrowid
 
     # ---------- Importação ----------
@@ -1425,7 +1432,7 @@ class Banco:
         return r[0] if r else None
 
     def atualizar_lancamento(self, lancamento_id, data_, descricao, valor, tipo, categoria_id, pessoa=None,
-                             conta_id=False):
+                             conta_id=False, fixa="manter"):
         with self._conexao() as con:
             self._validar(con, data_, descricao, valor, tipo, categoria_id)
             if conta_id is not False:  # False = não mexe; None = sem conta
@@ -1435,6 +1442,8 @@ class Banco:
                 " WHERE id=?",
                 (data_.isoformat(), descricao.strip(), round(valor, 2), tipo, categoria_id, lancamento_id),
             )
+            if fixa != "manter":
+                con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (fixa, lancamento_id))
             if pessoa is not None:
                 con.execute("UPDATE lancamentos SET pessoa = ? WHERE id = ?",
                             (pessoa.strip() or None, lancamento_id))
@@ -1519,7 +1528,7 @@ class Banco:
         """conta_id: só os lançamentos dessa conta (None = todas)."""
         sql = (
             "SELECT l.id, l.data, l.descricao, l.valor, l.tipo, l.categoria_id,"
-            " c.nome AS categoria, l.origem, l.forma, l.pessoa, c.interna, l.conta_id, l.par_id,"
+            " c.nome AS categoria, l.origem, l.forma, l.pessoa, c.interna, l.conta_id, l.par_id, l.fixa,"
             " ct.nome AS conta"
             " FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
             " LEFT JOIN contas ct ON ct.id = l.conta_id"

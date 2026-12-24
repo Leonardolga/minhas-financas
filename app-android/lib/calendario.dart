@@ -195,6 +195,18 @@ List<List<Lancamento>> _porEpocaDoMes(List<Lancamento> itens, {int folga = 6}) {
   return grupos;
 }
 
+/// Para cada lançamento: conta do mês (true), pedido extra (false) ou sem opinião.
+Map<Lancamento, bool?> _rotina(List<Lancamento> lancs) {
+  final r = separarRotina([
+    for (final l in lancs) (l.tipo == 'saida' ? _chave(l) : null, l.data, l.valor, l.fixa)
+  ]);
+  final mapa = Map<Lancamento, bool?>.identity();
+  for (var i = 0; i < lancs.length; i++) {
+    mapa[lancs[i]] = r[i];
+  }
+  return mapa;
+}
+
 String _maisComum(List<Lancamento> itens) {
   final cats = <String, int>{};
   for (final l in itens) {
@@ -226,7 +238,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     final chave = _chave(l);
     grupos.putIfAbsent((l.tipo, chave), () => []).add(l);
   }
-  ContaPrevista contaPrevista(String tipo, Map<(int, int), List<Lancamento>> porMes) {
+  ContaPrevista contaPrevista(String tipo, Map<(int, int), List<Lancamento>> porMes, [String? grupo]) {
     final itens = [for (final v in porMes.values) ...v];
     final somas = [for (final v in porMes.values) v.fold(0.0, (a, l) => a + l.valor)];
     var valor = _mediana(somas);
@@ -246,18 +258,30 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
         ? (tipo == 'saida' ? 'PIX para $pessoa' : 'PIX de $pessoa')
         : nomeCurto(ultimo.descricao);
     return ContaPrevista(dia, nome, categoria, _r(valor), tipo,
-        tipo == 'entrada' ? 'entrada' : _grupoSaida(categoria, estavel, categoriasFixas),
+        tipo == 'entrada' ? 'entrada' : grupo ?? _grupoSaida(categoria, estavel, categoriasFixas),
         minimo: _r(somas.reduce((a, b) => a < b ? a : b)), maximo: _r(somas.reduce((a, b) => a > b ? a : b)),
         meses: porMes.length, deMeses: nMeses, chave: _chave(ultimo));
   }
 
   final recorrentes = <ContaPrevista>[];
   final soltasSaida = <Lancamento>[], soltasEntrada = <Lancamento>[];
-  final separados = [
-    for (final e in grupos.entries)
-      for (final parte in (e.key.$1 == 'entrada' ? _porEpocaDoMes(e.value) : [e.value])) (e.key.$1, e.key.$2, parte)
-  ];
-  for (final (tipo, chave, itens) in separados) {
+  final rotina = _rotina(ls);
+  final separados = <(String, String, List<Lancamento>, bool)>[];
+  final extras = <Lancamento>[];
+  for (final e in grupos.entries) {
+    final (tipo, chave) = e.key;
+    if (tipo == 'entrada') {
+      separados.addAll([for (final parte in _porEpocaDoMes(e.value)) (tipo, chave, parte, false)]);
+      continue;
+    }
+    final doMes = e.value.where((l) => rotina[l] == true).toList(); // a compra de todo mês
+    final semOpiniao = e.value.where((l) => rotina[l] == null).toList();
+    extras.addAll(e.value.where((l) => rotina[l] == false)); // pedidos extras: dia a dia
+    if (doMes.isNotEmpty) separados.add((tipo, chave, doMes, true));
+    if (semOpiniao.isNotEmpty) separados.add((tipo, chave, semOpiniao, false));
+  }
+  soltasSaida.addAll(extras);
+  for (final (tipo, chave, itens, ehDoMes) in separados) {
     final porMes = <(int, int), List<Lancamento>>{};
     for (final l in itens) {
       porMes.putIfAbsent((l.data.year, l.data.month), () => []).add(l);
@@ -272,7 +296,8 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
           ? contagens.first
           : 0;
     }
-    if (chave.isEmpty || porMes.length < 2 || partes == 0) {
+    final marcada = ehDoMes && itens.any((l) => l.fixa == 1); // a pessoa disse que é fixa: um mês basta
+    if (chave.isEmpty || (porMes.length < 2 && !marcada) || partes == 0) {
       (tipo == 'entrada' ? soltasEntrada : soltasSaida).addAll(itens);
       continue;
     }
@@ -280,7 +305,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       recorrentes.add(contaPrevista(tipo, {
         for (final e in porMes.entries)
           e.key: partes > 1 ? [([...e.value]..sort((a, b) => a.data.compareTo(b.data)))[i]] : e.value
-      }));
+      }, ehDoMes ? 'fixa' : null));
     }
   }
   recorrentes.sort((a, b) => a.dia != b.dia
@@ -348,8 +373,9 @@ List<Previsto> esperadosDoMes(List<Lancamento> lancs, int ano, int mes, DateTime
   final p = projecao(lancs, ano, mes, hoje, categoriasFixas: categoriasFixas);
   if (p == null) return const [];
   final feitos = <(String, String), int>{};
+  final rotina = _rotina(lancs);
   for (final l in lancs) {
-    if (l.data.year != ano || l.data.month != mes || l.interna) continue;
+    if (l.data.year != ano || l.data.month != mes || l.interna || rotina[l] == false) continue;
     final k = (l.tipo, _chave(l));
     feitos[k] = (feitos[k] ?? 0) + 1;
   }

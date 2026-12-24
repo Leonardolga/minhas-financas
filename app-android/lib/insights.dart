@@ -116,7 +116,8 @@ class Gasto {
   final DateTime data;
   final String descricao, categoria, pessoa, parcela;
   final double valor;
-  const Gasto(this.data, this.descricao, this.valor, this.categoria, {this.pessoa = '', this.parcela = ''});
+  final int? marca; // escolha da pessoa: 1 fixa, 0 dia a dia
+  const Gasto(this.data, this.descricao, this.valor, this.categoria, {this.pessoa = '', this.parcela = '', this.marca});
 }
 
 const categoriasPoupanca = {'Poupança', 'Provável poupança'};
@@ -129,6 +130,85 @@ const variaveisSempre = {
   'Combustível', 'Mercado Livre',
 };
 
+// "Parecido": até 30% no valor e 6 dias no dia do mês.
+const _folgaValor = .3, _folgaDia = 6;
+typedef ItemRotina = (String? chave, DateTime data, double valor, int? marca);
+
+/// A compra que se repete (um valor e um dia parecidos em pelo menos 3 meses).
+((int, double, int)?, Set<int>) _contaDoMes(List<ItemRotina> itens, List<List<int>> meses) {
+  (int, double, int)? melhor;
+  var achados = <int>{};
+  if (meses.length < 3) return (melhor, achados);
+  for (final a in meses.expand((m) => m)) {
+    final (_, da, va, _) = itens[a];
+    if (va < 50) continue;
+    final achou = <int>[];
+    var confusos = 0;
+    for (final doMes in meses) {
+      final iguais = [for (final n in doMes) if ((itens[n].$3 - va).abs() <= va * _folgaValor) n];
+      if (iguais.length > 1) {
+        confusos++; // várias compras parecidas no mês: é compra frequente, não conta do mês
+      } else if (iguais.length == 1 && (itens[iguais.first].$2.day - da.day).abs() <= _folgaDia) {
+        achou.add(iguais.first);
+      }
+    }
+    if (achou.length >= 3 &&
+        confusos < achou.length &&
+        (melhor == null || achou.length > melhor.$1 || (achou.length == melhor.$1 && va > melhor.$2))) {
+      final dias = [for (final n in achou) itens[n].$2.day]..sort();
+      melhor = (achou.length, va, dias[dias.length ~/ 2]);
+      achados = achou.toSet();
+    }
+  }
+  return (melhor, achados);
+}
+
+/// Igual ao PC (insights.separar_rotina): na mesma loja ou pessoa, separa a compra de todo mês dos pedidos
+/// extras. true = conta do mês, false = extra, null = sem opinião (vale a regra de sempre).
+List<bool?> separarRotina(List<ItemRotina> itens) {
+  final saida = List<bool?>.filled(itens.length, null);
+  final grupos = <String, List<int>>{};
+  for (var n = 0; n < itens.length; n++) {
+    final chave = itens[n].$1;
+    if (chave != null && chave.isNotEmpty) grupos.putIfAbsent(chave, () => []).add(n);
+  }
+  for (final ns in grupos.values) {
+    final meses = <(int, int), List<int>>{};
+    for (final n in ns) {
+      meses.putIfAbsent((itens[n].$2.year, itens[n].$2.month), () => []).add(n);
+    }
+    if (ns.length > meses.length) {
+      final (melhor, achados) = _contaDoMes(itens, meses.values.toList());
+      // se o resto também se repete todo mês, são várias compras de rotina: fica a regra de sempre
+      final resto = [for (final m in meses.values) [for (final n in m) if (!achados.contains(n)) n]];
+      if (melhor != null && _contaDoMes(itens, resto).$1 == null) {
+        final (_, va, dia) = melhor;
+        for (final doMes in meses.values) {
+          final perto = [
+            for (final n in doMes)
+              if ((itens[n].$3 - va).abs() <= va * _folgaValor && (itens[n].$2.day - dia).abs() <= _folgaDia) n
+          ]..sort((a, b) => (itens[a].$3 - va).abs().compareTo((itens[b].$3 - va).abs()));
+          for (final n in doMes) {
+            saida[n] = perto.isNotEmpty && n == perto.first;
+          }
+        }
+      }
+    }
+    final marcados = [for (final n in ns) if (itens[n].$4 != null) (itens[n].$3, itens[n].$4 == 1)];
+    if (marcados.isEmpty) continue;
+    for (final n in ns) {
+      var marca = itens[n].$4 == null ? null : itens[n].$4 == 1;
+      if (marca == null) {
+        final valor = itens[n].$3;
+        final perto = marcados.reduce((a, b) => (b.$1 - valor).abs() < (a.$1 - valor).abs() ? b : a);
+        if ((valor - perto.$1).abs() <= perto.$1 * _folgaValor) marca = perto.$2;
+      }
+      if (marca != null) saida[n] = marca;
+    }
+  }
+  return saida;
+}
+
 Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
   final itens = await b.itensFaturasDoMes(ano, mes);
   final fats = itens.isEmpty ? <FaturaSalva>[] : await b.faturasQueContam(ano, mes);
@@ -137,7 +217,7 @@ Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
       if (l.tipo == 'saida' &&
           !l.interna &&
           !(itens.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats)))
-        Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? ''),
+        Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? '', marca: l.fixa),
     for (final i in itens) Gasto(i.data, i.descricao, i.valor, i.categoria, parcela: i.parcela),
   ];
 }
@@ -249,14 +329,23 @@ class MesValores {
 
 /// Entradas, saídas e contas fixas dos últimos [n] meses até (ano, mes), do mais antigo ao mais novo.
 Future<List<MesValores>> mesesAte(Banco b, int ano, int mes, int n) async {
+  final meses = [for (var i = n - 1; i >= 0; i--) DateTime(ano, mes - i, 1)];
+  final gastos = [for (final d in meses) await gastosDoMes(b, d.year, d.month)];
+  final todos = gastos.expand((g) => g).toList();
+  final rotina = separarRotina([
+    for (final g in todos) (g.parcela.isNotEmpty ? null : chaveRecorrente(g), g.data, g.valor, g.marca)
+  ]);
   final r = <MesValores>[];
-  for (var i = n - 1; i >= 0; i--) {
-    final d = DateTime(ano, mes - i, 1);
+  var inicio = 0;
+  for (var i = 0; i < meses.length; i++) {
+    final d = meses[i];
     final res = await b.resumo(d.year, d.month);
-    final gastos = await gastosDoMes(b, d.year, d.month);
-    final fixas = gastos
-        .where((g) => fixasPadrao.contains(g.categoria) || g.parcela.isNotEmpty)
-        .fold<double>(0, (a, g) => a + g.valor);
+    var fixas = 0.0;
+    for (var k = 0; k < gastos[i].length; k++) {
+      final g = gastos[i][k];
+      if (g.parcela.isNotEmpty || (rotina[inicio + k] ?? fixasPadrao.contains(g.categoria))) fixas += g.valor;
+    }
+    inicio += gastos[i].length;
     r.add(MesValores(d.year, d.month, res.entradas, res.saidas, fixas));
   }
   return r;

@@ -217,3 +217,32 @@ def test_compra_grande_que_nao_se_repete_fica_fora_do_dia_a_dia():
     p = calendario.projecao(lancs, 2027, 1, date(2026, 12, 23))
     assert [g["valor"] for g in p["grandes"]] == [2500.0]
     assert p["dia_a_dia"] == round(100 / 3, 2)
+
+
+def test_compra_do_mes_separada_do_pedido_extra(tmp_path):
+    import calendario
+    import db
+    import insights
+
+    def compra(mes, dia, valor, marca=None):
+        return {"data": date(2026, mes, dia), "descricao": "MERCADO BOM", "valor": valor, "tipo": "saida",
+                "categoria": "Alimentação", "fixa": marca, "pessoa": "", "interna": 0}
+
+    lancs = [compra(9, 5, 600.0), compra(9, 17, 45.0), compra(10, 6, 620.0), compra(10, 25, 80.0),
+             compra(11, 5, 610.0)]
+    p = calendario.projecao(lancs, 2027, 1, date(2026, 12, 23))
+    assert [(r["dia"], r["valor"], r["grupo"]) for r in p["recorrentes"]] == [(5, 610.0, "fixa")]
+    g = insights.marcar_fixas(insights.gastos_detalhados(lancs, [], []), 2026, 11)
+    assert list(g["grupo"]) == ["fixa", "variavel", "fixa", "variavel", "fixa"]
+    # compras parecidas várias vezes no mês não viram conta do mês
+    soltas = [compra(m, d, 100.0) for m in (9, 10, 11) for d in (3, 5, 7)]
+    assert insights.separar_rotina([("M", l["data"], l["valor"], None) for l in soltas]) == [None] * 9
+    # a escolha da pessoa vale, também para os de valor parecido
+    assert insights.separar_rotina([("M", date(2026, 9, 1), 45.0, 1), ("M", date(2026, 10, 1), 50.0, None),
+                                    ("M", date(2026, 10, 2), 600.0, None)]) == [True, True, None]
+    b = db.Banco(tmp_path / "f.db")
+    cat = b.listar_categorias("saida")[0]["id"]
+    i = b.criar_lancamento(data_=date(2026, 12, 1), descricao="X", valor=10.0, tipo="saida", categoria_id=cat, fixa=1)
+    assert b.listar_lancamentos()[0]["fixa"] == 1
+    b.atualizar_lancamento(i, date(2026, 12, 1), "X", 10.0, "saida", cat, fixa=None)
+    assert b.listar_lancamentos()[0]["fixa"] is None

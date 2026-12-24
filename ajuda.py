@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 18
+TOUR_VERSAO = 19
 NOVIDADES = (
+    "- **🛒 Compra do mês x pedido extra**: na mesma loja, o app separa a compra que se repete dos pedidos fora "
+    "da rotina. Para mudar, edite o lançamento em **Conta fixa ou dia a dia?**\n"
     "- **🔮 Projeção mais certeira**: olha 4 meses, separa o salário pago em duas partes e deixa de fora compra "
     "grande que não se repete.\n"
     "- **📅 Calendário mais claro**: quadrinhos maiores, ▲ verde para o que entrou, ▼ vermelho para o que saiu e "

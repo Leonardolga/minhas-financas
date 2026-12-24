@@ -33,7 +33,7 @@ def dados_para_celular(con):
                                " saldo, saldo_data FROM contas")
     d["lancamentos"] = _linhas(
         con, "SELECT id, data, descricao, valor, tipo, categoria_id, chave_importacao AS chave, origem, forma,"
-             " pessoa, conta_id, par_id FROM lancamentos WHERE valor > 0")
+             " pessoa, conta_id, par_id, fixa FROM lancamentos WHERE valor > 0")
     tem_prev = con.execute("SELECT 1 FROM sqlite_master WHERE name = 'previstos'").fetchone()
     d["previstos"] = _linhas(con, "SELECT id, data, descricao, valor, tipo, categoria, conta_id FROM previstos") \
         if tem_prev else []

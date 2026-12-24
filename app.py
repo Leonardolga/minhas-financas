@@ -471,6 +471,15 @@ def formulario_lancamento(prefixo, inicial=None):
             conta_id = st.selectbox("Conta", opcoes, index=opcoes.index(atual) if atual in opcoes else 0,
                                     format_func=lambda c: "Sem conta (dinheiro, outro)" if c is None else nomes_c[c],
                                     help="De qual conta saiu (ou em qual entrou) o dinheiro.")
+        fixa = None
+        if tipo == "saida":
+            atual_fixa = inicial.get("fixa")
+            fixa = st.selectbox("Conta fixa ou dia a dia?", [None, 1, 0],
+                                index=[None, 1, 0].index(atual_fixa) if atual_fixa in (1, 0) else 0,
+                                format_func={None: "O app decide", 1: "Conta fixa (a de todo mês)",
+                                             0: "Dia a dia (extra, fora da rotina)"}.get,
+                                help="Ex.: a compra do mês numa loja é fixa e um pedido a mais nela é dia a dia. "
+                                     "A escolha vale também para os de valor parecido da mesma loja.")
         pessoa = None
         if inicial:
             pessoa = st.text_input("Pessoa / empresa (PIX e transferências)",
@@ -481,7 +490,7 @@ def formulario_lancamento(prefixo, inicial=None):
             categoria_id = criar_ou_achar_categoria(b, nova, tipo)
             st.session_state[f"{prefixo}_nova_versao"] = versao_nova + 1  # esvazia o campo
         dados = {"data_": data_, "descricao": descricao, "valor": valor,
-                 "tipo": tipo, "categoria_id": categoria_id, "conta_id": conta_id}
+                 "tipo": tipo, "categoria_id": categoria_id, "conta_id": conta_id, "fixa": fixa}
         if inicial:
             dados["pessoa"] = pessoa
         return dados

@@ -37,6 +37,7 @@ class TelaEditar extends StatefulWidget {
 
 class _TelaEditarState extends State<TelaEditar> {
   late String _tipo;
+  int? _fixa; // conta fixa (1), dia a dia (0) ou o app decide (null)
   late DateTime _data;
   final _valor = TextEditingController();
   final _desc = TextEditingController();
@@ -68,6 +69,7 @@ class _TelaEditarState extends State<TelaEditar> {
       _categoriaManual = true;
       _conta = l.contaId;
       _pessoa.text = l.pessoa ?? '';
+      _fixa = l.fixa;
     } else {
       _conta = widget.contaPadrao;
     }
@@ -120,7 +122,8 @@ class _TelaEditarState extends State<TelaEditar> {
     try {
       await widget.banco.salvarLancamento(Lancamento(
           id: widget.lancamento?.id, data: _data, descricao: _desc.text, valor: v, tipo: _tipo,
-          categoriaId: _categoria!, pessoa: _pessoa.text, contaId: _conta));
+          categoriaId: _categoria!, pessoa: _pessoa.text, contaId: _conta,
+          fixa: _tipo == 'saida' ? _fixa : null));
       if (_lembrar) await widget.banco.aprenderRegra(_desc.text, _categoria!);
       final antigo = widget.lancamento;
       if (antigo != null && antigo.tipo == _tipo) {
@@ -224,6 +227,24 @@ class _TelaEditarState extends State<TelaEditar> {
             decoration: const InputDecoration(
                 labelText: 'Pessoa', helperText: 'De quem recebeu ou para quem enviou (PIX/transferência)',
                 border: OutlineInputBorder()),
+          ),
+        ],
+        if (_tipo == 'saida') ...[
+          const SizedBox(height: 12),
+          DropdownButtonFormField<int?>(
+            initialValue: _fixa,
+            isExpanded: true,
+            decoration: const InputDecoration(
+                labelText: 'Conta fixa ou dia a dia?',
+                helperText: 'Vale também para os de valor parecido da mesma loja.',
+                helperMaxLines: 3,
+                border: OutlineInputBorder()),
+            items: const [
+              DropdownMenuItem<int?>(value: null, child: Text('O app decide')),
+              DropdownMenuItem<int?>(value: 1, child: Text('Conta fixa (a de todo mês)')),
+              DropdownMenuItem<int?>(value: 0, child: Text('Dia a dia (extra, fora da rotina)')),
+            ],
+            onChanged: (v) => setState(() => _fixa = v),
           ),
         ],
         if (_contas.isNotEmpty) ...[

@@ -4,7 +4,7 @@ import calendar
 import statistics
 from datetime import date, timedelta
 
-from insights import (CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPRE, _chave_recorrente,
+from insights import (separar_rotina, CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPRE, _chave_recorrente,
                       _meses_antes, nome_exibicao)
 
 ESTAVEL = 0.15  # valor que varia até 15% de um mês para o outro conta como "mesmo valor"
@@ -71,8 +71,8 @@ def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO,
     if not p:
         return []
     feitos = {}
-    for l in lancamentos:
-        if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna"):
+    for l, extra in zip(lancamentos, _rotina(lancamentos)):
+        if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna") and extra is not False:
             k = (l["tipo"], _chave(l))
             feitos[k] = feitos.get(k, 0) + 1
     out, vistos = [], {}
@@ -211,6 +211,12 @@ def _por_epoca_do_mes(itens, folga=6):
     return grupos
 
 
+def _rotina(lancamentos):
+    """True (conta do mês), False (pedido extra) ou None para cada saída (insights.separar_rotina)."""
+    return separar_rotina([(_chave(l) if l["tipo"] == "saida" else None, _data(l), float(l["valor"]), l.get("fixa"))
+                           for l in lancamentos])
+
+
 def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=MESES_BASE, previstos=()):
     """Projeção de (ano, mes) pelos `n` meses anteriores completos.
 
@@ -257,9 +263,20 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                 "minimo": round(min(somas), 2), "maximo": round(max(somas), 2)}
 
     recorrentes, soltas_saida, soltas_entrada = [], [], []
-    separados = [(tipo, chave, parte) for (tipo, chave), todos in grupos.items()
-                 for parte in (_por_epoca_do_mes(todos) if tipo == "entrada" else [todos])]
-    for tipo, chave, itens in separados:
+    rotina = dict(zip(map(id, ls), _rotina(ls)))
+    separados = []
+    for (tipo, chave), todos in grupos.items():
+        if tipo == "entrada":
+            separados += [(tipo, chave, parte, False) for parte in _por_epoca_do_mes(todos)]
+            continue
+        do_mes = [l for l in todos if rotina[id(l)] is True]  # a compra de todo mês
+        soltas_saida += [l for l in todos if rotina[id(l)] is False]  # pedidos extras: dia a dia
+        sem_opiniao = [l for l in todos if rotina[id(l)] is None]
+        if do_mes:
+            separados.append((tipo, chave, do_mes, True))
+        if sem_opiniao:
+            separados.append((tipo, chave, sem_opiniao, False))
+    for tipo, chave, itens, do_mes in separados:
         por_mes = {}
         for l in itens:
             por_mes.setdefault((_data(l).year, _data(l).month), []).append(l)
@@ -273,12 +290,16 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                 partes = contagens[0]
             else:
                 partes = 0
-        if not chave or len(por_mes) < 2 or not partes:
+        marcada = do_mes and any(l.get("fixa") == 1 for l in itens)  # a pessoa disse que é fixa: um mês basta
+        if not chave or (len(por_mes) < 2 and not marcada) or not partes:
             (soltas_entrada if tipo == "entrada" else soltas_saida).extend(itens)
             continue
         for i in range(partes):
-            recorrentes.append(conta_prevista(tipo, {m: [sorted(v, key=_data)[i]] if partes > 1 else v
-                                                     for m, v in por_mes.items()}))
+            conta = conta_prevista(tipo, {m: [sorted(v, key=_data)[i]] if partes > 1 else v
+                                          for m, v in por_mes.items()})
+            if do_mes:
+                conta["grupo"] = "fixa"
+            recorrentes.append(conta)
     recorrentes.sort(key=lambda r: (r["dia"], r["tipo"] != "entrada", -r["valor"]))
 
     # compra grande que não se repete (um conserto, uma entrada de algo) não é "dia a dia": fica de fora

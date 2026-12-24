@@ -37,9 +37,10 @@ class Lancamento {
   final String conta;
   final int? parId; // a outra metade de uma transferência entre as próprias contas
   final bool interna;
+  final int? fixa; // escolha da pessoa: 1 = conta fixa, 0 = dia a dia, null = o app decide
   const Lancamento({this.id, required this.data, required this.descricao, required this.valor,
       required this.tipo, required this.categoriaId, this.categoria = '', this.forma, this.pessoa,
-      this.contaId, this.conta = '', this.parId, this.interna = false});
+      this.contaId, this.conta = '', this.parId, this.interna = false, this.fixa});
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 
@@ -255,6 +256,7 @@ class Banco {
       if (de < 5) await _v5(db);
       if (de < 6) await _v6(db);
       if (de < 7) await _v7(db);
+      if (de < 8) await _v8(db);
     });
     await _sincronizarRegrasNovas(db);
     final b = _abertos[arquivo] = Banco._(db);
@@ -262,7 +264,7 @@ class Banco {
     return b;
   }
 
-  static const versaoBanco = 7;
+  static const versaoBanco = 8;
 
   /// Versão 2: importação (chave para não repetir), faturas do cartão, orçamento, metas e calculadora.
   static Future<void> _v2(Database db) async {
@@ -356,6 +358,7 @@ class Banco {
     await _v5(db);
     await _v6(db);
     await _v7(db);
+    await _v8(db);
   }
 
   // ---------------------------------------------------------------- previstos (calendário)
@@ -659,7 +662,8 @@ class Banco {
       contaId: l['conta_id'] as int?,
       conta: l['conta'] as String? ?? '',
       parId: l['par_id'] as int?,
-      interna: (l['interna'] as int? ?? 0) == 1);
+      interna: (l['interna'] as int? ?? 0) == 1,
+      fixa: l['fixa'] as int?);
 
   Future<void> salvarLancamento(Lancamento l) async {
     if (l.descricao.trim().isEmpty) throw ArgumentError('Escreva uma descrição.');
@@ -674,6 +678,7 @@ class Banco {
       'forma': l.forma ?? forma,
       'pessoa': (l.pessoa == null || l.pessoa!.trim().isEmpty) ? pessoa : l.pessoa!.trim(),
       if (l.contaId != null) 'conta_id': l.contaId,
+      'fixa': l.fixa,
     };
     if (l.id == null) {
       await db.insert('lancamentos', dados);
@@ -1271,6 +1276,9 @@ class Banco {
   }
 
   /// Versão 6: entradas e saídas previstas no calendário (dias que ainda não chegaram).
+  /// Versão 8: a pessoa pode dizer se um lançamento é conta fixa ou dia a dia.
+  static Future<void> _v8(Database db) => db.execute('ALTER TABLE lancamentos ADD COLUMN fixa INTEGER');
+
   /// Versão 7: aplicação e resgate de CDB fora dos gastos e da renda. Os já importados só mudam se estavam
   /// onde o app os deixa sozinho (Outras, PIX, Provável poupança).
   static Future<void> _v7(Database db) async {

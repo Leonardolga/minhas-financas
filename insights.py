@@ -46,14 +46,14 @@ def gastos_detalhados(lancamentos, faturas, itens_fatura):
             continue
         linhas.append({"ano": d.year, "mes": d.month, "categoria": l["categoria"],
                        "descricao": l["descricao"], "valor": float(l["valor"]), "parcela": "",
-                       "origem": "extrato", "pessoa": l.get("pessoa") or "", "data": d})
+                       "origem": "extrato", "pessoa": l.get("pessoa") or "", "data": d, "marca": l.get("fixa")})
     for i in itens_fatura:
         venc = conta_em(i)
         linhas.append({"ano": int(venc[:4]), "mes": int(venc[5:7]), "categoria": i["categoria"],
                        "descricao": i["descricao"], "valor": float(i["valor"]), "parcela": i["parcela"] or "",
-                       "origem": "cartão", "pessoa": "", "data": _data(i.get("data")) or date(int(venc[:4]), int(venc[5:7]), 1)})
+                       "origem": "cartão", "pessoa": "", "data": _data(i.get("data")) or date(int(venc[:4]), int(venc[5:7]), 1), "marca": None})
     df = pd.DataFrame(linhas, columns=["ano", "mes", "categoria", "descricao", "valor", "parcela", "origem",
-                                       "pessoa", "data"])
+                                       "pessoa", "data", "marca"])
     # texto como objeto comum: filtrar texto "arrow" do pandas custa várias vezes mais com anos de extratos
     return df.astype({c: object for c in ("categoria", "descricao", "parcela", "origem", "pessoa")})
 
@@ -134,6 +134,93 @@ def nome_exibicao(descricao):
     return texto.title() if texto.isupper() else (texto or descricao)
 
 
+FOLGA_VALOR, FOLGA_DIA = 0.3, 6  # "parecido": até 30% no valor e 6 dias no dia do mês
+
+
+def _marca(v):
+    return None if v is None or v != v else bool(v)
+
+
+def separar_rotina(itens):
+    """Na mesma loja ou pessoa, separa a compra de todo mês dos pedidos extras.
+    itens: [(chave, data, valor, marca)], marca = escolha da pessoa (1 fixa, 0 dia a dia, None automático).
+    Devolve, na mesma ordem: True (é a conta do mês), False (é extra) ou None (sem opinião: vale a regra de sempre).
+    Automático: só quando há mais de uma compra num mês e uma delas, de valor e dia parecidos, se repete
+    em pelo menos 3 meses. O que a pessoa marcou vale para ela e para as de valor parecido."""
+    saida = [None] * len(itens)
+    grupos = {}
+    for n, (chave, data, _, _) in enumerate(itens):
+        if chave and data:
+            grupos.setdefault(chave, []).append(n)
+    for ns in grupos.values():
+        meses = {}
+        for n in ns:
+            d = itens[n][1]
+            meses.setdefault((d.year, d.month), []).append(n)
+        if len(ns) > len(meses):
+            melhor, picks = _conta_do_mes(itens, list(meses.values()))
+            # se o resto também se repete todo mês, são várias compras de rotina: fica a regra de sempre
+            resto = [[n for n in do_mes if n not in picks] for do_mes in meses.values()]
+            if melhor and not _conta_do_mes(itens, resto)[0]:
+                _, va, dia = melhor
+                for do_mes in meses.values():
+                    perto = [n for n in do_mes if abs(itens[n][2] - va) <= va * FOLGA_VALOR
+                             and abs(itens[n][1].day - dia) <= FOLGA_DIA]
+                    escolhido = min(perto, key=lambda n: abs(itens[n][2] - va)) if perto else None
+                    for n in do_mes:
+                        saida[n] = n == escolhido
+        marcados = [(itens[n][2], _marca(itens[n][3])) for n in ns if _marca(itens[n][3]) is not None]
+        if marcados:
+            for n in ns:
+                marca = _marca(itens[n][3])
+                if marca is None:
+                    valor = itens[n][2]
+                    v, m = min(marcados, key=lambda x: abs(x[0] - valor))
+                    if abs(valor - v) <= v * FOLGA_VALOR:
+                        marca = m
+                if marca is not None:
+                    saida[n] = marca
+    return saida
+
+
+def _conta_do_mes(itens, meses):
+    """A compra que se repete (um valor e um dia parecidos em pelo menos 3 meses). meses: índices por mês.
+    Devolve ((quantos meses, valor, dia), índices achados) ou (None, set())."""
+    melhor, picks = None, set()
+    if len(meses) < 3:
+        return melhor, picks
+    for a in (n for do_mes in meses for n in do_mes):
+        _, da, va, _ = itens[a]
+        if va < 50:
+            continue
+        achou, confusos = [], 0
+        for do_mes in meses:
+            iguais = [n for n in do_mes if abs(itens[n][2] - va) <= va * FOLGA_VALOR]
+            if len(iguais) > 1:
+                confusos += 1  # várias compras parecidas no mês: é compra frequente, não conta do mês
+            elif iguais and abs(itens[iguais[0]][1].day - da.day) <= FOLGA_DIA:
+                achou.append(iguais[0])
+        if len(achou) >= 3 and confusos < len(achou) and (melhor is None or (len(achou), va) > melhor[:2]):
+            dias = sorted(itens[n][1].day for n in achou)
+            melhor, picks = (len(achou), va, dias[len(dias) // 2]), set(achou)
+    return melhor, picks
+
+
+def _rotina(gastos):
+    """separar_rotina para a tabela de gastos (parcelas ficam de fora)."""
+    marcas = gastos["marca"] if "marca" in gastos.columns else [None] * len(gastos)
+    return _separar_guardado(tuple((None if parc else _chave_recorrente(desc, pessoa), data, float(valor), _marca(marca))
+                           for desc, pessoa, data, valor, marca, parc in zip(
+                               gastos["descricao"], gastos["pessoa"], gastos["data"], gastos["valor"], marcas,
+                               gastos["parcela"])))
+
+
+@lru_cache(maxsize=16)
+def _separar_guardado(itens):
+    """A mesma tabela é separada várias vezes por tela: guarda o resultado."""
+    return separar_rotina(itens)
+
+
 def _nos_meses(gastos, meses):
     """Marca as linhas que caem em um dos (ano, mes) dados (rápido mesmo com milhares de linhas)."""
     return (gastos["ano"] * 12 + gastos["mes"]).isin([a * 12 + m for a, m in meses])
@@ -147,6 +234,9 @@ def gastos_fixos(gastos, ano, mes, janela=6, minimo_meses=3, variacao_max=0.15, 
     meses = [(ano, mes)] + _meses_antes(ano, mes, janela - 1)
     g = gastos[_nos_meses(gastos, meses)]
     g = g[(g["parcela"] == "") & (g["valor"] >= valor_minimo) & ~g["categoria"].isin(NAO_E_GASTO_FIXO)]
+    if g.empty:
+        return []
+    g = g[[r is not False for r in _rotina(g)]]  # pedido extra na mesma loja não entra na conta do mês
     if g.empty:
         return []
     g = g.assign(chave=[_chave_recorrente(d, p) for d, p in zip(g["descricao"], g["pessoa"])])
@@ -364,10 +454,12 @@ def marcar_fixas(gastos, ano, mes, categorias_fixas=FIXAS_PADRAO):
         vezes = janela.assign(chave=chaves_j).groupby(["chave", "ano", "mes"]).size().groupby("chave").median()
         recorrentes = {c for c in recorrentes if vezes.get(c, 1) <= 1.5}
     grupos = []
-    for cat, desc, pessoa, parcela in zip(gastos["categoria"], gastos["descricao"], gastos["pessoa"],
-                                          gastos["parcela"]):
+    for cat, desc, pessoa, parcela, rotina in zip(gastos["categoria"], gastos["descricao"], gastos["pessoa"],
+                                                  gastos["parcela"], _rotina(gastos)):
         if cat in CATEGORIAS_POUPANCA:
             grupos.append("poupanca")
+        elif rotina is not None and not parcela:
+            grupos.append("fixa" if rotina else "variavel")
         elif cat in categorias_fixas or parcela or (cat not in VARIAVEIS_SEMPRE and cat != CARTAO
                                                     and _chave_recorrente(desc, pessoa) in recorrentes):
             grupos.append("fixa")

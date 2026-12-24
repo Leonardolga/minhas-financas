@@ -189,4 +189,14 @@ void main() {
     expect([for (final r in p.recorrentes) (r.dia, r.valor)], [(6, 2500.0), (19, 1900.0)]);
     expect([for (final l in p.grandes) l.valor], [2500.0]);
   });
+
+  test('compra do mês separada do pedido extra (igual ao PC)', () {
+    final ls = [
+      L(DateTime(2026, 9, 5), 'MERCADO BOM', 600), L(DateTime(2026, 9, 17), 'MERCADO BOM', 45),
+      L(DateTime(2026, 10, 6), 'MERCADO BOM', 620), L(DateTime(2026, 10, 25), 'MERCADO BOM', 80),
+      L(DateTime(2026, 11, 5), 'MERCADO BOM', 610),
+    ];
+    final p = projecao(ls, 2027, 1, DateTime(2026, 12, 23))!;
+    expect([for (final r in p.recorrentes) (r.dia, r.valor, r.grupo)], [(5, 610.0, 'fixa')]);
+  });
 }

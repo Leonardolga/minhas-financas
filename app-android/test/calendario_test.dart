@@ -27,6 +27,23 @@ List<Lancamento> tresMeses() {
 }
 
 void main() {
+  test('fechamento compara o previsto e exceção sai da projeção', () {
+    Lancamento s(int mes, int dia, String desc, double valor, {int? fixa}) => Lancamento(
+        id: mes * 100 + dia, data: DateTime(2026, mes, dia), descricao: desc, valor: valor, tipo: 'saida',
+        categoriaId: 1, categoria: 'Lazer', contaId: 1, fixa: fixa);
+    List<Lancamento> ls({int? clube}) => [
+          for (final m in [1, 2, 3]) s(m, 8, 'ACADEMIA INVENTADA', 100),
+          for (final m in [1, 2, 3]) s(m, 12, 'CLUBE INVENTADO', 50, fixa: clube),
+          s(4, 8, 'ACADEMIA INVENTADA', 130),
+          s(4, 20, 'CONSERTO INVENTADO', 700),
+        ];
+    final r = fechamento(ls(), 2026, 4, DateTime(2026, 5, 3))!;
+    expect(r.linhas.map((x) => x.situacao).toList(), ['veio maior', 'não veio']);
+    expect(r.fora.single.valor, 700);
+    expect(r.real, 830);
+    expect(projecao(ls(clube: 2), 2026, 5, DateTime(2026, 5, 3))!.recorrentes.length, 1);
+  });
+
   test('despesa que não veio nos 2 últimos meses vira sugestão', () {
     final ls = [
       for (final m in [1, 2, 3]) L(DateTime(2026, m, 5), 'CLUBE INVENTADO', 90, cat: 'Lazer'),

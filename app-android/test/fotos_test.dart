@@ -202,6 +202,8 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Calculadora'));
     await foto(t, '7-calculadora');
+    await t.tap(find.text('Fechamento'));
+    await foto(t, '7e-fechamento');
     await t.tap(find.text('Ajustes').last);
     await foto(t, '8-mais');
     await t.tap(find.text('Gráficos').last);

@@ -1479,6 +1479,12 @@ class Banco:
                 con.execute("UPDATE lancamentos SET pessoa = ? WHERE id = ?",
                             (pessoa.strip() or None, lancamento_id))
 
+    def marcar_excecao(self, ids, excecao):
+        """Foi exceção: continua nos totais, mas não entra nas projeções dos próximos meses."""
+        with self._conexao() as con:
+            con.executemany("UPDATE lancamentos SET fixa = ? WHERE id = ?" + ("" if excecao else " AND fixa = 2"),
+                            [(2 if excecao else None, i) for i in ids])
+
     def mudar_categoria_lancamentos(self, ids, categoria_id):
         """Troca a categoria de vários lançamentos de uma vez. Só muda os do mesmo tipo da categoria
         (uma categoria de saída não vai para uma entrada). Devolve quantos mudaram."""

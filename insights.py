@@ -152,7 +152,7 @@ FOLGA_VALOR, FOLGA_DIA = 0.3, 6  # "parecido": até 30% no valor e 6 dias no dia
 
 
 def _marca(v):
-    return None if v is None or v != v else bool(v)
+    return None if v is None or v != v or v == 2 else bool(v)  # 2 = exceção: sem opinião
 
 
 def separar_rotina(itens):

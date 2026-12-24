@@ -110,6 +110,11 @@ NOVIDADES = (
 
 # ---- "Para que serve" e "como usar" de cada página ----
 PAGINAS = {
+    "fechamento": ("O que o app previa para o mês x o que aconteceu, conta por conta.", [
+        "A previsão é a que o app faria no dia 1º, com os meses anteriores.",
+        "Marque **Foi exceção** no que não vai se repetir: continua nos totais, mas sai das próximas projeções.",
+        "Desmarcar desfaz.",
+    ]),
     "resumo": ("O mês numa olhada só: quanto entrou, quanto saiu, para onde foi e se está dentro do orçamento.", [
         "Troque o mês nas setas ◀ ▶ da barra da esquerda.",
         "Clique em **Ver**, ao lado de uma categoria, para ver os gastos dela.",

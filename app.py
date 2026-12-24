@@ -212,7 +212,7 @@ def barra_celular():
 SECOES = [
     ("🏠 Início", ["resumo"]),
     ("📒 Lançamentos", ["lancamentos", "importar"]),
-    ("🎯 Planejar", ["calendario", "orcamento", "metas", "calculadora"]),
+    ("🎯 Planejar", ["calendario", "orcamento", "metas", "calculadora", "fechamento"]),
     ("📊 Gráficos e avisos", ["painel", "insights"]),
     ("⚙️ Ajustes e ajuda", ["categorias", "contas", "celular", "backup", "ajuda"]),
 ]
@@ -511,10 +511,11 @@ def formulario_lancamento(prefixo, inicial=None):
         fixa = None
         if tipo == "saida":
             atual_fixa = inicial.get("fixa")
-            fixa = st.selectbox("Conta fixa ou dia a dia?", [None, 1, 0],
-                                index=[None, 1, 0].index(atual_fixa) if atual_fixa in (1, 0) else 0,
+            fixa = st.selectbox("Conta fixa ou dia a dia?", [None, 1, 0, 2],
+                                index=[None, 1, 0, 2].index(atual_fixa) if atual_fixa in (1, 0, 2) else 0,
                                 format_func={None: "O app decide", 1: "Conta fixa (a de todo mês)",
-                                             0: "Dia a dia (extra, fora da rotina)"}.get,
+                                             0: "Dia a dia (extra, fora da rotina)",
+                                             2: "Exceção (não contar nas projeções)"}.get,
                                 help="Ex.: a compra do mês numa loja é fixa e um pedido a mais nela é dia a dia. "
                                      "A escolha vale também para os de valor parecido da mesma loja.")
         pessoa = None
@@ -2128,6 +2129,65 @@ def sugestoes_da_projecao(b, sugestoes, ano, mes):
                 b.salvar_previsto(date(ano, mes, r["dia"]), r["nome"], r["valor"], "saida", r["categoria"],
                                   conta_filtro())
             st.rerun()
+
+
+SITUACAO = {"como previsto": "✅ como previsto", "veio maior": "🔺 veio maior", "veio menor": "🔻 veio menor",
+            "não veio": "❌ não veio", "ainda não veio": "⏳ ainda não veio"}
+
+
+def pagina_fechamento():
+    b = banco()
+    cabecalho("fechamento", "Fechamento do mês")
+    ano, mes = periodo()
+    hoje = date.today()
+    st.caption(f"**{MESES[mes - 1]} de {ano}** · troque o mês na barra lateral")
+    r = None
+    if (ano, mes) <= (hoje.year, hoje.month):
+        r = calendario.fechamento(b.listar_lancamentos(conta_id=conta_filtro()), ano, mes, hoje,
+                                  b.categorias_fixas(), previstos=b.listar_previstos(conta_id=conta_filtro()))
+    if r is None:
+        vazio("Ainda não há o que comparar", "Escolha um mês que já começou e que tenha meses anteriores importados.")
+        return
+    c1, c2, c3 = st.columns(3)
+    c1.metric("O app previa gastar", brl(r["previsto"]), border=True)
+    c2.metric("Gastou até agora" if r["parcial"] else "Gastou", brl(r["real"]), border=True)
+    c3.metric("Diferença", brl(r["real"] - r["previsto"]), border=True)
+    if r["parcial"]:
+        st.info("O mês ainda não acabou: os números vão mudar.", icon="⏳")
+    marcas = {}  # ids -> foi exceção
+    st.subheader("Contas previstas")
+    if r["linhas"]:
+        tab = pd.DataFrame({"Foi exceção": [x["excecao"] for x in r["linhas"]],
+                            "Conta": [x["nome"] for x in r["linhas"]],
+                            "Previsto": [x["previsto"] for x in r["linhas"]],
+                            "Aconteceu": [x["real"] for x in r["linhas"]],
+                            "Situação": [SITUACAO[x["situacao"]] for x in r["linhas"]]})
+        ed = st.data_editor(em_reais(tab, ["Previsto", "Aconteceu"]), hide_index=True, width="stretch",
+                            disabled=["Conta", "Previsto", "Aconteceu", "Situação"], key=f"fech_{ano}_{mes}")
+        for x, marcado in zip(r["linhas"], ed["Foi exceção"]):
+            if x["ids"] and bool(marcado) != x["excecao"]:
+                marcas[tuple(x["ids"])] = bool(marcado)
+    else:
+        st.write("Nenhuma conta se repetia o bastante para ser prevista.")
+    st.subheader("Fora das contas previstas")
+    st.caption(f"O app reservava {brl(r['dia_a_dia'])} para o dia a dia; foram {brl(r['resto'])}. Marque o que foi "
+               "exceção (um conserto, um presente): continua nos totais, mas não entra nas próximas projeções."
+               .replace("$", "\\$"))
+    if r["fora"]:
+        fora = r["fora"][:30]
+        tab = pd.DataFrame({"Foi exceção": [l["fixa"] == calendario.EXCECAO for l in fora],
+                            "Data": [l["data"] for l in fora], "Descrição": [l["descricao"] for l in fora],
+                            "Valor": [l["valor"] for l in fora], "Categoria": [visual.rotulo(l["categoria"]) for l in fora]})
+        ed = st.data_editor(em_reais(tab, ["Valor"]), hide_index=True, width="stretch",
+                            disabled=["Data", "Descrição", "Valor", "Categoria"], key=f"fora_{ano}_{mes}",
+                            column_config={"Data": st.column_config.DateColumn(format="DD/MM")})
+        for l, marcado in zip(fora, ed["Foi exceção"]):
+            if bool(marcado) != (l["fixa"] == calendario.EXCECAO):
+                marcas[(l["id"],)] = bool(marcado)
+    if marcas:
+        for ids, excecao in marcas.items():
+            b.marcar_excecao(ids, excecao)
+        st.rerun()
 
 
 def pagina_calculadora():
@@ -4392,6 +4452,7 @@ PAGINAS = {
     "metas": st.Page(pagina_metas, title="Metas", icon="🏁", url_path="metas"),
     "calendario": st.Page(pagina_calendario, title="Calendário", icon="📅", url_path="calendario"),
     "calculadora": st.Page(pagina_calculadora, title="Calculadora", icon="🧮", url_path="calculadora"),
+    "fechamento": st.Page(pagina_fechamento, title="Fechamento do mês", icon="🧾", url_path="fechamento"),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),
     "celular": st.Page(pagina_celular, title="Celular", icon="📱", url_path="celular"),

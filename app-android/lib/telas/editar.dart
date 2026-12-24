@@ -243,6 +243,7 @@ class _TelaEditarState extends State<TelaEditar> {
               DropdownMenuItem<int?>(value: null, child: Text('O app decide')),
               DropdownMenuItem<int?>(value: 1, child: Text('Conta fixa (a de todo mês)')),
               DropdownMenuItem<int?>(value: 0, child: Text('Dia a dia (extra, fora da rotina)')),
+              DropdownMenuItem<int?>(value: 2, child: Text('Exceção (não contar nas projeções)')),
             ],
             onChanged: (v) => setState(() => _fixa = v),
           ),

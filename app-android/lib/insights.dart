@@ -125,6 +125,8 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
 
 // ---------------------------------------------------------------- gastos detalhados
 /// Um gasto do mês já com a fatura do cartão aberta em itens (no lugar do pagamento "Cartão de crédito").
+const excecao = 2; // lancamentos.fixa: foi exceção (fica fora das projeções)
+
 class Gasto {
   final DateTime data;
   final String descricao, categoria, pessoa, parcela;
@@ -230,7 +232,7 @@ Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
       if (l.tipo == 'saida' &&
           !l.interna &&
           !(itens.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats)))
-        Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? '', marca: l.fixa),
+        Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? '', marca: l.fixa == excecao ? null : l.fixa),
     for (final i in itens) Gasto(i.data, i.descricao, i.valor, i.categoria, parcela: i.parcela),
   ];
 }

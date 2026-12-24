@@ -394,6 +394,14 @@ class Banco {
 
   // ---------------------------------------------------------------- previstos (calendário)
   /// Entradas e saídas que a pessoa pôs no calendário para dias que ainda não chegaram.
+  /// Foi exceção: continua nos totais, mas não entra nas projeções dos próximos meses.
+  Future<void> marcarExcecao(List<int> ids, bool sim) async {
+    for (final id in ids) {
+      await db.update('lancamentos', {'fixa': sim ? 2 : null},
+          where: sim ? 'id = ?' : 'id = ? AND fixa = 2', whereArgs: [id]);
+    }
+  }
+
   Future<List<Previsto>> previstos({int? contaId}) async => [
         for (final r in await db.query('previstos',
             where: contaId == null ? null : 'conta_id = ?', whereArgs: contaId == null ? null : [contaId],

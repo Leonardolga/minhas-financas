@@ -200,7 +200,7 @@ List<List<Lancamento>> _porEpocaDoMes(List<Lancamento> itens, {int folga = 6}) {
 /// Para cada lançamento: conta do mês (true), pedido extra (false) ou sem opinião.
 Map<Lancamento, bool?> _rotina(List<Lancamento> lancs) {
   final r = separarRotina([
-    for (final l in lancs) (l.tipo == 'saida' ? _chave(l) : null, l.data, l.valor, l.fixa)
+    for (final l in lancs) (l.tipo == 'saida' ? _chave(l) : null, l.data, l.valor, l.fixa == excecao ? null : l.fixa)
   ]);
   final mapa = Map<Lancamento, bool?>.identity();
   for (var i = 0; i < lancs.length; i++) {
@@ -228,7 +228,9 @@ String _grupoSaida(String categoria, bool estavel, Set<String> fixas) {
 Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = mesesDaProjecao, List<Previsto> previstos = const [], bool soRecentes = false}) {
   final base = mesesBase(ano, mes, hoje, n: n).toSet();
-  final ls = lancs.where((l) => base.contains((l.data.year, l.data.month)) && !l.interna).toList();
+  final ls = lancs
+      .where((l) => base.contains((l.data.year, l.data.month)) && !l.interna && l.fixa != excecao)
+      .toList();
   final comDados = {for (final l in ls) (l.data.year, l.data.month)}.toList()
     ..sort((a, b) => (a.$1 * 12 + a.$2).compareTo(b.$1 * 12 + b.$2));
   if (comDados.isEmpty) return null;
@@ -435,6 +437,72 @@ List<ContaConhecida> contasConhecidas(List<Lancamento> lancs) {
 int diaParaIncluir(int? costume, int ano, int mes, DateTime hoje) {
   final fim = _diasNoMes(ano, mes);
   return costume != null && costume > hoje.day + 2 && costume <= fim ? costume : fim;
+}
+
+class LinhaFechamento {
+  final String nome, situacao;
+  final double previsto, real;
+  final List<int> ids;
+  final bool foiExcecao;
+  const LinhaFechamento(this.nome, this.previsto, this.real, this.situacao, this.ids, this.foiExcecao);
+}
+
+class Fechamento {
+  final List<LinhaFechamento> linhas;
+  final List<Lancamento> fora; // gastos fora das contas previstas, do maior para o menor
+  final double previsto, real, resto, diaADia;
+  final bool parcial;
+  const Fechamento(this.linhas, this.fora, this.previsto, this.real, this.resto, this.diaADia, this.parcial);
+}
+
+/// O que o app teria previsto no dia 1º x o que aconteceu (veja calendario.fechamento no PC).
+Fechamento? fechamento(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
+    {Set<String> categoriasFixas = fixasPadrao, List<Previsto> previstos = const []}) {
+  final p = projecao(lancs, ano, mes, DateTime(ano, mes, 1),
+      categoriasFixas: categoriasFixas, previstos: previstos, soRecentes: true);
+  if (p == null) return null;
+  final reais = [
+    for (final l in lancs)
+      if (l.data.year == ano && l.data.month == mes && l.tipo == 'saida' && !l.interna) l
+  ];
+  final corrente = ano == hoje.year && mes == hoje.month;
+  final usados = Set<Lancamento>.identity();
+  final linhas = <LinhaFechamento>[];
+  void linha(String nome, double previsto, List<Lancamento> achados, int dia) {
+    usados.addAll(achados);
+    final real = _r(achados.fold(0.0, (a, l) => a + l.valor));
+    final situacao = achados.isEmpty
+        ? (corrente && dia >= hoje.day - _folga ? 'ainda não veio' : 'não veio')
+        : (real - previsto).abs() <= previsto * 0.1
+            ? 'como previsto'
+            : real > previsto
+                ? 'veio maior'
+                : 'veio menor';
+    linhas.add(LinhaFechamento(nome, _r(previsto), real, situacao, [for (final l in achados) if (l.id != null) l.id!],
+        achados.isNotEmpty && achados.every((l) => l.fixa == excecao)));
+  }
+
+  final contas = p.recorrentes.where((r) => r.tipo == 'saida' && r.grupo != 'poupanca').toList();
+  for (final r in contas) {
+    var livres = [for (final l in reais) if (!usados.contains(l) && _chave(l) == r.chave) l];
+    if (contas.where((x) => x.chave == r.chave).length > 1 && livres.isNotEmpty) {
+      livres = [livres.reduce((a, b) => (b.valor - r.valor).abs() < (a.valor - r.valor).abs() ? b : a)];
+    }
+    linha(r.nome, r.valor, livres, r.dia);
+  }
+  for (final x in p.postos) {
+    if (x.tipo != 'saida') continue;
+    final achado = reais.where((l) => !usados.contains(l) && (l.valor - x.valor).abs() < 0.01).firstOrNull;
+    linha(x.descricao, x.valor, [?achado], x.data.day);
+  }
+  final guardado = {for (final r in p.recorrentes) if (r.grupo == 'poupanca') r.chave};
+  final fora = [
+    for (final l in reais)
+      if (!usados.contains(l) && !guardado.contains(_chave(l)) && !categoriasPoupanca.contains(l.categoria)) l
+  ]..sort((a, b) => b.valor.compareTo(a.valor));
+  final resto = _r(fora.fold(0.0, (a, l) => a + l.valor));
+  return Fechamento(linhas, fora, _r(linhas.fold(0.0, (a, x) => a + x.previsto) + p.diaADia),
+      _r(linhas.fold(0.0, (a, x) => a + x.real) + resto), resto, p.diaADia, corrente);
 }
 
 class ItemFalta {

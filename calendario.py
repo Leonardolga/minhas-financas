@@ -58,6 +58,7 @@ def _item_previsto(p):
     return item
 
 
+EXCECAO = 2  # lancamentos.fixa: a pessoa disse que foi exceção (não entra na projeção)
 FOLGA = 4  # dias: conta que era para ter vindo antes disso provavelmente não vem (ou mudou de nome)
 
 
@@ -159,6 +160,51 @@ def dia_para_incluir(dia_costume, ano, mes, hoje):
     de um pagamento igual já feito faria o app achar que é o mesmo)."""
     fim = calendar.monthrange(ano, mes)[1]
     return dia_costume if dia_costume and hoje.day + 2 < dia_costume <= fim else fim
+
+
+def fechamento(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=()):
+    """O que o app teria previsto no dia 1º do mês x o que aconteceu, conta por conta. None sem histórico."""
+    p = projecao(lancamentos, ano, mes, date(ano, mes, 1), categorias_fixas, so_recentes=True, previstos=previstos)
+    if p is None:
+        return None
+    reais = [l for l in lancamentos if (_data(l).year, _data(l).month) == (ano, mes) and l["tipo"] == "saida"
+             and not l.get("interna")]
+    corrente = (ano, mes) == (hoje.year, hoje.month)
+    usados, linhas = set(), []
+
+    def linha(nome, previsto, achados, dia):
+        usados.update(id(l) for l in achados)
+        real = round(sum(float(l["valor"]) for l in achados), 2)
+        if not achados:
+            situacao = "ainda não veio" if corrente and dia >= hoje.day - FOLGA else "não veio"
+        elif abs(real - previsto) <= previsto * 0.1:
+            situacao = "como previsto"
+        else:
+            situacao = "veio maior" if real > previsto else "veio menor"
+        linhas.append({"nome": nome, "previsto": round(previsto, 2), "real": real, "situacao": situacao,
+                       "ids": [l["id"] for l in achados if l.get("id")],
+                       "excecao": bool(achados) and all(l.get("fixa") == EXCECAO for l in achados)})
+
+    contas = [r for r in p["recorrentes"] if r["tipo"] == "saida" and r["grupo"] != "poupanca"]
+    quantas = {}
+    for r in contas:
+        quantas[r["chave"]] = quantas.get(r["chave"], 0) + 1
+    for r in contas:
+        livres = [l for l in reais if id(l) not in usados and _chave(l) == r["chave"]]
+        if quantas[r["chave"]] > 1 and livres:  # várias vezes por mês: uma de cada, a de valor mais perto
+            livres = [min(livres, key=lambda l: abs(float(l["valor"]) - r["valor"]))]
+        linha(r["nome"], r["valor"], livres, r["dia"])
+    for x in p["previstos"]:
+        if x["tipo"] == "saida":
+            achado = next((l for l in reais if id(l) not in usados and abs(float(l["valor"]) - x["valor"]) < 0.01), None)
+            linha(x["nome"], x["valor"], [achado] if achado else [], x["dia"])
+    guardado = {r["chave"] for r in p["recorrentes"] if r["grupo"] == "poupanca"}
+    fora = sorted((l for l in reais if id(l) not in usados and _chave(l) not in guardado
+                   and l.get("categoria") not in CATEGORIAS_POUPANCA), key=lambda l: -float(l["valor"]))
+    resto = round(sum(float(l["valor"]) for l in fora), 2)
+    total_previsto = round(sum(x["previsto"] for x in linhas) + p["dia_a_dia"], 2)
+    return {"linhas": linhas, "fora": fora, "resto": resto, "dia_a_dia": p["dia_a_dia"], "parcial": corrente,
+            "previsto": total_previsto, "real": round(sum(x["real"] for x in linhas) + resto, 2)}
 
 
 def ajustar_esperados(esperados, ajustes):
@@ -349,7 +395,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
       as outras que se repetiam vêm em "sugestoes", fora dos totais.
     Devolve None se não há nenhum lançamento nos meses de base."""
     base = meses_base(ano, mes, hoje, n)
-    ls = [l for l in lancamentos if (_data(l).year, _data(l).month) in base and not l.get("interna")]
+    ls = [l for l in lancamentos if (_data(l).year, _data(l).month) in base and not l.get("interna")
+          and l.get("fixa") != EXCECAO]
     com_dados = sorted({(_data(l).year, _data(l).month) for l in ls})
     if not com_dados:
         return None

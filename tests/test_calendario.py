@@ -309,3 +309,19 @@ def test_contas_conhecidas_para_repetir():
     assert [(x["valor"], x["dia"]) for x in c] == [(90.0, 21), (50.0, 3)]
     assert calendario.dia_para_incluir(21, 2026, 4, date(2026, 4, 2)) == 21
     assert calendario.dia_para_incluir(3, 2026, 4, date(2026, 4, 2)) == 30
+
+
+def test_fechamento_compara_o_previsto_e_excecao_sai_da_projecao():
+    def saida(i, mes, dia, desc, valor, fixa=None):
+        return {"id": i, "data": date(2026, mes, dia), "descricao": desc, "valor": valor, "tipo": "saida",
+                "categoria": "Lazer", "interna": 0, "fixa": fixa}
+    ls = [saida(m, m, 8, "ACADEMIA INVENTADA", 100.0) for m in (1, 2, 3)]
+    ls += [saida(10 + m, m, 12, "CLUBE INVENTADO", 50.0) for m in (1, 2, 3)]
+    ls += [saida(4, 4, 8, "ACADEMIA INVENTADA", 130.0), saida(99, 4, 20, "CONSERTO INVENTADO", 700.0)]
+    r = calendario.fechamento(ls, 2026, 4, date(2026, 5, 3))
+    assert {x["nome"].upper(): x["situacao"] for x in r["linhas"]} == {
+        "ACADEMIA INVENTADA": "veio maior", "CLUBE INVENTADO": "não veio"}
+    assert [l["id"] for l in r["fora"]] == [99] and r["real"] == 830.0
+    marcados = [dict(l, fixa=2) if l["id"] >= 10 else l for l in ls]
+    p = calendario.projecao(marcados, 2026, 5, date(2026, 5, 3))
+    assert [x["nome"].upper() for x in p["recorrentes"]] == ["ACADEMIA INVENTADA"]

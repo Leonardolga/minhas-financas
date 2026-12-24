@@ -1,0 +1,399 @@
+"""Sincronizar PC e celular por um arquivo cifrado que a pessoa guarda (no Google Drive dela).
+
+Os dois lados guardam a "base" (como os dados estavam na última sincronização). Comparando a base com o
+que há no aparelho e com o que veio no arquivo, dá para saber o que cada um mudou ou apagou:
+  - mudou só de um lado: vale essa mudança;
+  - mudou dos dois: vale a mais recente; se um apagou e o outro mudou, fica o que foi mudado.
+Os registros são identificados pelo conteúdo (data, descrição, valor, conta), nunca pelos ids de cada
+banco. O app do celular faz o mesmo em lib/sincronia.dart."""
+import datetime as dt
+import json
+import shutil
+import uuid
+from pathlib import Path
+
+import levar_celular
+from importador import chave_importacao, normalizar
+
+VERSAO_ARQUIVO = 100  # alto de propósito: o "Restaurar" do celular recusa este arquivo
+ORDEM = ("categorias", "contas", "regras", "faturas", "itens", "lancamentos", "previstos", "orcamento",
+         "metas", "calculadora", "config")
+TABELAS_SQL = ("categorias", "contas", "regras", "faturas", "fatura_itens", "lancamentos", "previstos",
+               "orcamento", "metas", "calculadora", "config")
+
+
+def preparar(con):
+    """Anota a hora de cada mudança, para saber qual é a mais recente quando os dois lados mexem no mesmo."""
+    con.execute("CREATE TABLE IF NOT EXISTS alteracoes (tabela TEXT, linha INTEGER, quando TEXT,"
+                " PRIMARY KEY (tabela, linha))")
+    for t in TABELAS_SQL:
+        for evento in ("INSERT", "UPDATE"):
+            con.execute(f"CREATE TRIGGER IF NOT EXISTS sinc_{t}_{evento.lower()} AFTER {evento} ON {t} BEGIN"
+                        f" INSERT OR REPLACE INTO alteracoes VALUES ('{t}', NEW.rowid, datetime('now')); END")
+
+
+# ---------- no computador: o arquivo na pasta do Drive e a cópia de antes ----------
+def nome_arquivo(perfil):
+    return f"Sincronizacao Minhas Financas - {perfil}.mfsync"
+
+
+def pasta_sugerida():
+    """Pasta do Google Drive para computador, se houver."""
+    for p in (Path("G:/Meu Drive"), Path("G:/My Drive"), Path.home() / "Google Drive", Path.home() / "Meu Drive"):
+        try:
+            if p.is_dir():
+                return str(p)
+        except OSError:
+            pass
+    return ""
+
+
+def _copias(banco):
+    """O arquivo do banco (cifrado, se o perfil tem senha) e onde fica a cópia de antes de sincronizar."""
+    atual = Path(banco.caminho)
+    if banco.chave:
+        import cofre
+        atual = cofre.caminho_banco_cifrado(atual)
+    return atual, atual.with_name("antes-de-sincronizar-" + atual.name)
+
+
+def no_computador(banco, arquivo, senha):
+    """Sincroniza o perfil com o arquivo (caminho), guardando antes uma cópia dos dois. Devolve o resumo."""
+    arquivo = Path(arquivo)
+    atual, copia = _copias(banco)
+    antigo = arquivo.read_bytes() if arquivo.exists() else None
+    shutil.copy2(atual, copia)
+    anterior = copia.with_name("antes-de-sincronizar.mfsync")
+    anterior.unlink(missing_ok=True)
+    if antigo:
+        anterior.write_bytes(antigo)
+    with banco._conexao() as con:
+        novo, resumo = sincronizar(con, antigo, senha)
+    temporario = arquivo.with_name(arquivo.name + ".novo")
+    temporario.write_bytes(novo)
+    temporario.replace(arquivo)
+    return resumo
+
+
+def pode_desfazer(banco):
+    return _copias(banco)[1].exists()
+
+
+def desfazer(banco, arquivo=None):
+    """Volta o perfil (e o arquivo do Drive) a como estavam antes da última sincronização."""
+    atual, copia = _copias(banco)
+    shutil.copy2(copia, atual)
+    copia.unlink()
+    anterior = copia.with_name("antes-de-sincronizar.mfsync")
+    if arquivo and anterior.exists():
+        shutil.copy2(anterior, arquivo)
+
+
+def _k(*partes):
+    return json.dumps(partes, ensure_ascii=False, separators=(",", ":"))
+
+
+def _n(v):
+    return None if v is None else round(float(v), 2)
+
+
+def _linhas(con, sql, args=()):
+    cur = con.execute(sql, args)
+    nomes = [d[0] for d in cur.description]
+    return [dict(zip(nomes, r)) for r in cur.fetchall()]
+
+
+def _numerar(itens):
+    """itens = [(base da chave, registro, linha)]. Iguais (duas compras idênticas no dia) levam 0, 1, 2..."""
+    docs, linhas, vistos = {}, {}, {}
+    for base, reg, linha in sorted(itens, key=lambda x: (x[0], json.dumps(x[1], sort_keys=True, default=str))):
+        n = vistos.get(base, 0)
+        vistos[base] = n + 1
+        chave = base[:-1] + f",{n}]"
+        docs[chave] = reg
+        linhas[chave] = linha
+    return docs, linhas
+
+
+def ler_local(con):
+    """(documento {tabela: {chave: registro}}, {tabela: {chave: linha}}, {tabela: {chave: quando}})."""
+    doc, linhas = {}, {}
+    cats = {r["id"]: [r["tipo"], r["nome"]] for r in _linhas(con, "SELECT id, tipo, nome FROM categorias")}
+    contas = {r["id"]: r["nome"] for r in _linhas(con, "SELECT id, nome FROM contas")}
+
+    def por(tabela, itens):
+        doc[tabela] = {c: reg for c, reg, _ in itens}
+        linhas[tabela] = {c: lin for c, _, lin in itens}
+
+    por("categorias", [(_k(r["tipo"], r["nome"]), {"interna": int(r["interna"] or 0), "icone": r["icone"] or ""},
+                        r["id"]) for r in _linhas(con, "SELECT id, nome, tipo, interna, icone FROM categorias")])
+    por("contas", [(_k(r["nome"]), {"banco": r["banco"] or "", "numero": r["numero"] or "", "saldo": _n(r["saldo"]),
+                                    "saldo_data": r["saldo_data"]}, r["id"])
+                   for r in _linhas(con, "SELECT * FROM contas")])
+    por("regras", [(_k(r["padrao"]), {"categoria": cats[r["categoria_id"]], "automatica": int(r["automatica"] or 0)},
+                    r["id"]) for r in _linhas(con, "SELECT * FROM regras")])
+    faturas = {r["id"]: r for r in _linhas(con, "SELECT * FROM faturas")}
+    for f in faturas.values():
+        f["k"] = _k(f["banco"], f["cartao"] or "", f["vencimento"])
+    por("faturas", [(f["k"], {"banco": f["banco"], "cartao": f["cartao"] or "", "vencimento": f["vencimento"],
+                              "emissao": f["emissao"], "total": _n(f["total_fatura"])}, i)
+                    for i, f in faturas.items()])
+    itens = []
+    for r in _linhas(con, "SELECT * FROM fatura_itens"):
+        f = faturas[r["fatura_id"]]["k"]
+        reg = {"fatura": f, "data": r["data"], "descricao": r["descricao"], "valor": _n(r["valor"]),
+               "parcela": r["parcela"] or "", "internacional": int(r["internacional"] or 0),
+               "categoria": cats[r["categoria_id"]]}
+        itens.append((_k(f, r["data"], normalizar(r["descricao"]), reg["valor"], reg["parcela"]), reg, r["id"]))
+    doc["itens"], linhas["itens"] = _numerar(itens)
+
+    lancs = _linhas(con, "SELECT * FROM lancamentos WHERE valor > 0")
+    itens = []
+    for r in lancs:
+        conta = contas.get(r["conta_id"], "")
+        reg = {"data": r["data"], "descricao": r["descricao"], "valor": _n(r["valor"]), "tipo": r["tipo"],
+               "categoria": cats[r["categoria_id"]], "conta": conta, "forma": r["forma"] or "",
+               "pessoa": r["pessoa"] or "", "fixa": r["fixa"], "origem": r["origem"] or "manual",
+               "importado": int(bool(r["chave_importacao"])), "par": None}
+        itens.append((_k(r["data"], normalizar(r["descricao"]), reg["valor"], r["tipo"], conta), reg, r["id"]))
+    doc["lancamentos"], linhas["lancamentos"] = _numerar(itens)
+    por_id = {i: c for c, i in linhas["lancamentos"].items()}
+    for r in lancs:
+        if r["par_id"] in por_id:
+            doc["lancamentos"][por_id[r["id"]]]["par"] = por_id[r["par_id"]]
+
+    itens = []
+    for r in _linhas(con, "SELECT * FROM previstos"):
+        conta = contas.get(r["conta_id"], "")
+        reg = {"data": r["data"], "descricao": r["descricao"], "valor": _n(r["valor"]), "tipo": r["tipo"],
+               "categoria": r["categoria"] or "", "conta": conta}
+        itens.append((_k(r["data"], normalizar(r["descricao"]), reg["valor"], r["tipo"], conta), reg, r["id"]))
+    doc["previstos"], linhas["previstos"] = _numerar(itens)
+
+    por("orcamento", [(_k(*cats[r["categoria_id"]]), {"valor": _n(r["valor"])}, r["categoria_id"])
+                      for r in _linhas(con, "SELECT categoria_id, valor FROM orcamento")])
+    por("metas", [(_k(r["nome"]), {"nome": r["nome"], "alvo": _n(r["alvo"]), "prazo": r["prazo"] or None,
+                                   "inicial": _n(r["inicial"]), "usar_poupanca": int(bool(r["usar_poupanca"])),
+                                   "criada": (r["criada"] or "")[:10],
+                                   "parte": _n(r["parte"] if r["parte"] is not None else 100)}, r["id"])
+                  for r in _linhas(con, "SELECT * FROM metas")])
+    itens = []
+    for r in _linhas(con, "SELECT id, tipo, nome, valor FROM calculadora"):
+        tipo = "extra" if r["tipo"] == "destino" else r["tipo"]
+        itens.append((_k(tipo, r["nome"]), {"tipo": tipo, "nome": r["nome"], "valor": _n(r["valor"])}, r["id"]))
+    doc["calculadora"], linhas["calculadora"] = _numerar(itens)
+
+    conf = []
+    for r in _linhas(con, "SELECT rowid AS linha, chave, valor FROM config WHERE chave IN"
+                          " ('nomes_internos', 'categorias_fixas') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*'"):
+        chave = r["chave"]
+        if chave.startswith("ancoras_"):  # o id da conta muda de um aparelho para o outro: vai o nome
+            cid = chave.split("_", 1)[1]
+            if not cid.isdigit() or int(cid) not in contas:
+                continue
+            chave = "ancoras:" + contas[int(cid)]
+        conf.append((_k(chave), {"chave": chave, "valor": r["valor"]}, r["linha"]))
+    por("config", conf)
+
+    horas = {(r["tabela"], r["linha"]): r["quando"] for r in _linhas(con, "SELECT * FROM alteracoes")}
+    sql = {"itens": "fatura_itens"}
+    quando = {t: {c: horas[(sql.get(t, t), lin)] for c, lin in linhas[t].items() if (sql.get(t, t), lin) in horas}
+              for t in ORDEM}
+    return doc, linhas, quando
+
+
+def juntar(base, local, remoto, q_local, q_remoto):
+    """Junta as duas versões em relação à base. Devolve (documento, quando)."""
+    doc, quando = {}, {}
+    for t in ORDEM:
+        b, l, r = base.get(t, {}), local.get(t, {}), remoto.get(t, {})
+        ql, qr = q_local.get(t, {}), q_remoto.get(t, {})
+        doc[t], quando[t] = {}, {}
+        for c in {*l, *r}:
+            vb, vl, vr = b.get(c), l.get(c), r.get(c)
+            if vl == vr:
+                v, q = vl, max(ql.get(c, ""), qr.get(c, ""))
+            elif vl == vb:
+                v, q = vr, qr.get(c, "")
+            elif vr == vb:
+                v, q = vl, ql.get(c, "")
+            elif vl is None:
+                v, q = vr, qr.get(c, "")
+            elif vr is None or ql.get(c, "") >= qr.get(c, ""):
+                v, q = vl, ql.get(c, "")
+            else:
+                v, q = vr, qr.get(c, "")
+            if v is not None:
+                doc[t][c] = v
+                if q:
+                    quando[t][c] = q
+    return doc, quando
+
+
+def _aplicar(con, antes, linhas, depois):
+    """Leva o banco de `antes` para `depois`, mexendo só no que mudou."""
+
+    def cat(par):
+        tipo, nome = par
+        con.execute("INSERT OR IGNORE INTO categorias (nome, tipo) VALUES (?, ?)", (nome, tipo))
+        return con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = ?", (nome, tipo)).fetchone()[0]
+
+    def conta(nome):
+        if not nome:
+            return None
+        con.execute("INSERT OR IGNORE INTO contas (nome) VALUES (?)", (nome,))
+        return con.execute("SELECT id FROM contas WHERE nome = ?", (nome,)).fetchone()[0]
+
+    def gravar(tabela, sql, c, colunas):
+        linha = linhas[tabela].get(c)
+        if linha is None:
+            cur = con.execute(f"INSERT INTO {sql} ({', '.join(colunas)}) VALUES ({', '.join('?' * len(colunas))})",
+                              list(colunas.values()))
+            linhas[tabela][c] = cur.lastrowid
+        else:
+            con.execute(f"UPDATE {sql} SET {', '.join(k + ' = ?' for k in colunas)} WHERE rowid = ?",
+                        [*colunas.values(), linha])
+
+    def mudados(t):
+        return [(c, v) for c, v in sorted(depois[t].items()) if antes[t].get(c) != v]
+
+    def apagados(t):
+        return [linhas[t][c] for c in antes[t] if c not in depois[t]]
+
+    for c, v in mudados("categorias"):
+        tipo, nome = json.loads(c)
+        cid = cat((tipo, nome))
+        con.execute("UPDATE categorias SET interna = ?, icone = ? WHERE id = ?",
+                    (v["interna"], v["icone"] or None, cid))
+    for c, v in mudados("contas"):
+        cid = conta(json.loads(c)[0])
+        con.execute("UPDATE contas SET banco = ?, numero = ?, saldo = ?, saldo_data = ? WHERE id = ?",
+                    (v["banco"], v["numero"], v["saldo"], v["saldo_data"], cid))
+    for c, v in mudados("regras"):
+        gravar("regras", "regras", c, {"padrao": json.loads(c)[0], "categoria_id": cat(v["categoria"]),
+                                       "automatica": v["automatica"]})
+
+    for linha in apagados("lancamentos"):
+        con.execute("UPDATE lancamentos SET par_id = NULL WHERE par_id = ?", (linha,))
+        con.execute("DELETE FROM lancamentos WHERE id = ?", (linha,))
+    for linha in apagados("itens"):
+        con.execute("DELETE FROM fatura_itens WHERE id = ?", (linha,))
+
+    for c, v in mudados("faturas"):
+        colunas = {"banco": v["banco"], "cartao": v["cartao"], "vencimento": v["vencimento"],
+                   "emissao": v["emissao"], "total_fatura": v["total"]}
+        if linhas["faturas"].get(c) is None:
+            colunas["total_lancamentos"] = v["total"]
+        gravar("faturas", "faturas", c, colunas)
+    for c, v in mudados("itens"):
+        if v["fatura"] not in linhas["faturas"]:
+            continue
+        gravar("itens", "fatura_itens", c, {
+            "fatura_id": linhas["faturas"][v["fatura"]], "data": v["data"], "descricao": v["descricao"],
+            "valor": v["valor"], "parcela": v["parcela"], "internacional": v["internacional"],
+            "categoria_id": cat(v["categoria"])})
+
+    novos = mudados("lancamentos")
+    for c, v in novos:
+        conta_id = conta(v["conta"])
+        colunas = {"data": v["data"], "descricao": v["descricao"], "valor": v["valor"], "tipo": v["tipo"],
+                   "categoria_id": cat(v["categoria"]), "conta_id": conta_id, "forma": v["forma"] or None,
+                   "pessoa": v["pessoa"] or None, "fixa": v["fixa"], "origem": v["origem"]}
+        if linhas["lancamentos"].get(c) is None and v["importado"]:
+            # a chave de importação usa o número da conta neste aparelho: calcula de novo
+            t = type("T", (), {"data": dt.date.fromisoformat(v["data"]), "descricao": v["descricao"],
+                               "valor": v["valor"] if v["tipo"] == "entrada" else -v["valor"]})
+            chave = chave_importacao([t] * (json.loads(c)[-1] + 1), conta_id)[-1]
+            if not con.execute("SELECT 1 FROM lancamentos WHERE chave_importacao = ?", (chave,)).fetchone():
+                colunas["chave_importacao"] = chave
+        gravar("lancamentos", "lancamentos", c, colunas)
+    for c, v in novos:
+        con.execute("UPDATE lancamentos SET par_id = ? WHERE id = ?",
+                    (linhas["lancamentos"].get(v["par"]), linhas["lancamentos"][c]))
+
+    for linha in apagados("faturas"):
+        con.execute("DELETE FROM faturas WHERE id = ?", (linha,))
+    for c, v in mudados("previstos"):
+        gravar("previstos", "previstos", c, {"data": v["data"], "descricao": v["descricao"], "valor": v["valor"],
+                                             "tipo": v["tipo"], "categoria": v["categoria"],
+                                             "conta_id": conta(v["conta"])})
+    for c, v in mudados("orcamento"):
+        con.execute("INSERT OR REPLACE INTO orcamento (categoria_id, valor) VALUES (?, ?)",
+                    (cat(json.loads(c)), v["valor"]))
+    for c, v in mudados("metas"):
+        gravar("metas", "metas", c, dict(v))
+    for c, v in mudados("calculadora"):
+        colunas = {"tipo": "destino" if v["tipo"] == "extra" else v["tipo"], "nome": v["nome"], "valor": v["valor"]}
+        if linhas["calculadora"].get(c) is None:
+            colunas["criado"] = dt.datetime.now().isoformat(timespec="seconds")
+        gravar("calculadora", "calculadora", c, colunas)
+    for c, v in mudados("config"):
+        chave = v["chave"]
+        if chave.startswith("ancoras:"):
+            chave = f"ancoras_{conta(chave.split(':', 1)[1])}"
+        con.execute("INSERT OR REPLACE INTO config (chave, valor) VALUES (?, ?)", (chave, v["valor"]))
+
+    for t, sql, coluna in (("previstos", "previstos", "id"), ("regras", "regras", "id"),
+                           ("orcamento", "orcamento", "categoria_id"), ("metas", "metas", "id"),
+                           ("calculadora", "calculadora", "id"), ("config", "config", "rowid")):
+        for linha in apagados(t):
+            con.execute(f"DELETE FROM {sql} WHERE {coluna} = ?", (linha,))
+    for linha in apagados("contas"):
+        if not con.execute("SELECT 1 FROM lancamentos WHERE conta_id = ?", (linha,)).fetchone():
+            con.execute("DELETE FROM contas WHERE id = ?", (linha,))
+    for linha in apagados("categorias"):
+        if not any(con.execute(f"SELECT 1 FROM {t} WHERE categoria_id = ?", (linha,)).fetchone()
+                   for t in ("lancamentos", "fatura_itens", "regras", "orcamento")):
+            con.execute("DELETE FROM categorias WHERE id = ?", (linha,))
+
+
+def _resumo(antes, depois):
+    """Quantos lançamentos e compras de fatura entraram, mudaram ou saíram."""
+    novos = mudados = apagados = outros = 0
+    for t in ORDEM:
+        a, d = antes.get(t, {}), depois.get(t, {})
+        n = sum(c not in a for c in d)
+        m = sum(c in a and a[c] != v for c, v in d.items())
+        x = sum(c not in d for c in a)
+        if t in ("lancamentos", "itens"):
+            novos, mudados, apagados = novos + n, mudados + m, apagados + x
+        else:
+            outros += n + m + x
+    return {"novos": novos, "mudados": mudados, "apagados": apagados, "outros": outros}
+
+
+def sincronizar(con, arquivo, senha):
+    """Junta o banco com o arquivo (bytes, ou None se ainda não existe). Devolve (bytes novos, resumo).
+    Grava no banco; quem chama faz a cópia de segurança antes."""
+    if len(senha or "") < 6:
+        raise ValueError("Use uma senha com pelo menos 6 caracteres.")
+    preparar(con)
+    remoto = None
+    if arquivo:
+        try:
+            remoto = levar_celular.decifrar(arquivo, senha)
+        except ValueError:
+            raise
+        except Exception:
+            raise ValueError("Senha errada (ou o arquivo está incompleto).")
+        if remoto.get("sinc") != 1:
+            raise ValueError("Este arquivo não é o de sincronização do Minhas Finanças.")
+    linha = con.execute("SELECT valor FROM config WHERE chave = 'sinc_base'").fetchone()
+    base = json.loads(linha[0]) if linha else {}
+    # a base só vale para o mesmo arquivo: se ele sumiu ou é outro, nada é apagado, só se soma
+    if not remoto or base.get("id") != remoto["id"]:
+        base = {}
+    local, linhas, q_local = ler_local(con)
+    remoto = remoto or {"id": uuid.uuid4().hex, "dados": {}, "quando": {}}
+    doc, quando = juntar(base.get("dados", {}), local, remoto["dados"], q_local, remoto["quando"])
+    _aplicar(con, local, linhas, doc)
+    final = ler_local(con)[0]
+    recebido, enviado = _resumo(local, final), _resumo(remoto["dados"], final)
+    con.execute("DELETE FROM alteracoes")
+    con.execute("INSERT OR REPLACE INTO config (chave, valor) VALUES ('sinc_base', ?)",
+                (json.dumps({"id": remoto["id"], "dados": final}, ensure_ascii=False),))
+    con.execute("DELETE FROM alteracoes")
+    novo = levar_celular.cifrar({"sinc": 1, "versao": VERSAO_ARQUIVO, "id": remoto["id"],
+                                 "criada": dt.datetime.now().isoformat(timespec="seconds"),
+                                 "dados": final, "quando": quando}, senha)
+    return novo, {"recebido": recebido, "enviado": enviado}

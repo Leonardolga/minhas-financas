@@ -208,6 +208,11 @@ PAGINAS = {
         "Crie contas sem extrato, como **Dinheiro**, para os gastos anotados à mão.",
         "Para ver só uma conta em todas as páginas, use o filtro **Conta** na barra da esquerda.",
     ]),
+    "sincronizar": ("Juntar os dados do computador e do celular por um arquivo no seu Google Drive.", [
+        "Primeiro sincronize no computador, depois no celular (Ajustes › Sincronizar), com a mesma senha.",
+        "Depois disso basta tocar em Sincronizar nos dois: o que for novo num aparece no outro.",
+        "Se o mesmo item mudar nos dois, vale a mudança mais recente. Dá para desfazer a última sincronização.",
+    ]),
     "backup": ("Cópias de segurança dos seus dados e atualização do app.", [
         "O backup é feito sozinho, todo dia, ao abrir o app.",
         "Para levar os dados para outro computador, copie o arquivo .zip do backup.",

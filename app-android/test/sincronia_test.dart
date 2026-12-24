@@ -1,0 +1,62 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:minhas_financas/banco.dart';
+import 'package:minhas_financas/copia.dart';
+import 'package:minhas_financas/sincronia.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+Future<Banco> novo() async {
+  sqfliteFfiInit();
+  final db = await databaseFactoryFfiNoIsolate.openDatabase(inMemoryDatabasePath,
+      options: OpenDatabaseOptions(singleInstance: false));
+  return Banco.paraTeste(db);
+}
+
+const senha = 'senha-teste';
+
+Future<List<String>> tudo(Banco b) async =>
+    [for (final l in await b.lancamentos(2026, 5)) '${l.descricao} ${l.valor} ${l.categoria}']..sort();
+
+void main() {
+  test('celular restaurado do computador não vê diferença no arquivo do computador', () async {
+    final b = await novo();
+    await restaurar(b.db, await decifrar(File('test/amostras/sinc_levar.mfbk').readAsBytesSync(), senha));
+    final antes = await tudo(b);
+    final (_, r) = await sincronizar(b.db, File('test/amostras/sinc_pc.mfsync').readAsBytesSync(), senha);
+    expect(r.recebido.texto, 'nada');
+    expect(r.enviado.texto, 'nada');
+    expect(await tudo(b), antes);
+  });
+
+  test('celular vazio recebe o que o computador mandou', () async {
+    final b = await novo();
+    final (_, r) = await sincronizar(b.db, File('test/amostras/sinc_pc.mfsync').readAsBytesSync(), senha);
+    expect(r.recebido.novos, 5);
+    expect((await tudo(b)).length, 4);
+    expect((await b.metas()).single.nome, 'Viagem inventada');
+  });
+
+  test('novidades, mudanças e exclusões passam de um para o outro', () async {
+    final a = await novo(), b = await novo();
+    Future<void> lancar(Banco x, String desc) async => x.salvarLancamento(Lancamento(
+        data: DateTime(2026, 5, 2),
+        descricao: desc,
+        valor: 10,
+        tipo: 'saida',
+        categoriaId: (await x.categorias('saida')).first.id));
+    await lancar(a, 'CINEMA');
+    var (arq, _) = await sincronizar(a.db, null, senha);
+    await lancar(b, 'LIVRO');
+    (arq, _) = await sincronizar(b.db, arq, senha);
+    (arq, _) = await sincronizar(a.db, arq, senha);
+    expect(await tudo(a), await tudo(b));
+    expect((await tudo(a)).length, 2);
+    await a.db.delete('lancamentos', where: "descricao = 'CINEMA'");
+    (arq, _) = await sincronizar(a.db, arq, senha);
+    final (_, r) = await sincronizar(b.db, arq, senha);
+    expect(r.recebido.apagados, 1);
+    expect(await tudo(a), await tudo(b));
+    await expectLater(sincronizar(b.db, arq, 'outra-senha'), throwsA(isA<SenhaErrada>()));
+  });
+}

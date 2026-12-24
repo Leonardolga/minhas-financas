@@ -16,6 +16,7 @@ import 'importar.dart';
 import 'nomes.dart';
 import 'perfis.dart';
 import 'pix.dart';
+import 'sincronizar.dart';
 
 /// Lista de atalhos com grupos, usada em "Gráficos" e em "Ajustes".
 class _Atalhos extends StatelessWidget {
@@ -70,6 +71,8 @@ class TelaMais extends StatelessWidget {
       grupo('Trazer dados'),
       item(Icons.upload_file, 'Importar extrato ou fatura', 'OFX, CSV ou PDF do banco',
           () => abrir(TelaImportar(estado: e), '')),
+      item(Icons.sync, 'Sincronizar com o computador', 'Pelo arquivo no seu Google Drive',
+          () => abrir(const TelaSincronizar(), '')),
       grupo('Organizar'),
       item(Icons.account_balance_outlined, 'Contas', 'Bancos, titular e transferências entre contas',
           () => abrir(const TelaContas(), '')),

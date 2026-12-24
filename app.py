@@ -29,6 +29,7 @@ import dicas
 import encerrar
 import faturas
 import graficos
+import sincronia
 import importador
 import insights
 import perfis
@@ -214,7 +215,7 @@ SECOES = [
     ("📒 Lançamentos", ["lancamentos", "importar"]),
     ("🎯 Planejar", ["calendario", "orcamento", "metas", "calculadora", "fechamento"]),
     ("📊 Gráficos e avisos", ["painel", "insights"]),
-    ("⚙️ Ajustes e ajuda", ["categorias", "contas", "celular", "backup", "ajuda"]),
+    ("⚙️ Ajustes e ajuda", ["categorias", "contas", "sincronizar", "celular", "backup", "ajuda"]),
 ]
 
 
@@ -4106,6 +4107,72 @@ def _backup_automatico():
         return {"ok": False, "erro": str(e)}
 
 
+def _sincronizar_agora():
+    """O botão Sincronizar: junta o perfil com o arquivo da pasta escolhida."""
+    b = banco()
+    pasta, senha = b.obter_config("sinc_pasta"), b.obter_config("sinc_senha")
+    try:
+        if not Path(pasta).is_dir():
+            raise ValueError(f"Não encontrei a pasta {pasta}. O Google Drive está aberto?")
+        with st.spinner("Sincronizando..."):
+            r = sincronia.no_computador(b, Path(pasta) / sincronia.nome_arquivo(st.session_state["perfil"]), senha)
+    except (ValueError, OSError) as e:
+        st.session_state["sinc_aviso"] = ("error", str(e))
+        return
+    _limpar_caches()
+    st.session_state["sinc_aviso"] = ("success", _texto_sincronia(r))
+
+
+def _texto_sincronia(r):
+    vem, vai = r["recebido"], r["enviado"]
+    partes = lambda x: ", ".join(f"{x[k]} {nome}" for k, nome in (
+        ("novos", "novos"), ("mudados", "alterados"), ("apagados", "apagados"), ("outros", "ajustes")) if x[k]) or "nada"
+    return f"Sincronizado. Chegou neste computador: {partes(vem)}. Foi para o arquivo: {partes(vai)}."
+
+
+def pagina_sincronizar():
+    b = banco()
+    cabecalho("sincronizar", "Sincronizar com o celular")
+    st.caption("O computador e o celular juntam os dados por um arquivo trancado com senha, guardado no seu "
+               "Google Drive. O que for novo num aparelho aparece no outro. Se o mesmo item mudar nos dois, "
+               "vale a mudança mais recente. Antes de cada sincronização é guardada uma cópia.")
+    aviso = st.session_state.pop("sinc_aviso", None)
+    if aviso:
+        getattr(st, aviso[0])(aviso[1])
+    pasta, senha = b.obter_config("sinc_pasta", ""), b.obter_config("sinc_senha", "")
+    nome = sincronia.nome_arquivo(st.session_state["perfil"])
+    if pasta and senha:
+        if st.button("🔄 Sincronizar agora", type="primary", key="sinc_agora"):
+            _sincronizar_agora()
+            st.rerun()
+        st.markdown(f"Arquivo: `{Path(pasta) / nome}`")
+        if sincronia.pode_desfazer(b) and st.button("↩️ Desfazer a última sincronização"):
+            sincronia.desfazer(b, Path(pasta) / nome)
+            _limpar_caches()
+            st.session_state["sinc_aviso"] = ("success", "Voltou a como estava antes da última sincronização.")
+            st.rerun()
+    with st.expander("⚙️ Pasta do Google Drive e senha", expanded=not (pasta and senha)):
+        with st.form("cfg_sinc"):
+            nova_pasta = st.text_input("Pasta do Google Drive neste computador",
+                                       value=pasta or sincronia.pasta_sugerida(), placeholder="G:\\Meu Drive")
+            nova_senha = st.text_input("Senha do arquivo (a mesma no celular)", value=senha, type="password",
+                                       help="Pelo menos 6 caracteres.")
+            if st.form_submit_button("Salvar e sincronizar"):
+                nova_pasta = nova_pasta.strip().strip('"')
+                if len(nova_senha) < 6:
+                    st.error("Use uma senha com pelo menos 6 caracteres.")
+                elif not nova_pasta or not Path(nova_pasta).is_dir():
+                    st.error("Não encontrei essa pasta. Copie o caminho dela no Explorador de Arquivos.")
+                else:
+                    b.definir_config("sinc_pasta", nova_pasta)
+                    b.definir_config("sinc_senha", nova_senha)
+                    _sincronizar_agora()
+                    st.rerun()
+        st.caption("Precisa do aplicativo **Google Drive para computador**, que cria a pasta \"Meu Drive\". "
+                   "Depois de sincronizar aqui, no celular abra **Ajustes › Sincronizar** e escolha o arquivo "
+                   f"\"{nome}\".")
+
+
 def pagina_backup():
     cabecalho("backup", "Backup e atualizações")
     cfg = backup.ler_config()
@@ -4456,6 +4523,7 @@ PAGINAS = {
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),
     "celular": st.Page(pagina_celular, title="Celular", icon="📱", url_path="celular"),
+    "sincronizar": st.Page(pagina_sincronizar, title="Sincronizar", icon="🔄", url_path="sincronizar"),
     "backup": st.Page(pagina_backup, title="Backup", icon="💾", url_path="backup"),
     "ajuda": st.Page(pagina_ajuda, title="Ajuda", icon="❓", url_path="ajuda"),
 }
@@ -4470,6 +4538,10 @@ with st.sidebar:
     seletor_mes_lateral()
     if st.button("📥 Importar extrato ou fatura", width="stretch", type="primary"):
         st.switch_page(PAGINAS["importar"])
+    if st.button("🔄 Sincronizar", width="stretch", key="sinc_lateral"):
+        if banco().obter_config("sinc_pasta") and banco().obter_config("sinc_senha"):
+            _sincronizar_agora()
+        st.switch_page(PAGINAS["sincronizar"])
     if st.button("➕ Novo lançamento", width="stretch", on_click=_novo_lancamento):
         st.switch_page(PAGINAS["lancamentos"])
     st.divider()

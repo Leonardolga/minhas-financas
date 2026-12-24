@@ -7,6 +7,8 @@ from contextlib import contextmanager
 from datetime import date
 from pathlib import Path
 
+import conferencia
+
 DB_PADRAO = Path(__file__).parent / "dados" / "financas.db"
 
 TIPOS = ("entrada", "saida")
@@ -545,6 +547,8 @@ class Banco:
 
     def preparar_conta(self, conta_id, numero="", saldo=None, saldo_data=None):
         """Depois de importar: guarda o número (se a conta não tinha) e o saldo informado no extrato."""
+        if saldo is not None and saldo_data:
+            self._guardar_saldo(conta_id, saldo, saldo_data)
         with self._conexao() as con:
             if numero:
                 con.execute("UPDATE contas SET numero = ? WHERE id = ? AND numero = ''", (numero.strip(), conta_id))
@@ -556,9 +560,25 @@ class Banco:
     def definir_saldo_conta(self, conta_id, saldo, saldo_data):
         """Saldo informado à mão (ex.: o que aparece hoje no app do banco). Vale mesmo se for mais antigo
         que o do último extrato: a pessoa está corrigindo."""
+        self._guardar_saldo(conta_id, saldo, saldo_data)
         with self._conexao() as con:
             con.execute("UPDATE contas SET saldo = ?, saldo_data = ? WHERE id = ?",
                         (round(float(saldo), 2), saldo_data, conta_id))
+
+    def _guardar_saldo(self, conta_id, saldo, saldo_data):
+        """Histórico dos saldos de cada conta, para conferir se os lançamentos fecham com o banco."""
+        chave = conferencia.CHAVE.format(conta_id)
+        guardado = self.obter_config(chave)
+        if guardado is None:  # o saldo que a conta já tinha é o primeiro ponto
+            with self._conexao() as con:
+                r = con.execute("SELECT saldo, saldo_data FROM contas WHERE id = ?", (conta_id,)).fetchone()
+            if r and r[0] is not None and r[1]:
+                guardado = conferencia.guardar(None, r[1], r[0])
+        self.definir_config(chave, conferencia.guardar(guardado, saldo_data, saldo))
+
+    def conferir_saldo(self, conta_id):
+        return conferencia.conferir(self.obter_config(conferencia.CHAVE.format(conta_id)),
+                                    self.listar_lancamentos(), conta_id)
 
     def excluir_conta(self, conta_id):
         """Só apaga a conta; os lançamentos continuam, sem conta."""

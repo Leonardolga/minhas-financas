@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
+import 'conferencia.dart';
 import 'empresas.dart';
 import 'faturas.dart';
 import 'formas.dart';
@@ -1095,13 +1096,33 @@ class Banco {
       if (c.saldoData != null) 'saldo_data': _iso(c.saldoData!),
     };
     try {
-      if (c.id == null) return await db.insert('contas', dados);
+      if (c.id == null) {
+        final id = await db.insert('contas', dados);
+        if (c.saldo != null && c.saldoData != null) await _guardarSaldo(id, c.saldo!, c.saldoData!, null);
+        return id;
+      }
+      final antes = await db.query('contas', where: 'id = ?', whereArgs: [c.id]);
       await db.update('contas', dados, where: 'id = ?', whereArgs: [c.id]);
+      if (c.saldo != null && c.saldoData != null) {
+        await _guardarSaldo(c.id!, c.saldo!, c.saldoData!, antes.firstOrNull);
+      }
       return c.id!;
     } on DatabaseException {
       throw ArgumentError('Já existe uma conta chamada "$nome".');
     }
   }
+
+  /// Histórico dos saldos da conta, para conferir se os lançamentos fecham com o banco.
+  Future<void> _guardarSaldo(int conta, double saldo, DateTime data, Map<String, Object?>? antes) async {
+    var guardado = await config(chaveAncoras(conta));
+    final s = antes?['saldo'] as num?, d = antes?['saldo_data'] as String?;
+    // o saldo que a conta já tinha é o primeiro ponto
+    if (guardado == null && s != null && d != null) guardado = guardarSaldo(null, DateTime.parse(d), s.toDouble());
+    await definirConfig(chaveAncoras(conta), guardarSaldo(guardado, data, saldo));
+  }
+
+  Future<Conferencia?> conferirSaldo(int conta) async => conferir(await config(chaveAncoras(conta)),
+      await lancamentosEntre(DateTime(1900), DateTime(2200)), conta);
 
   /// Exclui a conta; os lançamentos dela ficam, só sem conta.
   Future<void> excluirConta(int id) async {

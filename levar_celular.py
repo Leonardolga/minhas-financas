@@ -55,7 +55,8 @@ def dados_para_celular(con):
                          "nome": c["nome"], "valor": c["valor"]}
                         for c in _linhas(con, "SELECT id, tipo, nome, valor FROM calculadora")]
     marc = ",".join("?" * len(CONFIG_LEVADA))
-    d["config"] = _linhas(con, f"SELECT chave, valor FROM config WHERE chave IN ({marc})", CONFIG_LEVADA)
+    d["config"] = _linhas(con, f"SELECT chave, valor FROM config WHERE chave IN ({marc}) OR chave GLOB 'ancoras_*'",
+                          CONFIG_LEVADA)
     return d
 
 

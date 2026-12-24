@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'comum.dart';
+import 'contas.dart' show ResultadoConferencia;
 
 import '../cores.dart';
 
@@ -400,9 +401,24 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   Future<void> _importar() async {
     final n = await _carregando(context, 'Importando o extrato…', _gravar);
     if (n == null || !mounted) return;
+    final c = _contaGravada == null ? null : await widget.banco.conferirSaldo(_contaGravada!);
+    if (!mounted) return;
+    if (c != null && !c.confere) {
+      await showDialog(
+          context: context,
+          builder: (d) => AlertDialog(
+                scrollable: true,
+                title: const Text('O saldo não fecha'),
+                content: ResultadoConferencia(c),
+                actions: [FilledButton(onPressed: () => Navigator.pop(d), child: const Text('OK'))],
+              ));
+      if (!mounted) return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n == 1 ? '1 lançamento importado.' : '$n lançamentos importados.')));
     Navigator.pop(context, true);
   }
+
+  int? _contaGravada;
 
   Future<int> _gravar() async {
     final ext = widget.extrato;
@@ -410,6 +426,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i]) && !_fora.contains(i)) i];
     final contaId = _conta ??
         await widget.banco.salvarConta(Conta(nome: _nomeContaNova, banco: ext.banco, numero: ext.numero));
+    _contaGravada = contaId;
     final chaves = chavesImportacao(ts, contaId);
     final n = await widget.banco.importar([for (final i in novos) (ts[i], chaves[i], _cats[i])], ext.banco,
         contaId: contaId);

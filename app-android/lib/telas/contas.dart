@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
+import '../conferencia.dart';
 import '../estado.dart';
 import '../formato.dart';
 import 'comum.dart';
@@ -46,6 +47,34 @@ class _TelaContasState extends State<TelaContas> {
     } on ArgumentError catch (x) {
       if (mounted) avisar(context, x);
     }
+  }
+
+  Future<void> _informarSaldo(Estado e, Conta c) async {
+    final t = TextEditingController();
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (d) => AlertDialog(
+              scrollable: true,
+              title: Text('Saldo de hoje · ${c.nome}'),
+              content: TextField(
+                  controller: t,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                  decoration: const InputDecoration(prefixText: 'R\$ ', labelText: 'O que o app do banco mostra')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Conferir')),
+              ],
+            ));
+    var v = t.text.trim();
+    if (v.contains(',')) v = v.replaceAll('.', '').replaceAll(',', '.');
+    final x = double.tryParse(v);
+    if (ok != true || x == null) return;
+    final h = DateTime.now();
+    await e.banco.salvarConta(Conta(
+        id: c.id, nome: c.nome, banco: c.banco, numero: c.numero, saldo: x, saldoData: DateTime(h.year, h.month, h.day)));
+    e.mudou();
+    setState(() {});
   }
 
   Future<void> _excluirConta(Estado e, Conta c) async {
@@ -165,6 +194,24 @@ class _TelaContasState extends State<TelaContas> {
                 trailing: IconButton(
                     tooltip: 'Excluir', icon: const Icon(Icons.delete_outline), onPressed: () => _excluirConta(e, ct)),
               ),
+            for (final ct in contas)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                child: FutureBuilder<Conferencia?>(
+                  future: e.banco.conferirSaldo(ct.id!),
+                  builder: (context, s) => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (contas.length > 1) Text(ct.nome, style: tema.titleSmall),
+                    s.data == null
+                        ? Text('Para conferir: informe o saldo de hoje ou importe mais um extrato com saldo.',
+                            style: tema.bodySmall)
+                        : ResultadoConferencia(s.data!),
+                    TextButton.icon(
+                        onPressed: () => _informarSaldo(e, ct),
+                        icon: const Icon(Icons.price_check),
+                        label: const Text('Informar o saldo de hoje')),
+                  ]),
+                ),
+              ),
             const Divider(height: 32),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -203,5 +250,24 @@ class _TelaContasState extends State<TelaContas> {
         },
       )),
     );
+  }
+}
+
+/// Diz se os lançamentos fecham com o saldo do banco e, se não, onde olhar.
+class ResultadoConferencia extends StatelessWidget {
+  const ResultadoConferencia(this.r, {super.key});
+  final Conferencia r;
+  @override
+  Widget build(BuildContext context) {
+    final periodo = 'de ${dataCurta(r.de)} a ${dataCurta(r.ate)}';
+    if (r.confere) return Text('✅ Saldo confere com o banco $periodo: ${brl(r.banco)}.');
+    final falta = r.diferenca > 0
+        ? 'falta uma entrada no app, ou há uma saída sobrando'
+        : 'falta uma saída no app, ou há uma entrada sobrando';
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('⚠️ Diferença de ${brl(r.diferenca.abs())} $periodo. O banco diz ${brl(r.banco)} e os lançamentos dão '
+          '${brl(r.esperado)}, então $falta. Se faltar um período, importe o extrato dele.'),
+      for (final (motivo, l) in r.suspeitos) Text('• ${dataCurta(l.data)} · ${l.descricao} · ${brl(l.valor)}: $motivo'),
+    ]);
   }
 }

@@ -2294,6 +2294,26 @@ def sugestoes_calculadora(b, contas):
             st.rerun()
 
 
+def quadro_conferencia(b, conta):
+    """Diz se os lançamentos fecham com o saldo do banco e, se não, onde olhar."""
+    r = b.conferir_saldo(conta["id"])
+    if r is None:
+        st.caption("🔎 Para conferir: informe o saldo de hoje (abaixo) ou importe mais um extrato com saldo.")
+        return
+    periodo_txt = f"de {r['de']:%d/%m} a {r['ate']:%d/%m}"
+    if abs(r["diferenca"]) < 0.01:
+        st.success(f"**Saldo confere** com o banco {periodo_txt}: {brl(r['banco'])}.".replace("$", "\\$"), icon="✅")
+        return
+    mais = "a mais" if r["diferenca"] > 0 else "a menos"
+    falta = ("falta uma entrada no app, ou há uma saída sobrando" if r["diferenca"] > 0
+             else "falta uma saída no app, ou há uma entrada sobrando")
+    st.warning((f"**Diferença de {brl(abs(r['diferenca']))}** {periodo_txt}. O banco diz {brl(r['banco'])} e os "
+                f"lançamentos dão {brl(r['esperado'])}: o banco tem {brl(abs(r['diferenca']))} {mais}, então {falta}. "
+                "Se faltar um período, importe o extrato dele.").replace("$", "\\$"), icon="⚠️")
+    for motivo, l in r["suspeitos"]:
+        st.markdown(f"- {l['data']:%d/%m} · {l['descricao']} · {brl(l['valor'])}: **{motivo}**".replace("$", "\\$"))
+
+
 def pagina_contas():
     b = banco()
     cabecalho("contas", "Contas")
@@ -2320,6 +2340,9 @@ def pagina_contas():
                 if st.button("Excluir conta", key=f"cexc_{c['id']}"):
                     b.excluir_conta(c["id"])
                     st.rerun()
+            quadro_conferencia(b, c)
+    if contas:
+        informar_saldo(b, contas, date.today())
     with st.form("nova_conta", clear_on_submit=True):
         c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
         nome = c1.text_input("Nova conta", placeholder="Ex.: Dinheiro, Caixa da Vó")
@@ -3706,6 +3729,10 @@ def revisar_extratos(b, arquivos, pasta_extratos):
         st.success(f"**{total} lançamento(s) importado(s)** {quando}"
                    + ("" if total else " Nada novo: esses lançamentos já estavam no app."), icon="✅")
         aviso_iguais("importado")
+        for c in b.listar_contas():
+            if c["id"] in conta_de.values() and b.conferir_saldo(c["id"]):
+                st.markdown(f"**{c['nome']}**")
+                quadro_conferencia(b, c)
         c1, c2, c3 = st.columns(3)
         c1.page_link(PAGINAS["resumo"], label="Ver o resumo do mês", icon="🏠")
         c2.page_link(PAGINAS["lancamentos"], label="Ver os lançamentos", icon="📒")

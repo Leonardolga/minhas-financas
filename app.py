@@ -785,12 +785,11 @@ def secao_nomes(b, grupos, perguntas):
 def pagina_categorias():
     b = banco()
     cabecalho("categorias", "Categorias")
-    n_regras = len(b.listar_regras())
     grupos_nomes, perguntas = b.grupos_de_nomes()
     aba_cat, aba_nomes, aba_regras, aba_fixas, aba_int, aba_comp = st.tabs(
-        ["🏷️ Categorias", "🏪 Nomes parecidos" + (f" ({len(perguntas)} ❓)" if perguntas else ""),
-         f"⚙️ Regras automáticas ({n_regras})", "🧾 Contas fixas", "🔁 Entre contas próprias",
-         "📤 Exportar / importar categorias"])
+        # nomes fixos: se o título de uma aba muda, o Streamlit volta para a primeira
+        ["🏷️ Categorias", "🏪 Nomes parecidos", "⚙️ Regras automáticas", "🧾 Contas fixas", "🔁 Entre contas próprias",
+         "📤 Exportar / importar categorias"], key="abas_categorias")
     with aba_nomes:
         secao_nomes(b, grupos_nomes, perguntas)
     with aba_regras:
@@ -2070,9 +2069,7 @@ def pagina_calculadora():
         c3.metric("Falta", brl(-r["sobra"]), border=True, delta="as contas passam do saldo",
                   delta_color="inverse", delta_arrow="off")
 
-    n_destinos = sum(1 for x in itens if x["tipo"] == "destino")
-    aba_contas, aba_sobra = st.tabs(["🧾 Saldo e contas", f"🎯 Usar a sobra ({n_destinos})" if n_destinos
-                                     else "🎯 Usar a sobra"])
+    aba_contas, aba_sobra = st.tabs(["🧾 Saldo e contas", "🎯 Usar a sobra"], key="abas_calculadora")
     with aba_contas:
         col_e, col_d = st.columns([3, 2], gap="large")
         with col_e:

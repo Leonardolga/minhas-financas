@@ -473,6 +473,13 @@ class Banco:
         with self._conexao() as con:
             con.execute("DELETE FROM calculadora WHERE id = ?", (item_id,))
 
+    def ajustes_falta(self, ano, mes):
+        """O que a pessoa desmarcou ou corrigiu na lista "Falta pagar" do mês."""
+        return json.loads(self.obter_config(f"falta_{ano}-{mes:02d}") or "{}")
+
+    def definir_ajustes_falta(self, ano, mes, ajustes):
+        self.definir_config(f"falta_{ano}-{mes:02d}", json.dumps(ajustes, ensure_ascii=False))
+
     # ---------- Contas fixas ----------
     def categorias_fixas(self):
         from insights import FIXAS_PADRAO

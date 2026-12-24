@@ -254,3 +254,28 @@ def test_salario_com_nome_diferente_nao_conta_em_dobro():
     ls += [L(date(2026, m, 9), "PIX RECEBIDO", 700, "entrada", "PIX", pessoa="Beltrano Inventado") for m in (6, 8)]
     p = calendario.projecao(ls, 2027, 1, date(2026, 12, 23))
     assert [r["valor"] for r in p["recorrentes"]] == [4000]  # PIX 2 vezes em 6 meses não é certo
+
+
+def test_falta_pagar_lista_o_que_falta_e_respeita_os_ajustes():
+    ls = []
+    for m in range(6, 12):
+        ls += [L(date(2026, m, 10), "ALUGUEL APTO", 1500, cat="Moradia"),
+               L(date(2026, m, 27), "PIX ENVIADO", 100, cat="PIX", pessoa="Beltrano Inventado"),
+               L(date(2026, m, 8), "PIX ENVIADO", 300, cat="Saúde", pessoa="Sicrana Inventada"),
+               L(date(2026, m, 22), "PIX ENVIADO", 300, cat="Saúde", pessoa="Sicrana Inventada")]
+    ls += [L(date(2026, 12, 10), "ALUGUEL APTO", 1500, cat="Moradia"),
+           L(date(2026, 12, 15), "PIX ENVIADO", 300, cat="Saúde", pessoa="Sicrana Inventada")]
+    for i, l in enumerate(ls):
+        l["id"] = i
+    anotado = [{"id": 1, "data": date(2026, 12, 31), "descricao": "Presente", "valor": 80.0, "tipo": "saida"}]
+    f = calendario.falta_pagar(ls, 2026, 12, date(2026, 12, 18), previstos=anotado)
+    nomes = [i["nome"] for i in f["itens"]]
+    assert "Aluguel Apto" not in nomes  # já pago
+    assert {"PIX para Beltrano Inventado", "PIX para Sicrana Inventada", "Presente"} <= set(nomes)
+    assert f["total"] == 480
+    chave = next(i["chave"] for i in f["itens"] if i["nome"] == "Presente")
+    outra = next(i["chave"] for i in f["itens"] if "Beltrano" in i["nome"])
+    f = calendario.falta_pagar(ls, 2026, 12, date(2026, 12, 18), previstos=anotado,
+                               ajustes={"tirados": [chave], "valores": {outra: 150}})
+    assert f["total"] == 450
+    assert calendario.falta_pagar(ls, 2026, 11, date(2026, 12, 18)) is None

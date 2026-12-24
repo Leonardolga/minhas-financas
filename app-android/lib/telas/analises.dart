@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../cores.dart';
 
+import '../calendario.dart';
+import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../insights.dart';
@@ -68,9 +70,11 @@ class TelaAnalises extends StatelessWidget {
               secao('🔮 Previsão de gastos do mês', [
                 Text(brl(i.previsao!.previsto), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
                 Text('Já gastou ${brl(i.previsao!.jaGasto)}. '
+                    '${i.previsao!.falta != null ? 'Falta pagar ${brl(i.previsao!.falta!.total)}. ' : ''}'
                     '${i.previsao!.media > 0 ? 'A média dos 3 meses anteriores é ${brl(i.previsao!.media)}.' : ''}'),
+                if (i.previsao!.falta != null) _ListaFalta(e, i.previsao!.falta!),
                 if (i.previsao!.media > 0 && i.previsao!.previsto > i.previsao!.media * 1.1)
-                  const Padding(padding: EdgeInsets.only(top: 6), child: Text('⚠️ No ritmo atual, este mês vai passar da média.')),
+                  const Padding(padding: EdgeInsets.only(top: 6), child: Text('⚠️ Este mês vai passar da média.')),
               ]),
             FutureBuilder<List<Cobranca>>(
               future: cobrancasParaConferir(e.banco, e.ano, e.mes),
@@ -130,5 +134,94 @@ class TelaAnalises extends StatelessWidget {
         },
       )),
     );
+  }
+}
+
+/// O que ainda falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta.
+class _ListaFalta extends StatelessWidget {
+  const _ListaFalta(this.e, this.f);
+  final Estado e;
+  final Falta f;
+
+  Future<void> _mudar(void Function(Set<String>, Map<String, double>) mudanca) async {
+    final (tirados, valores) = await e.banco.ajustesFalta(e.ano, e.mes);
+    mudanca(tirados, valores);
+    await e.banco.definirAjustesFalta(e.ano, e.mes, tirados, valores);
+    e.mudou();
+  }
+
+  Future<(String, double)?> _pedir(BuildContext context, String titulo, {String? nome, double? valor}) {
+    final n = TextEditingController(text: nome);
+    final v = TextEditingController(text: valor == null ? '' : valor.toStringAsFixed(2).replaceAll('.', ','));
+    return showDialog<(String, double)>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        title: Text(titulo),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (nome == null) TextField(controller: n, autofocus: true, decoration: const InputDecoration(labelText: 'O que é')),
+          TextField(
+              controller: v,
+              autofocus: nome != null,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Valor (R\$)')),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () {
+                var t = v.text.trim();
+                if (t.contains(',')) t = t.replaceAll('.', '').replaceAll(',', '.');
+                final x = double.tryParse(t);
+                if (x != null && x > 0 && n.text.trim().isNotEmpty) Navigator.pop(c, (n.text.trim(), x));
+              },
+              child: const Text('Salvar')),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pequeno = Theme.of(context).textTheme.bodySmall;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const SizedBox(height: 8),
+      Text('Desmarque o que não vai ter ou toque no valor para corrigir.', style: pequeno),
+      for (final i in f.itens)
+        Row(children: [
+          Checkbox(
+              value: i.marcado,
+              onChanged: (v) => _mudar((tirados, _) => v! ? tirados.remove(i.chave) : tirados.add(i.chave))),
+          Expanded(
+              child: InkWell(
+            onTap: () async {
+              final r = await _pedir(context, i.nome, nome: i.nome, valor: i.valor);
+              if (r != null) await _mudar((_, valores) => valores[i.chave] = r.$2);
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(i.nome, maxLines: 2, overflow: TextOverflow.ellipsis),
+                Text('${brl(i.valor)} · dia ${i.dia}',
+                    style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary)),
+              ]),
+            ),
+          )),
+        ]),
+      TextButton.icon(
+        icon: const Icon(Icons.add),
+        label: const Text('Incluir o que falta'),
+        onPressed: () async {
+          final r = await _pedir(context, 'O que falta pagar');
+          if (r == null) return;
+          await e.banco.salvarPrevisto(Previsto(
+              data: DateTime(e.ano, e.mes + 1, 0), descricao: r.$1, valor: r.$2, tipo: 'saida', categoria: ''));
+          e.mudou();
+        },
+      ),
+      if (f.diaADia >= 1)
+        Text('Fora da previsão: o dia a dia, que nos dias que faltam costuma somar cerca de ${brl(f.diaADia)}.',
+            style: pequeno),
+    ]);
   }
 }

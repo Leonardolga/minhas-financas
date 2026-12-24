@@ -253,7 +253,7 @@ void main() {
     final i = await calcularInsights(b, 2026, 12, hoje: DateTime(2026, 12, 15));
     expect(i.foraDoNormal.single.categoria, 'Alimentação');
     expect(i.previsao!.jaGasto, 490);
-    expect(i.previsao!.previsto, greaterThan(490));
+    expect(i.previsao!.previsto, 490); // o que se repete já foi pago: nada falta
     expect(i.dicas.map((d) => d.titulo), contains('Assinaturas'));
     final pdf = await relatorioDoMes(b, 2026, 12);
     expect(String.fromCharCodes(pdf.take(5)), '%PDF-');

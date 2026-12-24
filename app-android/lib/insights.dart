@@ -1,5 +1,6 @@
 // Análises do mês: o que fugiu do normal, contas fixas, parcelas que vêm por aí, previsão e onde economizar.
 import 'banco.dart';
+import 'calendario.dart';
 import 'formato.dart';
 import 'nomes.dart';
 
@@ -13,7 +14,8 @@ class ForaDoNormal {
 
 class Previsao {
   final double jaGasto, previsto, media;
-  const Previsao(this.jaGasto, this.previsto, this.media);
+  final Falta? falta; // com histórico, a previsão é o já gasto mais o que falta pagar
+  const Previsao(this.jaGasto, this.previsto, this.media, [this.falta]);
 }
 
 class Dica {
@@ -79,7 +81,12 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
     if (mediaTotal > 0 || gasto > 0) {
       final p = (dia / dias) * (dia / dias) * (dia / dias);
       final ritmo = p * (gasto / dia) + (1 - p) * (mediaTotal / dias);
-      prev = Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);
+      final (tirados, valores) = await b.ajustesFalta(ano, mes);
+      final falta = faltaPagar(await b.lancamentosEntre(DateTime(1900), DateTime(ano, mes + 1, 1)), ano, mes, hoje,
+          previstos: await b.previstos(), tirados: tirados, valores: valores);
+      prev = falta != null
+          ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)
+          : Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);
     }
   }
 

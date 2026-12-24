@@ -65,8 +65,9 @@ class Previsto {
   final double valor;
   final int? contaId;
   final bool esperado; // não foi a pessoa que pôs: se repete todo mês e ainda não veio
+  final String chaveFalta; // nos esperados: a mesma chave da lista "Falta pagar"
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
-      this.categoria = '', this.contaId, this.esperado = false});
+      this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = ''});
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 
@@ -376,6 +377,18 @@ class Banco {
     await _v7(db);
     await _v8(db);
   }
+
+  /// O que a pessoa desmarcou ou corrigiu na lista "Falta pagar" do mês.
+  Future<(Set<String>, Map<String, double>)> ajustesFalta(int ano, int mes) async {
+    final j = jsonDecode(await config('falta_$ano-${mes.toString().padLeft(2, '0')}') ?? '{}') as Map;
+    return (
+      {...(j['tirados'] as List? ?? const []).cast<String>()},
+      {for (final e in (j['valores'] as Map? ?? const {}).entries) e.key as String: (e.value as num).toDouble()}
+    );
+  }
+
+  Future<void> definirAjustesFalta(int ano, int mes, Set<String> tirados, Map<String, double> valores) => definirConfig(
+      'falta_$ano-${mes.toString().padLeft(2, '0')}', jsonEncode({'tirados': tirados.toList(), 'valores': valores}));
 
   // ---------------------------------------------------------------- previstos (calendário)
   /// Entradas e saídas que a pessoa pôs no calendário para dias que ainda não chegaram.

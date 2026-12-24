@@ -25,6 +25,9 @@ const passosTour = [
 
 /// (pergunta, resposta).
 const perguntas = [
+  ('De onde vem a previsão de gastos do mês?',
+      'É o que você já gastou mais o que falta pagar. Em Mais › Análises você vê a lista: desmarque o que não vai '
+          'ter, toque para corrigir o valor ou inclua o que faltou. O dia a dia dos dias que faltam não entra.'),
   ('A mesma empresa aparece com nomes diferentes. Dá para juntar?',
       'Sim. O app junta sozinho quando o nome só foi cortado, abreviado ou grudado, e pergunta quando há dúvida. Em '
           'Mais › Nomes parecidos você responde, separa o que juntou errado e troca a categoria do grupo inteiro. '

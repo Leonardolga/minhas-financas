@@ -201,6 +201,29 @@ void main() {
     expect([for (final r in p.recorrentes) r.valor], [4000.0]);
   });
 
+  test('falta pagar lista o que falta e respeita os ajustes (igual ao PC)', () {
+    final ls = [
+      for (var m = 6; m < 12; m++) ...[
+        L(DateTime(2026, m, 10), 'ALUGUEL APTO', 1500, cat: 'Moradia'),
+        L(DateTime(2026, m, 27), 'PIX ENVIADO', 100, cat: 'PIX', pessoa: 'Beltrano Inventado'),
+        L(DateTime(2026, m, 8), 'PIX ENVIADO', 300, cat: 'Saúde', pessoa: 'Sicrana Inventada'),
+        L(DateTime(2026, m, 22), 'PIX ENVIADO', 300, cat: 'Saúde', pessoa: 'Sicrana Inventada'),
+      ],
+      L(DateTime(2026, 12, 10), 'ALUGUEL APTO', 1500, cat: 'Moradia'),
+      L(DateTime(2026, 12, 15), 'PIX ENVIADO', 300, cat: 'Saúde', pessoa: 'Sicrana Inventada'),
+    ];
+    final anotado = [Previsto(id: 1, data: DateTime(2026, 12, 31), descricao: 'Presente', valor: 80, tipo: 'saida')];
+    var f = faltaPagar(ls, 2026, 12, DateTime(2026, 12, 18), previstos: anotado)!;
+    expect(f.itens.map((i) => i.nome), containsAll(['PIX para Beltrano Inventado', 'PIX para Sicrana Inventada', 'Presente']));
+    expect(f.total, 480);
+    final presente = f.itens.firstWhere((i) => i.nome == 'Presente').chave;
+    final outro = f.itens.firstWhere((i) => i.nome.contains('Beltrano')).chave;
+    f = faltaPagar(ls, 2026, 12, DateTime(2026, 12, 18),
+        previstos: anotado, tirados: {presente}, valores: {outro: 150})!;
+    expect(f.total, 450);
+    expect(faltaPagar(ls, 2026, 11, DateTime(2026, 12, 18)), isNull);
+  });
+
   test('compra do mês separada do pedido extra (igual ao PC)', () {
     final ls = [
       L(DateTime(2026, 9, 5), 'MERCADO BOM', 600), L(DateTime(2026, 9, 17), 'MERCADO BOM', 45),

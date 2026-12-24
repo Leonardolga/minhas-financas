@@ -1,4 +1,5 @@
 """App de finanças pessoais. Rode com: streamlit run app.py"""
+import calendar
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -1952,7 +1953,8 @@ def pagina_calendario():
         lancs = [l for l in lancs if l.get("conta_id") == conta]
         contas = [c for c in contas if c["id"] == conta]
     previstos = b.listar_previstos(conta)
-    esperados = calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas())
+    esperados = calendario.ajustar_esperados(
+        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas()), b.ajustes_falta(ano, mes))
     cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
     prox_a, prox_m = insights.somar_meses(ano, mes, 1)
     nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
@@ -2342,7 +2344,7 @@ def pagina_resumo():
     atual, ant = analise.totais(df, ano, mes), analise.totais(df, a_ant, m_ant)
     gastos = insights.gastos_detalhados(lancs, [] if conta_filtro() else fats, itens_todos)
     fixas_cat = b.categorias_fixas()
-    previsao = insights.previsao_mes(gastos, ano, mes, date.today(), fixas_cat)
+    previsao, falta = previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat)
 
     def botao_pdf():
         try:
@@ -2364,7 +2366,15 @@ def pagina_resumo():
     caixa_kpis = st.container(key="kpis")
     c1, c2, c3, c4 = caixa_kpis.columns(4)
     kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3), linhas=not celular)
-    if previsao:
+    if previsao and falta:
+        c4.metric("Previsão de gastos", brl(previsao["previsto"]), f"faltam {brl(falta['total'])}",
+                  delta_color="off", delta_arrow="off", border=True,
+                  help=f"Já gasto: {brl(previsao['ate_agora'])}, mais o que falta pagar: {brl(falta['total'])}. "
+                       "Confira a lista em Falta pagar neste mês, logo abaixo. O dia a dia dos dias que faltam não "
+                       "entra." + (f" O último gasto que o app conhece é do dia {falta['ultimo']}."
+                                   if falta["ultimo"] < date.today().day else ""),
+                  chart_data=None if celular else gasto_acumulado(gastos, ano, mes), chart_type="area")
+    elif previsao:
         faltam = previsao["fixas_faltando"]
         margem = margem_previsao(gastos, ano, mes, previsao["dia"], tuple(fixas_cat))
         atrasado = previsao["dia"] < min(date.today().day, previsao["dias"])
@@ -2395,6 +2405,9 @@ def pagina_resumo():
     if not atual["tem_dados"]:
         st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano}.")
         return
+
+    if falta:
+        secao_falta(b, falta, ano, mes)
 
     # ---- do que entrou, quanto foi para cada lado ----
     fv = insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], fixas_cat)
@@ -2480,6 +2493,66 @@ def pagina_resumo():
         for col, desenhar in zip(cols, quadros[i:i + 2]):
             with col.container(border=True, height="stretch"):
                 desenhar()
+
+
+def previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat):
+    """(previsão do mês, lista do que falta). Com histórico, a previsão é o já gasto mais a lista."""
+    previsao = insights.previsao_mes(gastos, ano, mes, date.today(), fixas_cat)
+    if not previsao:
+        return previsao, None
+    falta = calendario.falta_pagar(lancs, ano, mes, date.today(), fixas_cat, b.listar_previstos(conta_filtro()),
+                                   b.ajustes_falta(ano, mes))
+    if falta:
+        previsao["previsto"] = previsao["ate_agora"] + falta["total"]
+        previsao["dia"] = falta["ultimo"]
+    return previsao, falta
+
+
+def secao_falta(b, falta, ano, mes):
+    """A lista do que falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta."""
+    with st.expander(f"🧾 Falta pagar neste mês: {brl(falta['total'])}"):
+        st.caption("É o que soma na **Previsão de gastos**. Desmarque o que não vai ter, corrija o valor ou "
+                   "inclua o que faltou. Quando a conta aparecer no extrato, ela sai da lista sozinha.")
+        itens = falta["itens"]
+        if itens:
+            tabela = pd.DataFrame([{"Vai pagar": i["marcado"], "Dia": i["dia"], "Conta": i["nome"],
+                                    "Valor": i["valor"]} for i in itens])
+            v = st.session_state.get("versao_falta", 0)
+            novo = st.data_editor(
+                tabela, hide_index=True, width="stretch", disabled=["Dia", "Conta"], key=f"falta_{ano}_{mes}_{v}",
+                column_config={"Valor": st.column_config.NumberColumn("Valor (R$)", min_value=0.0, format="%.2f"),
+                               "Dia": st.column_config.NumberColumn(width="small")})
+            ajustes = b.ajustes_falta(ano, mes)
+            tirados, valores = set(ajustes.get("tirados", [])), dict(ajustes.get("valores", {}))
+            mudou = False
+            for i, marcado, valor in zip(itens, novo["Vai pagar"], novo["Valor"]):
+                if bool(marcado) != i["marcado"]:
+                    tirados.symmetric_difference_update({i["chave"]})
+                    mudou = True
+                if pd.notna(valor) and round(float(valor), 2) != i["valor"]:
+                    valores[i["chave"]] = round(float(valor), 2)
+                    mudou = True
+            if mudou:
+                b.definir_ajustes_falta(ano, mes, {"tirados": sorted(tirados), "valores": valores})
+                st.session_state["versao_falta"] = v + 1
+                st.rerun()
+        else:
+            st.write("Nada que se repete está faltando.")
+        with st.form("nova_falta", clear_on_submit=True, border=False):
+            c1, c2, c3, c4 = st.columns([4, 2, 1, 2], vertical_alignment="bottom")
+            nome = c1.text_input("Incluir o que falta", placeholder="ex.: PIX da consulta")
+            valor = c2.number_input("Valor (R$)", min_value=0.0, value=None, step=10.0, format="%.2f")
+            dias = calendar.monthrange(ano, mes)[1]
+            dia = c3.number_input("Dia", min_value=1, max_value=dias, value=dias)
+            if c4.form_submit_button("➕ Incluir", width="stretch"):
+                try:
+                    b.salvar_previsto(date(ano, mes, int(dia)), nome, valor, "saida", conta_id=conta_filtro() or None)
+                    st.rerun()
+                except ValueError as erro:
+                    st.error(str(erro))
+        if falta["dia_a_dia"] >= 1:
+            st.caption(f"Fora da previsão: o dia a dia (mercado, lanches…), que nos dias que faltam costuma somar "
+                       f"cerca de {brl(falta['dia_a_dia'])}.")
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
@@ -2665,7 +2738,7 @@ def pagina_painel():
         fats_p = [] if conta_filtro() else b.listar_faturas()
         gastos_p = insights.gastos_detalhados(lancs, fats_p, b.itens_fatura([f["id"] for f in fats_p]))
         if not gastos_p.empty and atual["tem_dados"]:
-            prev = insights.previsao_mes(gastos_p, ano, mes, date.today(), b.categorias_fixas())
+            prev = previsao_com_lista(b, lancs, gastos_p, ano, mes, b.categorias_fixas())[0]
             d_ritmo, n_media = graficos.dados_ritmo(gastos_p, ano, mes, prev)
             st.subheader("Ritmo do mês")
             st.altair_chart(graficos.grafico_ritmo(d_ritmo, cor_texto(), cor_fundo()), width="stretch")

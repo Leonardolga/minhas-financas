@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 21
+TOUR_VERSAO = 22
 NOVIDADES = (
+    "- **🧾 Falta pagar neste mês**: a previsão do Resumo agora é o já gasto mais essa lista, que você ajusta: "
+    "desmarque, corrija o valor ou inclua uma conta.\n"
     "- **🔮 Projeção recalculada**: agora olha 6 meses, parte do que você costuma gastar num mês e não conta o "
     "salário em dobro quando o extrato muda o nome.\n"
     "- **🏪 Nomes parecidos**: a mesma empresa escrita de jeitos diferentes agora conta como uma só. O app junta o "
@@ -316,6 +318,10 @@ FAQ = [
      "Sim. O app junta sozinho quando o nome só foi cortado, abreviado ou grudado, e pergunta quando há dúvida. Em "
      "**🏷️ Categorias › Nomes parecidos** você responde, separa o que juntou errado, junta à mão o que ele não "
      "percebeu e troca a categoria do grupo inteiro."),
+    ("Planejar", "De onde vem a previsão de gastos do mês?",
+     "É o que você já gastou mais a lista **Falta pagar neste mês**, no Resumo: as contas que se repetem e ainda não "
+     "apareceram no extrato, o cartão e o que você anotar. Desmarque o que não vai ter, corrija o valor ou inclua o "
+     "que faltou. O dia a dia dos dias que faltam não entra: aparece à parte, só para você saber."),
     ("Categorias", "Como crio uma categoria nova?",
      "Em **🏷️ Categorias**, na primeira aba, digite o nome, escolha se é Saída ou Entrada e clique em **Adicionar**."),
     ("Categorias", "Como escolho o emoji de uma categoria?",

@@ -68,7 +68,12 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
   Previsao? prev;
   if (ano == hoje.year && mes == hoje.month) {
     final dias = DateTime(ano, mes + 1, 0).day;
-    final dia = hoje.day;
+    // o extrato costuma estar dias atrás: a conta vai até o último gasto conhecido, não até hoje
+    var dia = 0;
+    for (final l in await b.lancamentos(ano, mes)) {
+      if (l.tipo == 'saida' && !l.interna && l.data.day <= hoje.day && l.data.day > dia) dia = l.data.day;
+    }
+    if (dia == 0 || hoje.day - dia <= 3) dia = hoje.day; // poucos dias sem gasto é normal
     final gasto = atual.saidas - (atual.saidasPorCategoria['Poupança'] ?? 0);
     final mediaTotal = media.entries.where((e) => e.key != 'Poupança').fold<double>(0, (a, e) => a + e.value);
     if (mediaTotal > 0 || gasto > 0) {

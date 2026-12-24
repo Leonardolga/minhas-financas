@@ -2367,7 +2367,10 @@ def pagina_resumo():
     if previsao:
         faltam = previsao["fixas_faltando"]
         margem = margem_previsao(gastos, ano, mes, previsao["dia"], tuple(fixas_cat))
-        ajuda_prev = (f"Já gasto até hoje (dia {previsao['dia']} de {previsao['dias']}): {brl(previsao['ate_agora'])}. "
+        atrasado = previsao["dia"] < min(date.today().day, previsao["dias"])
+        ajuda_prev = ((f"O último gasto que o app conhece é do dia {previsao['dia']}; importe o extrato mais novo "
+                       "para a conta ficar melhor. " if atrasado else "")
+                      + f"Já gasto até o dia {previsao['dia']} de {previsao['dias']}: {brl(previsao['ate_agora'])}. "
                       "Soma as contas que vêm todo mês e ainda não chegaram"
                       + (" (" + ", ".join(f"{f['nome']} {brl(f['valor_mes'])}" for f in faltam[:5])
                          + (f" e mais {len(faltam) - 5}" if len(faltam) > 5 else "") + ")" if faltam else "")
@@ -2381,7 +2384,8 @@ def pagina_resumo():
                          f"{margem:.0f}%." if margem is not None else ""))
         c4.metric("Previsão de gastos", brl(previsao["previsto"]),
                   (f"± {margem:.0f}% · " if margem is not None else "")
-                  + f"faltam {brl(max(previsao['previsto'] - previsao['ate_agora'], 0))}", delta_color="off",
+                  + f"faltam {brl(max(previsao['previsto'] - previsao['ate_agora'], 0))}"
+                  + (f" · dados até dia {previsao['dia']}" if atrasado else ""), delta_color="off",
                   delta_arrow="off", border=True, help=ajuda_prev + " A linha mostra o gasto somado dia a dia.",
                   chart_data=None if celular else gasto_acumulado(gastos, ano, mes), chart_type="area")
     elif atual["tem_dados"]:

@@ -164,3 +164,12 @@ def test_erro_da_previsao_usa_meses_passados():
     erro = I.erro_da_previsao(g, 2026, 7, 15)
     assert erro is not None and erro < 5  # meses iguais: a previsão quase não erra
     assert I.erro_da_previsao(g, 2026, 3, 15) is None  # pouco histórico
+
+
+def test_previsao_com_extrato_atrasado_conta_ate_o_ultimo_gasto():
+    lancs = _historico() + [_l(date(2026, 6, 9), "MERCADO DIA", 300, "Mercado")]
+    g = I.gastos_detalhados(lancs, [], [])
+    atrasado = I.previsao_mes(g, 2026, 6, date(2026, 6, 25))
+    assert atrasado["dia"] == 9
+    assert atrasado["previsto"] == I.previsao_mes(g, 2026, 6, date(2026, 6, 9))["previsto"]
+    assert I.previsao_mes(g, 2026, 6, date(2026, 6, 11))["dia"] == 11

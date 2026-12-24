@@ -506,6 +506,7 @@ def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, janela=6
     - Dia a dia: o já gasto + os dias que faltam num ritmo que mistura o deste mês e a média dos meses
       anteriores. No começo do mês pesa mais a média; perto do fim, o ritmo do mês. Compras isoladas bem
       maiores que o normal contam uma vez só e não puxam o ritmo para cima.
+    "dia" é até onde vão os gastos conhecidos do mês (o extrato pode estar atrasado em relação a hoje).
     Calibrado com os meses passados (ver erro_da_previsao)."""
     import calendar
     if (ano, mes) != (hoje.year, hoje.month) or gastos.empty:
@@ -514,6 +515,10 @@ def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, janela=6
     dia = min(hoje.day, dias)
     marcados = marcar_fixas(gastos, ano, mes, categorias_fixas)
     atual = _mes(marcados, ano, mes)
+    # o extrato costuma estar dias atrás: a conta vai até o último gasto que o app conhece, não até hoje
+    ultimo = max((d.day for d in atual["data"] if d is not None and d.day <= dia), default=dia)
+    if dia - ultimo > 3:  # poucos dias sem gasto é normal; mais que isso, falta importar
+        dia = ultimo
     atual = atual[atual["grupo"] != "poupanca"]
     ate_agora = float(atual["valor"].sum())
     vistos = {_chave_recorrente(d, p) for d, p in zip(atual["descricao"], atual["pessoa"])}

@@ -135,7 +135,7 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
     super.dispose();
   }
 
-  /// Trocou de perfil (na tela de escolha ou em Mais › Perfis): pede o PIN do perfil novo.
+  /// Trocou de perfil (na tela de escolha ou em Ajustes › Perfis): pede o PIN do perfil novo.
   void _mudouPerfil() {
     if (_liberadoPara == _atual) return;
     setState(() {

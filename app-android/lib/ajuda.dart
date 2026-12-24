@@ -11,7 +11,7 @@ const passosTour = [
   ('💳', 'Fatura do cartão',
       'Importe também o PDF da fatura: cada compra entra na categoria certa, no mês em que a fatura foi paga, sem contar '
           'em dobro com o pagamento da fatura.'),
-  ('🏠', 'Resumo do mês',
+  ('🏠', 'Início: o mês',
       'Mostra quanto entrou, saiu e sobrou, para onde foi o dinheiro e avisos (orçamento estourando, cobrança '
           'em dobro, transferência entre suas contas). Troque o mês nas setas do topo.'),
   ('🎯', 'Planeje',
@@ -19,21 +19,21 @@ const passosTour = [
           'Calendário o que entra e sai em cada dia (com a projeção do próximo mês) e usa a calculadora '
           'para ver se o dinheiro do mês cobre as contas.'),
   ('☁️', 'Não perca seus dados',
-      'Em Mais › Cópia de segurança você guarda uma cópia criptografada no seu Google Drive. Se já usa o app no '
+      'Em Ajustes › Cópia de segurança você guarda uma cópia criptografada no seu Google Drive. Se já usa o app no '
           'computador, gere lá o arquivo "Levar para o celular" e restaure aqui.'),
 ];
 
 /// (pergunta, resposta).
 const perguntas = [
   ('De onde vem a previsão de gastos do mês?',
-      'É o que você já gastou mais o que falta pagar. Em Mais › Análises você vê a lista: desmarque o que não vai '
+      'É o que você já gastou mais o que falta pagar. Em Gráficos › Avisos, previsão e relatório PDF você vê a lista: desmarque o que não vai '
           'ter, toque para corrigir o valor ou inclua o que faltou. O dia a dia dos dias que faltam não entra.'),
   ('A mesma empresa aparece com nomes diferentes. Dá para juntar?',
       'Sim. O app junta sozinho quando o nome só foi cortado, abreviado ou grudado, e pergunta quando há dúvida. Em '
-          'Mais › Nomes parecidos você responde, separa o que juntou errado e troca a categoria do grupo inteiro. '
+          'Ajustes › Nomes parecidos você responde, separa o que juntou errado e troca a categoria do grupo inteiro. '
           'Juntar à mão o que ele não percebeu é pelo computador.'),
   ('Consigo ver cada conta bancária separada?',
-      'Sim. Em Mais › Contas bancárias, "Todas lado a lado" compara as contas; tocando numa conta você vê o que '
+      'Sim. Em Gráficos › Contas bancárias, "Todas lado a lado" compara as contas; tocando numa conta você vê o que '
           'entrou, saiu e sobrou nela, o saldo, no que foi gasto e o mês a mês. Transferências entre as suas '
           'contas não contam como entrada nem saída.'),
   ('Como importo o extrato do banco?',
@@ -48,7 +48,7 @@ const perguntas = [
           'a meta soma nela sozinho. Com várias metas, escolha quanto de cada transferência vai para cada uma (ex.: '
           '60% Viagem, 40% Reserva). "Guardei mais" serve para o dinheiro guardado por fora.'),
   ('Como escolho o emoji de uma categoria?',
-      'Em Mais › Categorias e regras, ao criar uma categoria toque no emoji ao lado do nome e escolha um dos grupos '
+      'Em Ajustes › Categorias e regras, ao criar uma categoria toque no emoji ao lado do nome e escolha um dos grupos '
           '(comida, casa, transporte, saúde, lazer…). Para trocar depois, toque no emoji da categoria na lista.'),
   ('Como vejo o que cai em cada dia e o saldo da conta?',
       'Em Planejar › Calendário, ▲ verde é o que entrou no dia, ▼ vermelho o que saiu e o quadro de baixo é o '
@@ -84,7 +84,7 @@ const perguntas = [
   ('O que é "Transferência entre contas"?',
       'Dinheiro passando de uma conta sua para outra (PIX para você mesmo, de um banco para outro). Não é gasto '
           'nem renda, então fica fora dos totais. O nome do titular do extrato entra sozinho; outros nomes você '
-          'acrescenta em Mais › Contas.'),
+          'acrescenta em Ajustes › Contas.'),
   ('O app achou uma transferência entre minhas contas que não é',
       'No aviso, toque em "Não é". Se já confirmou, abra o lançamento e toque em "Não é" no quadro da '
           'transferência.'),
@@ -92,32 +92,32 @@ const perguntas = [
       'Transferência enviada sem nome, que costuma ser para a sua poupança. Continua contando como saída; troque '
           'a categoria se não for.'),
   ('Onde vejo os PIX de cada pessoa?',
-      'Em Resumo › Gráficos › PIX por pessoa (ou Mais › PIX por pessoa): quanto recebeu e enviou para cada um, '
+      'Em Gráficos › PIX por pessoa: quanto recebeu e enviou para cada um, '
           'no mês ou no ano.'),
   ('O que são as "cobranças para conferir"?',
       'Avisos de algo estranho no mês: a mesma cobrança duas vezes em poucos dias, uma conta que veio bem acima '
           'do normal ou uma assinatura nova.'),
   ('Como funciona o orçamento?',
-      'Em Planejar › Orçamento, defina quanto quer gastar em cada categoria. O Resumo avisa quando uma passa de '
+      'Em Planejar › Orçamento, defina quanto quer gastar em cada categoria. O Início avisa quando uma passa de '
           '80% e quando estoura. Cada mudança fica guardada no histórico.'),
   ('Como funciona a previsão de gastos?',
-      'Em Análises, junta o que já foi gasto, as contas fixas que ainda faltam e o ritmo do dia a dia. No começo '
+      'Em Gráficos › Avisos, previsão e relatório PDF, junta o que já foi gasto, as contas fixas que ainda faltam e o ritmo do dia a dia. No começo '
           'do mês pesa mais a média dos meses anteriores; no fim, o ritmo do próprio mês.'),
   ('Como faço a cópia de segurança no Google Drive?',
-      'Mais › Cópia de segurança › Fazer cópia agora, e escolha o Google Drive na tela que abrir. O arquivo vai '
+      'Ajustes › Cópia de segurança › Fazer cópia agora, e escolha o Google Drive na tela que abrir. O arquivo vai '
           'criptografado com a sua senha da cópia. Sem essa senha ninguém abre, nem você.'),
   ('Como passo os dados do computador para o celular?',
       'No computador: Backup e atualizações › Levar para o celular, crie uma senha e baixe o arquivo. Passe o '
-          'arquivo para o celular (cabo USB ou Google Drive) e aqui use Mais › Cópia de segurança › Restaurar. '
+          'arquivo para o celular (cabo USB ou Google Drive) e aqui use Ajustes › Cópia de segurança › Restaurar. '
           'Restaurar troca tudo o que estava no perfil aberto.'),
   ('Troquei de celular. Como levo meus dados?',
-      'No celular antigo faça a cópia no Google Drive. No novo, instale o app e use Mais › Cópia de segurança › '
+      'No celular antigo faça a cópia no Google Drive. No novo, instale o app e use Ajustes › Cópia de segurança › '
           'Restaurar com a mesma senha.'),
   ('Dá para separar os dados de cada pessoa da casa?',
-      'Sim: Mais › Perfis › Perfil. Cada perfil tem os próprios lançamentos, contas e orçamento, '
+      'Sim: Ajustes › Perfis › Perfil. Cada perfil tem os próprios lançamentos, contas e orçamento, '
           'e o seu próprio PIN: ao abrir o app, escolha o perfil e digite o PIN dele.'),
   ('Como exporto ou importo as categorias que ensinei ao app?',
-      'Mais › Exportar / importar categorias. O arquivo exportado leva só "loja → categoria", sem '
+      'Ajustes › Exportar / importar categorias. O arquivo exportado leva só "loja → categoria", sem '
           'valores, datas ou nomes de pessoas.'),
   ('Esqueci o PIN',
       'Cada perfil tem o seu PIN. Se a digital estiver ligada naquele perfil, entre com ela e troque o PIN em '
@@ -127,5 +127,5 @@ const perguntas = [
       'Não. Ficam só neste celular, criptografados. A cópia de segurança só sai quando você escolhe onde salvar, '
           'e vai trancada com a sua senha.'),
   ('Como mudo para o tema escuro?',
-      'Mais › Ajustes › Aparência: Igual ao celular, Claro ou Escuro.'),
+      'Ajustes › Aparência e PIN: Igual ao celular, Claro ou Escuro.'),
 ];

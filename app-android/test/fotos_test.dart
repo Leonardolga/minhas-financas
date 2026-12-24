@@ -202,8 +202,10 @@ void main() {
     await t.pumpAndSettle();
     await t.tap(find.text('Calculadora'));
     await foto(t, '7-calculadora');
-    await t.tap(find.text('Mais').last);
+    await t.tap(find.text('Ajustes').last);
     await foto(t, '8-mais');
+    await t.tap(find.text('Gráficos').last);
+    await foto(t, '8z-graficos');
     await t.ensureVisible(find.text('Contas bancárias'));
     await t.pumpAndSettle();
     await t.tap(find.text('Contas bancárias'));
@@ -211,6 +213,8 @@ void main() {
     await t.tap(find.widgetWithText(ChoiceChip, 'Itaú'));
     await foto(t, '8b-conta-itau');
     await t.pageBack();
+    await t.pumpAndSettle();
+    await t.tap(find.text('Ajustes').last);
     await t.pumpAndSettle();
     await t.scrollUntilVisible(find.text('Importar extrato ou fatura'), -200, scrollable: _listaRolavel);
     await t.tap(find.text('Importar extrato ou fatura'));

@@ -5,7 +5,7 @@ import '../cores.dart';
 import '../bloqueio.dart';
 import '../perfis.dart';
 
-const versaoApp = '0.3.40';
+const versaoApp = '0.3.41';
 
 class TelaAjustes extends StatefulWidget {
   const TelaAjustes({super.key});
@@ -91,7 +91,7 @@ class _TelaAjustesState extends State<TelaAjustes> {
         leading: Icon(Icons.info_outline),
         title: Text('Minhas Finanças para Android'),
         subtitle: Text('Versão $versaoApp. Seus dados ficam só neste celular, criptografados. '
-            'Para guardar uma cópia no seu Google Drive, use Mais › Cópia de segurança.'),
+            'Para guardar uma cópia no seu Google Drive, use Ajustes › Cópia de segurança.'),
       ),
     ]);
   }

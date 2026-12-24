@@ -208,12 +208,47 @@ def barra_celular():
             st.switch_page(PAGINAS["lancamentos"])
 
 
+# Os 5 lugares do menu; cada um mostra as suas páginas como abas no topo.
+SECOES = [
+    ("🏠 Início", ["resumo"]),
+    ("📒 Lançamentos", ["lancamentos", "importar"]),
+    ("🎯 Planejar", ["calendario", "orcamento", "metas", "calculadora"]),
+    ("📊 Gráficos e avisos", ["painel", "insights"]),
+    ("⚙️ Ajustes e ajuda", ["categorias", "contas", "celular", "backup", "ajuda"]),
+]
+
+
+def abas_da_secao(chave):
+    paginas = next((p for _, p in SECOES if chave in p), [chave])
+    if len(paginas) < 2:
+        return
+    escolhida = st.segmented_control(
+        "Abas", paginas, default=chave, key=f"secao_{chave}", label_visibility="collapsed",
+        format_func=lambda k: f"{PAGINAS[k].icon} {PAGINAS[k].title}")
+    if escolhida and escolhida != chave:
+        st.switch_page(PAGINAS[escolhida])
+
+
+def menu_lateral(atual):
+    st.html("<style>[class*='st-key-menu_'] button{justify-content:flex-start;font-size:1.05rem}"
+            "[class*='st-key-menu_'] button>div{justify-content:flex-start}</style>")
+    for nome, paginas in SECOES:
+        if "lancamentos" in paginas and _n_outras:
+            nome += f" ({_n_outras} em Outras)"
+        if "orcamento" in paginas and _estouro:
+            nome += " ⚠️"
+        aqui = any(PAGINAS[k] == atual for k in paginas)
+        if st.button(nome, key=f"menu_{paginas[0]}", width="stretch", type="secondary" if aqui else "tertiary"):
+            st.switch_page(PAGINAS[paginas[0]])
+
+
 def cabecalho(chave, titulo, extra=None):
     """Título da página + botão "❓ Como usar" + uma linha dizendo para que serve a página.
     extra(coluna): desenha um botão a mais no canto de cima (ex.: baixar o PDF)."""
     sobre, dicas_pg = ajuda.PAGINAS[chave]
     if chave != "importar":  # no Importar o aviso aparece junto do resultado
         aviso_iguais()
+    abas_da_secao(chave)
     if e_celular():
         with st.container(key="cabecalho"):
             cols = st.columns([4, 1, 1] if extra else [4, 1], vertical_alignment="center")
@@ -595,8 +630,8 @@ def pagina_lancamentos():
         if itens_p:
             st.caption(f"💳 Fora desta lista: **{brl(sum(i['valor'] for i in itens_p))}** em {len(itens_p)} compra(s) do "
                        "cartão" + (f" de {', '.join(cats_f)}" if cats_f else "") + ", que vêm da fatura. Elas entram nos "
-                       "totais do Resumo, do Painel e do Orçamento no lugar do pagamento da fatura. Para ver uma a "
-                       "uma: Painel › 💳 Cartão de crédito.")
+                       "totais do Início, dos Gráficos e do Orçamento no lugar do pagamento da fatura. Para ver uma a "
+                       "uma: Gráficos › 💳 Cartão de crédito.")
 
     txt_periodo = "todos os meses" if todos_meses else (f"{MESES[mes - 1].lower()}/{ano}" if mes else str(ano))
     if not lancs:
@@ -922,7 +957,7 @@ def secao_fixas():
                              key="fixas_escolha")
     if sorted(escolha) != sorted(atuais) and st.button("Salvar contas fixas", type="primary"):
         b.definir_categorias_fixas(escolha)
-        st.toast("Contas fixas salvas. O Resumo já usa a lista nova.", icon="✅")
+        st.toast("Contas fixas salvas. O Início já usa a lista nova.", icon="✅")
         st.rerun()
 
 
@@ -2335,7 +2370,7 @@ def pagina_resumo():
         st.markdown("Este é o seu app de finanças. 🔒 Os dados ficam **só neste computador**.")
         primeiros_passos(b, lancs, tem_dados)
         if b.obter_config("guia_dispensado"):
-            vazio("Ainda não há lançamentos", "Assim que você importar um extrato, este Resumo mostra quanto "
+            vazio("Ainda não há lançamentos", "Assim que você importar um extrato, o Início mostra quanto "
                   "entrou, quanto saiu e para onde foi o dinheiro no mês.")
         return
     ano, mes = periodo()
@@ -2440,7 +2475,7 @@ def pagina_resumo():
             if c_ver.button("Ver", key=f"ver_{c['categoria']}", type="tertiary",
                             help=f"Ver os lançamentos de {c['categoria']} neste mês"):
                 ver_lancamentos(c["categoria"], ano, mes)
-        st.page_link(PAGINAS["painel"], label="Ver o painel completo", icon="📊")
+        st.page_link(PAGINAS["painel"], label="Ver os gráficos completos", icon="📊")
 
     # ---- Orçamento ----
     with col2.container(border=True, height="stretch"):
@@ -2632,7 +2667,7 @@ def quadro_avisos(gastos, ano, mes):
         st.markdown("\n\n".join(avisos))
     else:
         st.success("Nada fora do normal neste mês.", icon="✅")
-    st.page_link(PAGINAS["insights"], label="Ver todos os insights", icon="💡")
+    st.page_link(PAGINAS["insights"], label="Ver todos os avisos", icon="💡")
 
 
 def quadro_fatura(b, ano, mes, a_ant, m_ant):
@@ -2657,7 +2692,7 @@ def quadro_fatura(b, ano, mes, a_ant, m_ant):
     if not itens.empty:
         top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)
         st.markdown("  \n".join(f"{visual.rotulo(c)} · {brl(v)}" for c, v in top.items()))
-    st.page_link(PAGINAS["painel"], label="Ver a fatura no painel", icon="💳")
+    st.page_link(PAGINAS["painel"], label="Ver a fatura nos gráficos", icon="💳")
 
 
 def quadro_investimentos(b, inv, ano, mes):
@@ -2696,7 +2731,7 @@ def quadro_metas(b, metas):
 
 def pagina_painel():
     b = banco()
-    cabecalho("painel", "Painel")
+    cabecalho("painel", "Gráficos")
     lancs = b.listar_lancamentos(conta_id=conta_filtro())
     if not lancs and not b.listar_faturas():
         vazio("Os gráficos aparecem aqui", "Importe pelo menos um extrato para ver os gastos por categoria. "
@@ -3091,7 +3126,7 @@ def importar_faturas():
                 fat, ok = revisar_fatura_generica(arq.name, conteudo, fat)
                 if not ok:
                     pendentes.append(arq.name)
-                # fatura com titular + adicionais: uma por cartão (o filtro de cartão do Painel separa)
+                # fatura com titular + adicionais: uma por cartão (o filtro de cartão dos Gráficos separa)
                 revisados += [(arq, conteudo, parte) for parte in faturas.dividir_por_cartao(fat)]
             lidos = revisados
             for arq, conteudo, fat in lidos:
@@ -3149,9 +3184,9 @@ def importar_faturas():
                 ultima = max(fat.vencimento for _, _, fat in lidas)
                 definir_periodo(ultima.year, ultima.month)
                 st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que for paga. "
-                           "As compras aparecem na aba **💳 Cartão de crédito** do Painel.", icon="✅")
+                           "As compras aparecem na aba **💳 Cartão de crédito** dos Gráficos.", icon="✅")
                 aviso_iguais("fatura")
-                st.page_link(PAGINAS["painel"], label="Ver a fatura no Painel", icon="💳")
+                st.page_link(PAGINAS["painel"], label="Ver a fatura nos Gráficos", icon="💳")
         st.session_state["arquivos_lidos"].add(marca)
 
     salvas = b.listar_faturas()
@@ -3194,7 +3229,7 @@ def revisar_fatura_generica(nome, conteudo, fat):
         varios = len(fat.cartoes) > 1
         if varios:
             st.caption(f"Esta fatura tem **{len(fat.cartoes)} cartões** (finais {', '.join(fat.cartoes)}). "
-                       "Cada um vira uma fatura separada no app, para dar para filtrar por cartão no Painel. "
+                       "Cada um vira uma fatura separada no app, para dar para filtrar por cartão nos Gráficos. "
                        "Corrija a coluna **Cartão** se alguma compra ficou no cartão errado.")
         df = pd.DataFrame([{"Data": it.data, "Cartão": it.cartao or fat.cartao, "Descrição": it.descricao,
                             "Parcela": it.parcela, "Valor": it.valor} for it in fat.itens])
@@ -3621,7 +3656,7 @@ def revisar_extratos(b, arquivos, pasta_extratos):
 
 def pagina_insights():
     b = banco()
-    cabecalho("insights", "Insights")
+    cabecalho("insights", "Avisos")
     lancs = b.listar_lancamentos(conta_id=conta_filtro())
     fats = b.listar_faturas()
     if not lancs and not fats:
@@ -4236,7 +4271,7 @@ if "perfil" not in st.session_state:
                   position="hidden").run()
     st.stop()
 
-# perfil com lançamentos e sem orçamento: abre direto no orçamento; perfil novo abre no Resumo (com o guia)
+# perfil com lançamentos e sem orçamento: abre direto no orçamento; perfil novo abre no Início (com o guia)
 _primeira_vez = not banco().orcamento_visto() and bool(banco().ultimo_mes_com_dados())
 
 
@@ -4262,11 +4297,10 @@ _n_outras, _estouro = _avisos_menu()
 visual.definir_escolhidos(banco().icones_categorias())
 insights.definir_apelidos(banco().nomes_parecidos()[0])
 PAGINAS = {
-    "resumo": st.Page(pagina_resumo, title="Resumo", icon="🏠", url_path="resumo", default=not _primeira_vez),
-    "painel": st.Page(pagina_painel, title="Painel", icon="📊", url_path="painel"),
-    "insights": st.Page(pagina_insights, title="Insights", icon="💡", url_path="insights"),
-    "lancamentos": st.Page(pagina_lancamentos, icon="📒", url_path="lancamentos",
-                           title=f"Lançamentos ({_n_outras} em Outras)" if _n_outras else "Lançamentos"),
+    "resumo": st.Page(pagina_resumo, title="Início", icon="🏠", url_path="resumo", default=not _primeira_vez),
+    "painel": st.Page(pagina_painel, title="Gráficos", icon="📊", url_path="painel"),
+    "insights": st.Page(pagina_insights, title="Avisos", icon="💡", url_path="insights"),
+    "lancamentos": st.Page(pagina_lancamentos, icon="📒", url_path="lancamentos", title="Lançamentos"),
     "importar": st.Page(pagina_importar, title="Importar", icon="📥", url_path="importar"),
     "orcamento": st.Page(pagina_orcamento, title="Orçamento ⚠️" if _estouro else "Orçamento", icon="🎯",
                          url_path="orcamento", default=_primeira_vez),
@@ -4276,15 +4310,10 @@ PAGINAS = {
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),
     "celular": st.Page(pagina_celular, title="Celular", icon="📱", url_path="celular"),
-    "backup": st.Page(pagina_backup, title="Backup e atualizações", icon="💾", url_path="backup"),
+    "backup": st.Page(pagina_backup, title="Backup", icon="💾", url_path="backup"),
     "ajuda": st.Page(pagina_ajuda, title="Ajuda", icon="❓", url_path="ajuda"),
 }
-pg = st.navigation({
-    "Visão geral": [PAGINAS["resumo"], PAGINAS["painel"], PAGINAS["insights"]],
-    "Dia a dia": [PAGINAS["lancamentos"], PAGINAS["importar"], PAGINAS["orcamento"], PAGINAS["metas"],
-                  PAGINAS["calendario"], PAGINAS["calculadora"]],
-    "Ajustes": [PAGINAS["categorias"], PAGINAS["contas"], PAGINAS["celular"], PAGINAS["backup"], PAGINAS["ajuda"]],
-}, expanded=True)  # menu inteiro sempre à vista (senão aparece "View more", em inglês)
+pg = st.navigation([PAGINAS[k] for _, paginas in SECOES for k in paginas], position="hidden")
 
 
 def _novo_lancamento():
@@ -4292,14 +4321,15 @@ def _novo_lancamento():
 
 
 with st.sidebar:
-    st.caption("Mês")
     seletor_mes_lateral()
-    seletor_conta_lateral()
+    if st.button("📥 Importar extrato ou fatura", width="stretch", type="primary"):
+        st.switch_page(PAGINAS["importar"])
     if st.button("➕ Novo lançamento", width="stretch", on_click=_novo_lancamento):
         st.switch_page(PAGINAS["lancamentos"])
-    if st.button("📥 Importar extrato ou fatura", width="stretch"):
-        st.switch_page(PAGINAS["importar"])
     st.divider()
+    menu_lateral(pg)
+    st.divider()
+    seletor_conta_lateral()
     with st.popover(f"👤 {st.session_state['perfil']}", width="stretch"):
         if st.button("🔁 Trocar perfil", width="stretch"):
             del st.session_state["perfil"]

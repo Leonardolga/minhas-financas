@@ -11,7 +11,7 @@ TOUR = [
      "🔒 Seus dados ficam **só neste computador**. Nada vai para a internet.\n\n"
      "Leva menos de um minuto. Se preferir, pule agora e reveja quando quiser em **❓ Ajuda**."),
     ("📥", "1. Traga seus gastos",
-     "O jeito mais rápido é **importar o extrato do banco**: no menu, clique em **📥 Importar**.\n\n"
+     "O jeito mais rápido é **importar o extrato do banco**: clique em **📥 Importar extrato ou fatura**, na barra da esquerda.\n\n"
      "- **Qualquer banco** (Santander, Bradesco, BB, Caixa, Nubank...): baixe em **OFX**, CSV ou Excel.\n"
      "- **Itaú** e **Banco do Brasil**: também aceitam o PDF.\n"
      "- **Fatura do cartão** (qualquer banco): em PDF, na aba *Fatura do cartão*.\n\n"
@@ -22,16 +22,16 @@ TOUR = [
      "e cada resposta vira uma regra: da próxima vez ele já acerta sozinho.\n\n"
      "Errou alguma? Em **📒 Lançamentos**, clique na linha e troque a categoria."),
     ("📅", "3. Escolha o mês na barra da esquerda",
-     "Todas as páginas mostram o **mês escolhido na barra lateral**.\n\n"
+     "Todas as páginas mostram o **mês escolhido no alto da barra lateral**.\n\n"
      "Use as setas **◀ ▶** para andar entre os meses, ou clique no nome do mês para escolher outro.\n\n"
      "Tem conta em **mais de um banco**? Importe o extrato de cada um: o filtro **Conta**, logo abaixo do "
      "mês, mostra um banco só ou todos juntos."),
     ("📊", "4. Veja para onde foi o dinheiro",
-     "- **🏠 Resumo**: o mês numa olhada só, com a **previsão** de como o mês deve fechar, quanto foi para "
+     "- **🏠 Início**: o mês numa olhada só, com a **previsão** de como o mês deve fechar, quanto foi para "
      "contas fixas e para o dia a dia, e o botão **📄 Relatório PDF**.\n"
-     "- **📊 Painel**: gráficos e comparação com o mês e o ano anteriores. "
+     "- **📊 Gráficos**: gráficos e comparação com o mês e o ano anteriores. "
      "Verde é melhora, vermelho é piora.\n"
-     "- **💡 Insights**: cobranças para conferir, gastos fora do normal e onde dá para economizar."),
+     "- **💡 Avisos**: cobranças para conferir, gastos fora do normal e onde dá para economizar."),
     ("🧮", "5. Planeje o mês",
      "- **🎯 Orçamento**: quanto você quer gastar em cada categoria. O app avisa antes de passar.\n"
      "- **🏁 Metas**: junte para uma viagem ou uma reserva; o app diz quanto guardar por mês.\n"
@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 23
+TOUR_VERSAO = 24
 NOVIDADES = (
+    "- **🧭 Menu novo, com 5 lugares**: Início, Lançamentos, Planejar, Gráficos e avisos, Ajustes e ajuda. Dentro de "
+    "cada um, as páginas viram abas no topo. O antigo Painel agora é **Gráficos**, e os Insights são **Avisos**.\n"
     "- **📅 Dia certo no calendário**: conta que cai sempre no mesmo dia, no mesmo dia útil ou no mesmo dia da "
     "semana (como a 2ª terça) agora aparece nesse dia.\n"
     "- **🧾 Falta pagar neste mês**: a previsão do Resumo agora é o já gasto mais essa lista, que você ajusta: "
@@ -162,7 +164,7 @@ PAGINAS = {
               "guardar por mês.", [
         "Dê um nome, o valor e, se quiser, o prazo.",
         "Marque **Somar as transferências para a poupança** para o progresso andar sozinho.",
-        "O progresso também aparece no Resumo e no relatório em PDF.",
+        "O progresso também aparece no Início e no relatório em PDF.",
     ]),
     "calculadora": ("Planeje o mês: cadastre o dinheiro que tem e as contas que precisa pagar, e veja na hora "
                     "quanto sobra ou falta.", [
@@ -212,9 +214,9 @@ PAGINAS = {
 # ---- Perguntas frequentes (tema, pergunta, resposta) ----
 FAQ = [
     ("Começando", "Por onde eu começo?",
-     "1. No menu, clique em **📥 Importar** e escolha o extrato do seu banco.\n"
+     "1. Na barra da esquerda, clique em **📥 Importar extrato ou fatura** e escolha o extrato do seu banco.\n"
      "2. Confira as categorias na tabela e clique em **Importar**.\n"
-     "3. Vá em **🏠 Resumo** para ver o mês.\n"
+     "3. Vá em **🏠 Início** para ver o mês.\n"
      "4. Se quiser, defina um **🎯 Orçamento**."),
     ("Começando", "Como levo meus dados para o app do celular (Android)?",
      "Em **💾 Backup e atualizações › 📱 Levar para o celular**, crie uma senha e clique em **Gerar arquivo**. "
@@ -266,19 +268,19 @@ FAQ = [
      "(histórico, descrição) e a do **valor**. Se o banco separa entradas e saídas em duas colunas, marque "
      "essa opção. É só na primeira vez com cada formato."),
     ("Contas", "Consigo ver cada conta bancária separada?",
-     "Sim. Em **Painel › 🏦 Contas bancárias**, escolha **Todas lado a lado** para comparar as contas, ou uma "
+     "Sim. Em **Gráficos › 🏦 Contas bancárias**, escolha **Todas lado a lado** para comparar as contas, ou uma "
      "conta para ver o que entrou, saiu e sobrou nela, o saldo, no que foi gasto e o mês a mês. Transferências "
      "entre as suas contas não contam como entrada nem saída. No celular: Mais › Contas bancárias."),
     ("Contas", "Tenho conta em mais de um banco. Posso importar os dois?",
      "Pode. Importe o extrato de cada banco normalmente: ao importar, o app pergunta de qual conta é o "
      "extrato (e já sugere). Na barra da esquerda aparece o filtro **Conta** para ver uma de cada vez, e o "
-     "Resumo mostra o quadro **Por conta**."),
+     "Início mostra o quadro **Por conta**."),
     ("Contas", "Passei dinheiro de um banco para outro. Conta como gasto?",
      "Não deveria, e o app ajuda: quando o mesmo valor sai de uma conta sua e entra em outra em até 2 dias, "
      "aparece o aviso **Encontrei possíveis transferências entre as suas contas**. Confirme e elas saem dos "
      "totais. Errou? Abra o lançamento e clique em **Não é transferência entre minhas contas**."),
     ("Contas", "Como mudo o nome de uma conta?",
-     "Em **🏦 Contas** (no menu, em Ajustes), troque o nome e clique em **Salvar**. Ex.: \"Itaú\" para "
+     "Em **🏦 Contas** (em ⚙️ Ajustes e ajuda), troque o nome e clique em **Salvar**. Ex.: \"Itaú\" para "
      "\"Itaú salário\"."),
     ("Importar", "Como importo a fatura do cartão?",
      "Baixe a fatura em PDF (ou CSV do Nubank, Inter, C6 ou XP) e, em **📥 Importar**, abra a aba "
@@ -288,12 +290,12 @@ FAQ = [
      "corrige banco, final do cartão, vencimento e itens (dá para editar, apagar ou adicionar linhas), "
      "marca **Conferi** e importa. O app avisa quando a soma dos itens não bate com o total da fatura. "
      "Fatura com **vários cartões** (titular e adicionais) é separada por cartão: cada um vira uma fatura, "
-     "e o filtro **Cartão** do Painel mostra um de cada vez. Parcelas das próximas faturas ficam de fora."),
+     "e o filtro **Cartão** dos Gráficos mostra um de cada vez. Parcelas das próximas faturas ficam de fora."),
     ("Importar", "Se eu importar o mesmo extrato duas vezes, duplica?",
      "Não. O app reconhece os lançamentos que já existem e só grava os novos."),
     ("Importar", "A fatura do cartão conta em dobro com o pagamento do extrato?",
      "Não. O pagamento da fatura no extrato aparece como **Cartão de crédito**. A fatura importada só "
-     "mostra **no que** esse dinheiro foi gasto, na aba **💳 Cartão de crédito** do Painel e nos Insights."),
+     "mostra **no que** esse dinheiro foi gasto, na aba **💳 Cartão de crédito** dos Gráficos e nos Avisos."),
     ("Importar", "O app perguntou a categoria de alguns gastos. Preciso responder?",
      "Não é obrigatório. Os que você pular ficam em **Outras** e dá para corrigir depois. Cada resposta vira "
      "uma regra, e o app passa a acertar sozinho nas próximas importações. O botão **💡 Usar os palpites** "
@@ -321,7 +323,7 @@ FAQ = [
      "**🏷️ Categorias › Nomes parecidos** você responde, separa o que juntou errado, junta à mão o que ele não "
      "percebeu e troca a categoria do grupo inteiro."),
     ("Planejar", "De onde vem a previsão de gastos do mês?",
-     "É o que você já gastou mais a lista **Falta pagar neste mês**, no Resumo: as contas que se repetem e ainda não "
+     "É o que você já gastou mais a lista **Falta pagar neste mês**, no Início: as contas que se repetem e ainda não "
      "apareceram no extrato, o cartão e o que você anotar. Desmarque o que não vai ter, corrija o valor ou inclua o "
      "que faltou. O dia a dia dos dias que faltam não entra: aparece à parte, só para você saber."),
     ("Categorias", "Como crio uma categoria nova?",
@@ -331,7 +333,7 @@ FAQ = [
      "transporte, saúde, lazer…), ou cole outro emoji. Para trocar o de uma categoria que já existe, abra "
      "**🎨 Trocar o emoji de uma categoria**. Sem escolher, o app põe um emoji pelo nome."),
     ("Planejar", "Como vejo o que cai em cada dia do mês e o saldo da conta?",
-     "Abra **📅 Calendário** (grupo Dia a dia). Cada dia mostra o que entrou (+), o que saiu (−) e o saldo no "
+     "Abra **📅 Calendário** (em 🎯 Planejar). Cada dia mostra o que entrou (+), o que saiu (−) e o saldo no "
      "fim do dia (vermelho quando negativo), com ▲ o que entrou e ▼ o que saiu. Escolha um dia embaixo para ver, editar, excluir "
      "ou adicionar lançamentos. Em dias que ainda não chegaram, o que você adiciona fica como **previsto** e já "
      "entra no saldo e na projeção."),
@@ -344,19 +346,19 @@ FAQ = [
     ("Planejar", "O que é \"contas fixas\" e \"dia a dia\"?",
      "**Contas fixas** são as que vêm todo mês: aluguel, luz, internet, assinaturas, parcelas e tudo que se "
      "repete com o mesmo valor. **Dia a dia** é o resto (mercado, lazer, delivery): é ali que dá para "
-     "economizar. No Resumo, a barra **Do que entrou, para onde foi** mostra quanto foi para cada lado e quanto sobrou. Para escolher quais categorias "
+     "economizar. No Início, a barra **Do que entrou, para onde foi** mostra quanto foi para cada lado e quanto sobrou. Para escolher quais categorias "
      "são fixas, vá em **🏷️ Categorias › Contas fixas**."),
     ("Planejar", "Como funciona a previsão do mês?",
-     "No mês atual, o cartão **Previsão de gastos**, no topo do Resumo, mostra quanto o mês deve fechar: o que já foi gasto, mais as contas que costumam "
+     "No mês atual, o cartão **Previsão de gastos**, no topo do Início, mostra quanto o mês deve fechar: o que já foi gasto, mais as contas que costumam "
      "vir todo mês e ainda não apareceram (inclusive parcelas, pela média), mais o dia a dia dos dias que "
      "faltam. No começo do mês o app confia mais na média dos meses anteriores; perto do fim, no ritmo do mês. "
      "Uma compra grande e isolada conta uma vez só, sem inflar o resto do mês. O **± %** ao lado mostra quanto "
      "a previsão errou, em média, nos seus meses anteriores no mesmo dia. Se alguma categoria do orçamento "
      "deve passar do limite, aparece um aviso antes de acontecer."),
     ("Planejar", "O que aparece em \"Para conferir\"?",
-     "Em **💡 Insights › Para conferir**, o app avisa quando a mesma cobrança aparece duas vezes em poucos dias, quando uma "
+     "Em **💡 Avisos › Para conferir**, o app avisa quando a mesma cobrança aparece duas vezes em poucos dias, quando uma "
      "conta vem bem acima do normal (por exemplo, a luz 50% mais cara) quando surge uma assinatura nova ou quando uma categoria passa bem da média. Os principais também aparecem "
-     "no quadro **Avisos** do Resumo."),
+     "no quadro **Avisos** do Início."),
     ("Planejar", "Como a meta vai enchendo? Preciso atualizar na mão?",
      "Não precisa. Com **Somar as transferências para a poupança** marcado, toda transferência que cai em "
      "**Poupança** (ou **Provável poupança**) depois de criar a meta soma nela sozinha, a cada extrato importado. "
@@ -366,7 +368,7 @@ FAQ = [
      "Em **🏁 Metas**, clique em **Nova meta**, dê um nome, o valor e o prazo. O app mostra quanto já juntou "
      "e quanto guardar por mês para chegar lá."),
     ("Planejar", "Como baixo o relatório do mês em PDF?",
-     "No **🏠 Resumo**, clique em **📄 Relatório PDF**, no canto de cima. Ele traz os números do mês, as contas "
+     "No **🏠 Início**, clique em **📄 Relatório PDF**, no canto de cima. Ele traz os números do mês, as contas "
      "fixas, as categorias, o orçamento, os últimos meses, os avisos e as metas."),
     ("Gráficos", "O que querem dizer o verde e o vermelho?",
      "**Verde** é melhora: gastou menos ou recebeu mais que no período comparado. **Vermelho** é piora. "
@@ -376,7 +378,7 @@ FAQ = [
      "mostrar o mês escolhido."),
     ("Gráficos", "Como funciona o orçamento?",
      "Em **🎯 Orçamento**, digite quanto quer gastar por mês em cada categoria e clique em **Salvar**. "
-     "O Resumo e o Painel mostram quanto já foi usado, e o menu ganha um ⚠️ quando alguma passa do limite."),
+     "O Início e os Gráficos mostram quanto já foi usado, e o menu ganha um ⚠️ quando alguma passa do limite."),
     ("Segurança", "Como coloco senha no meu perfil?",
      "Clique no seu nome, no pé da barra da esquerda, e abra **Senha**. Com senha, os dados e os extratos "
      "do perfil ficam criptografados. **Anote a chave de recuperação** que aparece: sem a senha e sem a "
@@ -408,7 +410,7 @@ FAQ = [
      "Sobrou dinheiro? Na aba **🎯 Usar a sobra**, cadastre reservas (o que vai guardar) e gastos extras. "
      "O app mostra quanto ainda está livre e avisa se os planos passarem da sobra."),
     ("Uso", "Dá para abrir o app no celular?",
-     "Sim, no Wi-Fi de casa. Em **Ajustes › 📱 Celular**, crie um código de acesso, ligue a opção e clique em "
+     "Sim, no Wi-Fi de casa. Em **⚙️ Ajustes e ajuda › 📱 Celular**, crie um código de acesso, ligue a opção e clique em "
      "**Reiniciar o app**. Se o Windows perguntar sobre o firewall, marque **Redes privadas** e permita. Depois "
      "aponte a câmera do celular para o QR code, digite o código e use **Adicionar à tela inicial**. O computador "
      "precisa estar ligado com o app aberto; nada passa pela internet."),

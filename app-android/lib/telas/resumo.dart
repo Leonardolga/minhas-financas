@@ -74,7 +74,7 @@ class TelaResumo extends StatelessWidget {
                   onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaAnalises()))),
                   icon: const Icon(Icons.insights),
-                  label: const Text('Análises'),
+                  label: const Text('Avisos'),
                 ),
               ),
             ]),

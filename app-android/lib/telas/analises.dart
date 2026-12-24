@@ -51,7 +51,7 @@ class TelaAnalises extends StatelessWidget {
           ]),
         );
     return Scaffold(
-      appBar: AppBar(title: TituloComMes('Análises', mesAno(e.ano, e.mes)), actions: [
+      appBar: AppBar(title: TituloComMes('Avisos e previsão', mesAno(e.ano, e.mes)), actions: [
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left), tooltip: 'Mês anterior'),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right), tooltip: 'Próximo mês'),
         IconButton(

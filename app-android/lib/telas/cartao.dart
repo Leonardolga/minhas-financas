@@ -66,7 +66,7 @@ class TelaCartao extends StatelessWidget {
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
           if (s.data!.isEmpty) {
             return const Vazio('💳', 'Nenhuma fatura vence neste mês',
-                'Importe o PDF da fatura em Importar › Fatura do cartão. Os gastos entram no Resumo por categoria, '
+                'Importe o PDF da fatura em Importar › Fatura do cartão. Os gastos entram no Início por categoria, '
                 'no lugar do pagamento da fatura.');
           }
           return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
@@ -107,7 +107,7 @@ class _Fatura extends StatelessWidget {
                     context: context,
                     builder: (c) => AlertDialog(scrollable: true, 
                           title: const Text('Excluir esta fatura?'),
-                          content: const Text('Os itens dela saem do Resumo. Dá para importar de novo depois.'),
+                          content: const Text('Os itens dela saem do Início. Dá para importar de novo depois.'),
                           actions: [
                             TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
                             FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Excluir')),

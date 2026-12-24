@@ -76,7 +76,7 @@ class _TelaBoasVindasState extends State<TelaBoasVindas> {
               labelText: 'Nome do perfil', hintText: 'Ex.: Leo, Casa, Mãe', border: OutlineInputBorder()),
         ),
         const SizedBox(height: 6),
-        Text('Cada perfil tem os próprios lançamentos. Dá para criar outros depois em Mais › Perfis.',
+        Text('Cada perfil tem os próprios lançamentos. Dá para criar outros depois em Ajustes › Perfis.',
             style: t.bodySmall),
       ],
       // 2. onde guardar
@@ -110,7 +110,7 @@ class _TelaBoasVindasState extends State<TelaBoasVindas> {
           title: const Text('Já uso o app no computador ou em outro celular'),
           subtitle: const Text('Depois do PIN, o app abre a tela para trazer os dados de uma cópia (.mfbk).'),
         ),
-        Text('Dá para mudar isso depois em Mais › Cópia de segurança.', style: t.bodySmall),
+        Text('Dá para mudar isso depois em Ajustes › Cópia de segurança.', style: t.bodySmall),
       ],
     ];
     final ultimo = _passo == passos.length - 1;

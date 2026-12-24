@@ -481,7 +481,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
               leading: const Icon(Icons.person_outline),
               title: Text('$_titularNovo é o titular'),
               subtitle: const Text('PIX e transferências para outras contas suas não contam como gasto. '
-                  'Dá para mudar em Mais › Contas.'),
+                  'Dá para mudar em Ajustes › Contas.'),
             ),
           ),
         if (emOutras > 0)

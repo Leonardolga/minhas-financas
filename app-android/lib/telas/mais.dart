@@ -17,8 +17,11 @@ import 'nomes.dart';
 import 'perfis.dart';
 import 'pix.dart';
 
-class TelaMais extends StatelessWidget {
-  const TelaMais({super.key});
+/// Lista de atalhos com grupos, usada em "Gráficos" e em "Ajustes".
+class _Atalhos extends StatelessWidget {
+  const _Atalhos(this.montar);
+  final List<Widget> Function(Estado e, void Function(Widget, String) abrir, Widget Function(String) grupo,
+      Widget Function(IconData, String, String?, VoidCallback) item) montar;
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
@@ -38,19 +41,35 @@ class TelaMais extends StatelessWidget {
           trailing: const Icon(Icons.chevron_right),
           onTap: aoTocar,
         );
-    return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
+    return ListView(padding: const EdgeInsets.only(bottom: 88), children: montar(e, abrir, grupo, item));
+  }
+}
+
+/// Aba "Gráficos": tudo o que serve para entender os gastos.
+class TelaGraficosAvisos extends StatelessWidget {
+  const TelaGraficosAvisos({super.key});
+  @override
+  Widget build(BuildContext context) => _Atalhos((e, abrir, grupo, item) => [
+        item(Icons.bar_chart, 'Gráficos', 'Mês a mês, ano a ano, ritmo, mapa de calor',
+            () => abrir(const TelaGraficos(), '')),
+        item(Icons.insights, 'Avisos, previsão e relatório PDF', 'Cobranças para conferir, o que falta pagar, onde economizar',
+            () => abrir(const TelaAnalises(), '')),
+        item(Icons.account_balance, 'Contas bancárias', 'Cada conta separada e todas lado a lado',
+            () => abrir(const TelaContasBancarias(), '')),
+        item(Icons.credit_card, 'Cartão de crédito', 'Faturas importadas e a categoria de cada compra',
+            () => abrir(const TelaCartao(), '')),
+        item(Icons.people_outline, 'PIX por pessoa', 'Quanto enviou e recebeu de cada um', () => abrir(const TelaPix(), '')),
+      ]);
+}
+
+/// Aba "Ajustes": organizar e cuidar do app.
+class TelaMais extends StatelessWidget {
+  const TelaMais({super.key});
+  @override
+  Widget build(BuildContext context) => _Atalhos((e, abrir, grupo, item) => [
       grupo('Trazer dados'),
       item(Icons.upload_file, 'Importar extrato ou fatura', 'OFX, CSV ou PDF do banco',
           () => abrir(TelaImportar(estado: e), '')),
-      item(Icons.credit_card, 'Cartão de crédito', 'Faturas importadas e a categoria de cada compra',
-          () => abrir(const TelaCartao(), '')),
-      grupo('Entender os gastos'),
-      item(Icons.account_balance, 'Contas bancárias', 'Cada conta separada e todas lado a lado',
-          () => abrir(const TelaContasBancarias(), '')),
-      item(Icons.insights, 'Análises e relatório PDF', 'Previsão, cobranças para conferir, onde economizar',
-          () => abrir(const TelaAnalises(), '')),
-      item(Icons.bar_chart, 'Gráficos', 'Mês a mês, ano a ano, ritmo, mapa de calor', () => abrir(const TelaGraficos(), '')),
-      item(Icons.people_outline, 'PIX por pessoa', null, () => abrir(const TelaPix(), '')),
       grupo('Organizar'),
       item(Icons.account_balance_outlined, 'Contas', 'Bancos, titular e transferências entre contas',
           () => abrir(const TelaContas(), '')),
@@ -63,8 +82,7 @@ class TelaMais extends StatelessWidget {
       item(Icons.cloud_outlined, 'Cópia de segurança', 'Google Drive, criptografada; trazer dados do computador',
           () => abrir(const TelaCopia(), '')),
       item(Icons.group_outlined, 'Perfis', 'Aberto: ${perfilAtual.value.nome}', () => abrir(const TelaPerfis(), '')),
-      item(Icons.settings_outlined, 'Ajustes', 'Aparência, PIN e digital', () => abrir(const TelaAjustes(), 'Ajustes')),
+      item(Icons.lock_outline, 'Aparência e PIN', 'Tema, PIN e digital', () => abrir(const TelaAjustes(), 'Aparência e PIN')),
       item(Icons.help_outline, 'Ajuda', 'Perguntas frequentes e tour', () => abrir(const TelaAjuda(), '')),
-    ]);
-  }
+      ]);
 }

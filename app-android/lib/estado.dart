@@ -12,7 +12,7 @@ class Estado extends ChangeNotifier {
   final Banco banco;
   late int ano, mes;
   int? contaId; // filtro "Conta" (null = todas)
-  final aba = ValueNotifier<int>(0); // aba de baixo aberta (Resumo, Lançamentos, Planejar, Mais)
+  final aba = ValueNotifier<int>(0); // aba de baixo aberta (Início, Lançamentos, Planejar, Gráficos, Ajustes)
 
   /// Lançamentos mostrando só os que ficaram em "Outras" (sem categoria).
   final soSemCategoria = ValueNotifier<bool>(false);

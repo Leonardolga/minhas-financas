@@ -110,7 +110,7 @@ class _CasaState extends State<Casa> {
 
   @override
   Widget build(BuildContext context) {
-    final telas = [const TelaResumo(), const TelaLancamentos(), const TelaPlanejar(), const TelaMais()];
+    final telas = [const TelaResumo(), const TelaLancamentos(), const TelaPlanejar(), const TelaGraficosAvisos(), const TelaMais()];
     return EstadoScope(
       estado: widget.estado,
       child: Builder(builder: (context) {
@@ -129,7 +129,7 @@ class _CasaState extends State<Casa> {
                 label: const Text('Adicionar'),
               );
         return Scaffold(
-          appBar: _aba <= 2
+          appBar: _aba <= 3
               ? AppBar(
                   centerTitle: true,
                   leading: IconButton(icon: const Icon(Icons.chevron_left), tooltip: 'Mês anterior',
@@ -143,7 +143,7 @@ class _CasaState extends State<Casa> {
                         onPressed: () => e.mudarMes(1)),
                   ],
                 )
-              : AppBar(title: Text(perfis.length > 1 ? 'Mais · ${perfilAtual.value.nome}' : 'Mais')),
+              : AppBar(title: Text(perfis.length > 1 ? 'Ajustes · ${perfilAtual.value.nome}' : 'Ajustes e ajuda')),
           // tablet: menu na lateral e conteúdo numa largura boa de ler
           body: larga
               ? Row(children: [
@@ -154,12 +154,15 @@ class _CasaState extends State<Casa> {
                     groupAlignment: -0.9,
                     destinations: const [
                       NavigationRailDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home),
-                          label: Text('Resumo')),
+                          label: Text('Início')),
                       NavigationRailDestination(icon: Icon(Icons.receipt_long_outlined),
                           selectedIcon: Icon(Icons.receipt_long), label: Text('Lançamentos')),
                       NavigationRailDestination(icon: Icon(Icons.flag_outlined), selectedIcon: Icon(Icons.flag),
                           label: Text('Planejar')),
-                      NavigationRailDestination(icon: Icon(Icons.menu), label: Text('Mais')),
+                      NavigationRailDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart),
+                          label: Text('Gráficos')),
+                      NavigationRailDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings),
+                          label: Text('Ajustes')),
                     ],
                   )),
                   const VerticalDivider(width: 1),
@@ -172,11 +175,14 @@ class _CasaState extends State<Casa> {
             selectedIndex: _aba,
             onDestinationSelected: irPara,
             destinations: const [
-              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Resumo'),
+              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Início'),
               NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long),
                   label: 'Lançamentos'),
               NavigationDestination(icon: Icon(Icons.flag_outlined), selectedIcon: Icon(Icons.flag), label: 'Planejar'),
-              NavigationDestination(icon: Icon(Icons.menu), label: 'Mais'),
+              NavigationDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart),
+                  label: 'Gráficos'),
+              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings),
+                  label: 'Ajustes'),
             ],
           )),
         );
@@ -276,5 +282,5 @@ ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) => The
       fontFamily: fonte,
       fontFamilyFallback: reserva,
       navigationBarTheme: const NavigationBarThemeData(
-          labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 12.5, fontWeight: FontWeight.w500))),
+          labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 10, letterSpacing: -0.1, fontWeight: FontWeight.w500))),
     );

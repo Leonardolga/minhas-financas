@@ -2583,6 +2583,34 @@ def previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat):
     return previsao, falta
 
 
+def incluir_falta(b, falta, ano, mes):
+    """Pesquisar uma conta já paga antes (para repetir) ou escrever uma nova."""
+    conhecidas = {c["nome"]: c for c in calendario.contas_conhecidas(b.listar_lancamentos(conta_id=conta_filtro()))}
+    v = st.session_state.get("versao_nova_falta", 0)
+    nome = st.selectbox(
+        "Incluir o que falta", list(conhecidas), index=None, accept_new_options=True, key=f"nova_falta_{v}",
+        placeholder="Pesquise uma conta já paga ou escreva uma nova e aperte Enter")
+    antes = conhecidas.get(nome)
+    if antes:
+        ja = any(i["nome"].casefold() == nome.casefold() for i in falta["itens"])
+        st.caption((f"Última vez: {antes['data']:%d/%m} · {brl(antes['valor'])}."
+                    + (" Já está na lista; incluir soma mais uma." if ja else "")).replace("$", "\\$"))
+    c1, c2, c3 = st.columns([2, 1, 2], vertical_alignment="bottom")
+    valor = c1.number_input("Valor (R$)", min_value=0.0, value=antes["valor"] if antes else None, step=10.0,
+                            format="%.2f", key=f"nova_valor_{v}_{nome}")
+    dias = calendar.monthrange(ano, mes)[1]
+    dia = c2.number_input("Dia", min_value=1, max_value=dias, key=f"nova_dia_{v}_{nome}",
+                          value=calendario.dia_para_incluir(antes["dia"] if antes else None, ano, mes, date.today()))
+    if c3.button("➕ Incluir", width="stretch", key=f"nova_incluir_{v}"):
+        try:
+            b.salvar_previsto(date(ano, mes, int(dia)), nome or "", valor or 0, "saida",
+                              antes["categoria"] if antes else "", conta_filtro() or None)
+            st.session_state["versao_nova_falta"] = v + 1
+            st.rerun()
+        except ValueError as erro:
+            st.error(str(erro))
+
+
 def secao_falta(b, falta, ano, mes):
     """A lista do que falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta."""
     with st.expander(f"🧾 Falta pagar neste mês: {brl(falta['total'])}"):
@@ -2613,18 +2641,7 @@ def secao_falta(b, falta, ano, mes):
                 st.rerun()
         else:
             st.write("Nada que se repete está faltando.")
-        with st.form("nova_falta", clear_on_submit=True, border=False):
-            c1, c2, c3, c4 = st.columns([4, 2, 1, 2], vertical_alignment="bottom")
-            nome = c1.text_input("Incluir o que falta", placeholder="ex.: PIX da consulta")
-            valor = c2.number_input("Valor (R$)", min_value=0.0, value=None, step=10.0, format="%.2f")
-            dias = calendar.monthrange(ano, mes)[1]
-            dia = c3.number_input("Dia", min_value=1, max_value=dias, value=dias)
-            if c4.form_submit_button("➕ Incluir", width="stretch"):
-                try:
-                    b.salvar_previsto(date(ano, mes, int(dia)), nome, valor, "saida", conta_id=conta_filtro() or None)
-                    st.rerun()
-                except ValueError as erro:
-                    st.error(str(erro))
+        incluir_falta(b, falta, ano, mes)
         if falta["dia_a_dia"] >= 1:
             st.caption(f"Fora da previsão: o dia a dia (mercado, lanches…), que nos dias que faltam costuma somar "
                        f"cerca de {brl(falta['dia_a_dia'])}.")

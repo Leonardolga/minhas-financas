@@ -402,6 +402,41 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       negativoEm: negativoEm);
 }
 
+/// Conta já paga alguma vez, para pesquisar e repetir (veja calendario.contas_conhecidas no PC).
+class ContaConhecida {
+  final String nome, categoria;
+  final double valor;
+  final int dia; // dia de costume
+  final DateTime data; // última vez
+  const ContaConhecida(this.nome, this.valor, this.dia, this.categoria, this.data);
+}
+
+List<ContaConhecida> contasConhecidas(List<Lancamento> lancs) {
+  String nomeDe(Lancamento l) =>
+      (l.pessoa ?? '').isNotEmpty ? 'PIX para ${l.pessoa}' : nomeCurto(l.descricao);
+  final grupos = <String, List<Lancamento>>{};
+  for (final l in lancs) {
+    if (l.tipo != 'saida' || l.interna) continue;
+    final chave = _chave(l);
+    grupos.putIfAbsent(chave.isEmpty ? nomeDe(l) : chave, () => []).add(l);
+  }
+  final ultimos = [
+    for (final v in grupos.values) (v.reduce((a, b) => b.data.isAfter(a.data) ? b : a), v)
+  ]..sort((a, b) => b.$1.data.compareTo(a.$1.data));
+  final nomes = <String>{};
+  return [
+    for (final (u, v) in ultimos)
+      if (nomes.add(nomeDe(u).toLowerCase()))
+        ContaConhecida(nomeDe(u), _r(u.valor), _mediana([for (final l in v) l.data.day]).round(), u.categoria, u.data)
+  ];
+}
+
+/// Dia sugerido ao incluir: o de costume se ainda está por vir; senão o fim do mês.
+int diaParaIncluir(int? costume, int ano, int mes, DateTime hoje) {
+  final fim = _diasNoMes(ano, mes);
+  return costume != null && costume > hoje.day + 2 && costume <= fim ? costume : fim;
+}
+
 class ItemFalta {
   final String chave, nome, categoria;
   final double valor;

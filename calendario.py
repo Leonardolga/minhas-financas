@@ -134,6 +134,33 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
             "dia_a_dia": round(p["dia_a_dia"] * (dias - ultimo) / dias, 2), "ultimo": ultimo}
 
 
+def contas_conhecidas(lancamentos):
+    """Tudo o que já foi pago alguma vez, uma linha por conta (para pesquisar e repetir): nome, último valor,
+    dia de costume e quando foi a última vez. Da mais recente para a mais antiga."""
+    grupos = {}
+    for l in lancamentos:
+        if l["tipo"] == "saida" and not l.get("interna"):
+            nome = f"PIX para {l['pessoa']}" if l.get("pessoa") else nome_exibicao(l["descricao"])
+            grupos.setdefault(_chave(l) or nome, []).append((l, nome))
+    out, nomes = [], set()
+    for itens in sorted(grupos.values(), key=lambda v: max(_data(l) for l, _ in v), reverse=True):
+        ultimo, nome = max(itens, key=lambda x: _data(x[0]))
+        if nome.casefold() in nomes:
+            continue
+        nomes.add(nome.casefold())
+        out.append({"nome": nome, "valor": round(float(ultimo["valor"]), 2), "data": _data(ultimo),
+                    "dia": round(statistics.median(_data(l).day for l, _ in itens)),
+                    "categoria": ultimo.get("categoria") or ""})
+    return out
+
+
+def dia_para_incluir(dia_costume, ano, mes, hoje):
+    """Dia sugerido ao incluir uma conta: o de costume, se ainda está por vir; senão, o fim do mês (um dia perto
+    de um pagamento igual já feito faria o app achar que é o mesmo)."""
+    fim = calendar.monthrange(ano, mes)[1]
+    return dia_costume if dia_costume and hoje.day + 2 < dia_costume <= fim else fim
+
+
 def ajustar_esperados(esperados, ajustes):
     """O que a pessoa desmarcou ou corrigiu na lista do que falta vale também no calendário."""
     ajustes = ajustes or {}

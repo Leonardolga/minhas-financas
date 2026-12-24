@@ -212,10 +212,15 @@ class _ListaFalta extends StatelessWidget {
         icon: const Icon(Icons.add),
         label: const Text('Incluir o que falta'),
         onPressed: () async {
-          final r = await _pedir(context, 'O que falta pagar');
+          final conhecidas = contasConhecidas(
+              await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: e.contaId));
+          if (!context.mounted) return;
+          final r = await showDialog<(String, double, int, String)>(
+              context: context, builder: (_) => _NovaFalta(conhecidas, e.ano, e.mes));
           if (r == null) return;
           await e.banco.salvarPrevisto(Previsto(
-              data: DateTime(e.ano, e.mes + 1, 0), descricao: r.$1, valor: r.$2, tipo: 'saida', categoria: ''));
+              data: DateTime(e.ano, e.mes, r.$3), descricao: r.$1, valor: r.$2, tipo: 'saida', categoria: r.$4,
+              contaId: e.contaId));
           e.mudou();
         },
       ),
@@ -224,4 +229,74 @@ class _ListaFalta extends StatelessWidget {
             style: pequeno),
     ]);
   }
+}
+
+/// Pesquisar uma conta já paga antes (para repetir) ou escrever uma nova.
+class _NovaFalta extends StatefulWidget {
+  const _NovaFalta(this.conhecidas, this.ano, this.mes);
+  final List<ContaConhecida> conhecidas;
+  final int ano, mes;
+  @override
+  State<_NovaFalta> createState() => _NovaFaltaState();
+}
+
+class _NovaFaltaState extends State<_NovaFalta> {
+  final _valor = TextEditingController();
+  String _nome = '';
+  ContaConhecida? _antes;
+
+  void _escolher(String nome) {
+    _nome = nome.trim();
+    final antes = widget.conhecidas.where((c) => c.nome.toLowerCase() == _nome.toLowerCase()).firstOrNull;
+    if (antes != null && antes != _antes) _valor.text = antes.valor.toStringAsFixed(2).replaceAll('.', ',');
+    setState(() => _antes = antes);
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        scrollable: true,
+        title: const Text('O que falta pagar'),
+        content: SizedBox(
+          width: 320,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Autocomplete<ContaConhecida>(
+              displayStringForOption: (c) => c.nome,
+              optionsBuilder: (t) {
+                final busca = t.text.trim().toLowerCase();
+                return widget.conhecidas.where((c) => c.nome.toLowerCase().contains(busca)).take(20);
+              },
+              onSelected: (c) => _escolher(c.nome),
+              fieldViewBuilder: (context, controle, foco, _) => TextField(
+                  controller: controle,
+                  focusNode: foco,
+                  autofocus: true,
+                  onChanged: _escolher,
+                  decoration: const InputDecoration(labelText: 'Pesquise ou escreva uma nova')),
+            ),
+            if (_antes != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text('Última vez: ${_antes!.data.day}/${_antes!.data.month} · ${brl(_antes!.valor)}',
+                    style: Theme.of(context).textTheme.bodySmall),
+              ),
+            TextField(
+                controller: _valor,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Valor (R\$)')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancelar')),
+          FilledButton(
+              onPressed: () {
+                var t = _valor.text.trim();
+                if (t.contains(',')) t = t.replaceAll('.', '').replaceAll(',', '.');
+                final x = double.tryParse(t);
+                if (x == null || x <= 0 || _nome.isEmpty) return;
+                Navigator.pop(context,
+                    (_nome, x, diaParaIncluir(_antes?.dia, widget.ano, widget.mes, DateTime.now()), _antes?.categoria ?? ''));
+              },
+              child: const Text('Salvar')),
+        ],
+      );
 }

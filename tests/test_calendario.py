@@ -299,3 +299,13 @@ def test_despesa_que_nao_veio_nos_dois_ultimos_meses_vira_sugestao():
     anotada = [{"data": date(2026, 5, 5), "descricao": p["sugestoes"][0]["nome"], "valor": 90.0, "tipo": "saida"}]
     q = calendario.projecao(ls, 2026, 5, date(2026, 5, 2), so_recentes=True, previstos=anotada)
     assert [r["valor"] for r in q["sugestoes"]] == [50.0]
+
+
+def test_contas_conhecidas_para_repetir():
+    ls = [{"data": date(2026, m, d), "descricao": desc, "valor": v, "tipo": "saida", "categoria": "Lazer",
+           "interna": 0} for m, d, desc, v in [(1, 20, "CLUBE INVENTADO", 80.0), (3, 22, "CLUBE INVENTADO", 90.0),
+                                               (2, 3, "CURSO INVENTADO", 50.0)]]
+    c = calendario.contas_conhecidas(ls)
+    assert [(x["valor"], x["dia"]) for x in c] == [(90.0, 21), (50.0, 3)]
+    assert calendario.dia_para_incluir(21, 2026, 4, date(2026, 4, 2)) == 21
+    assert calendario.dia_para_incluir(3, 2026, 4, date(2026, 4, 2)) == 30

@@ -1205,11 +1205,18 @@ def pagina_orcamento():
     if hist:
         with st.expander(f"Histórico de alterações ({len(hist)})"):
             st.dataframe(pd.DataFrame({
-                "Quando": [pd.Timestamp(h["alterado_em"]).strftime("%d/%m/%Y %H:%M") for h in hist],
+                "Quando": [pd.Timestamp(h["alterado_em"]) for h in hist],
                 "Categoria": [visual.rotulo(h["categoria"]) for h in hist],
                 "Antes": [brl(h["valor_anterior"]) if h["valor_anterior"] is not None else "–" for h in hist],
                 "Depois": [brl(h["valor_novo"]) if h["valor_novo"] is not None else "removido" for h in hist],
-            }), hide_index=True, width="stretch")
+            }), hide_index=True, width="stretch",
+                column_config={"Quando": st.column_config.DatetimeColumn(format="DD/MM/YYYY HH:mm")})
+
+
+def coluna_mes(formato="MM/YYYY"):
+    """Coluna de mês guardada como data: ao clicar no título, ordena de janeiro a dezembro (ou o contrário).
+    Como texto, ordenaria pelo alfabeto (abr, ago, dez...)."""
+    return st.column_config.DateColumn(format=formato)
 
 
 def variacao_txt(atual, anterior, menor_e_melhor=True):
@@ -2869,13 +2876,13 @@ def pagina_painel():
                            "importado (OFX). Lançamentos que faltam no app deixam a conta aproximada.")
         with st.expander("Ver tabela mês a mês"):
             st.dataframe(pd.DataFrame({
-                "Mês": serie["rotulo"],
+                "Mês": [date(int(a), int(m), 1) for a, m in zip(serie["ano"], serie["mes"])],
                 "Entradas": serie["entradas"].map(brl),
                 "Saídas": serie["saidas"].map(brl),
                 "Saldo": serie["saldo"].map(brl),
                 "Saídas vs mês anterior": [variacao_txt(a, p) if i else "–" for i, (a, p) in
                                            enumerate(zip(serie["saidas"], serie["saidas"].shift(1)))],
-            }).iloc[::-1], hide_index=True, width="stretch")
+            }).iloc[::-1], hide_index=True, width="stretch", column_config={"Mês": coluna_mes()})
 
         st.subheader("Ano a ano")
         anual = analise.serie_anual(df)
@@ -3131,7 +3138,7 @@ def importar_faturas():
             lidos = revisados
             for arq, conteudo, fat in lidos:
                 if not fat.itens:
-                    linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}", "Cartão": "–",
+                    linhas.append({"Arquivo": arq.name, "Vencimento": fat.vencimento, "Cartão": "–",
                                    "Itens": 0, "Gastos": "–", "Situação": "❌ sem itens depois da revisão"})
                     continue
                 chave = (fat.banco, fat.cartao, fat.vencimento.isoformat())
@@ -3150,8 +3157,9 @@ def importar_faturas():
                 linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}",
                                "Cartão": f"{fat.banco} final {fat.cartao or '?'}", "Itens": len(fat.itens),
                                "Gastos": brl(fat.total_lancamentos), "Situação": situacao})
-            linhas.sort(key=lambda l: pd.to_datetime(l["Vencimento"], format="%d/%m/%Y", errors="coerce"))
-            st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+            linhas.sort(key=lambda l: l["Vencimento"])
+            st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch",
+                         column_config={"Vencimento": coluna_mes("DD/MM/YYYY")})
             cats = b.listar_categorias()
             nome_cat = {c["id"]: c["nome"] for c in cats}
             id_saida = {c["nome"]: c["id"] for c in cats if c["tipo"] == "saida"}
@@ -3193,11 +3201,11 @@ def importar_faturas():
     if salvas:
         with st.expander(f"Faturas já importadas ({len(salvas)})"):
             st.dataframe(pd.DataFrame({
-                "Vencimento": [f"{pd.Timestamp(f['vencimento']):%m/%Y}" for f in salvas],
+                "Vencimento": [pd.Timestamp(f["vencimento"]).date() for f in salvas],
                 "Cartão": [f"{f['banco']} final {f['cartao']}" for f in salvas],
                 "Gastos": [brl(f["total_lancamentos"]) for f in salvas],
                 "Boleto": [brl(f["total_fatura"]) for f in salvas],
-            }).iloc[::-1], hide_index=True, width="stretch")
+            }).iloc[::-1], hide_index=True, width="stretch", column_config={"Vencimento": coluna_mes()})
             escolha = st.selectbox("Remover uma fatura", salvas, index=None, placeholder="Escolha para remover",
                                    format_func=lambda f: f"{pd.Timestamp(f['vencimento']):%m/%Y} · final {f['cartao']}")
             if escolha and st.button("Remover fatura"):
@@ -3540,7 +3548,7 @@ def revisar_extratos(b, arquivos, pasta_extratos):
             ja_vistas.add((grupo, ch))
             itens_lidos.append({"t": t, "arquivo": n, "grupo": grupo, "poupanca": eh, "ja": ch in ja or repetida})
         ano, mes = extrato.mes_referencia()
-        resumo.append({"Arquivo": nome, "Banco": extrato.banco, "Mês": f"{importador.MESES[mes - 1]}/{ano}",
+        resumo.append({"Arquivo": nome, "Banco": extrato.banco, "Mês": date(ano, mes, 1),
                        "Transações": len(extrato.transacoes), "Já importadas": len(ja),
                        "Repetidas em outro arquivo": repetidas})
     if poupancas:
@@ -3551,11 +3559,11 @@ def revisar_extratos(b, arquivos, pasta_extratos):
 
     if len(lidos) == 1:
         r = resumo[0]
-        st.write(f"**{r['Banco']}** · referência {r['Mês']} · {r['Transações']} transações"
+        st.write(f"**{r['Banco']}** · referência {importador.MESES[r['Mês'].month - 1]}/{r['Mês'].year} · {r['Transações']} transações"
                  + (f" · {r['Já importadas']} já importada(s) antes" if r["Já importadas"] else ""))
     else:
         st.write(f"**{len(lidos)} extratos** · {len(itens_lidos)} transações")
-        st.dataframe(pd.DataFrame(resumo), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame(resumo), hide_index=True, width="stretch", column_config={"Mês": coluna_mes()})
 
     sugestoes = [importador.POUPANCA if x["poupanca"]
                  else nome_cat.get(b.sugerir_categoria(x["t"].descricao, x["t"].tipo)) for x in itens_lidos]
@@ -3771,9 +3779,9 @@ def parcelas_futuras(fats, itens):
                 "Compra": [insights.nome_exibicao(c["descricao"]) for c in compras],
                 "Parcela": [brl(c["valor"]) for c in compras],
                 "Faltam": [c["faltam"] for c in compras],
-                "Última": [f"{MESES[c['ultima'][1] - 1][:3]}/{c['ultima'][0]}" for c in compras],
+                "Última": [date(c["ultima"][0], c["ultima"][1], 1) for c in compras],
                 "Restante": [brl(c["restante"]) for c in compras],
-            }), hide_index=True, width="stretch")
+            }), hide_index=True, width="stretch", column_config={"Última": coluna_mes()})
 
 
 def secao_economia(gastos, ano, mes):

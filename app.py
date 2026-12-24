@@ -1167,14 +1167,14 @@ def pagina_orcamento():
     def tabela(lista, chave, altura=True):
         df = pd.DataFrame({
             "Categoria": [visual.rotulo(c["nome"]) for c in lista],
-            "Média gasta/mês": [brl(media.get(c["nome"], 0.0)) for c in lista],
-            f"Gasto em {MESES[mes - 1][:3].lower()}": [brl(gasto_mes.get(c["nome"], 0.0)) for c in lista],
+            "Média gasta/mês": [media.get(c["nome"], 0.0) for c in lista],
+            f"Gasto em {MESES[mes - 1][:3].lower()}": [gasto_mes.get(c["nome"], 0.0) for c in lista],
             "Usado": [round(gasto_mes.get(c["nome"], 0.0) / orc[c["id"]] * 100) if orc.get(c["id"]) else None
                       for c in lista],
             "Orçamento (R$)": pd.Series([orc.get(c["id"], 0.0) for c in lista], dtype="float"),
         })
         return st.data_editor(
-            df, hide_index=True, width="stretch", key=f"{chave}_{st.session_state['perfil']}",
+            em_reais(df, ["Média gasta/mês", df.columns[2]]), hide_index=True, width="stretch", key=f"{chave}_{st.session_state['perfil']}",
             height=35 * (len(df) + 1) + 3 if altura else "auto",
             disabled=[c for c in df.columns if c != "Orçamento (R$)"],
             column_config={
@@ -1204,13 +1204,19 @@ def pagina_orcamento():
     hist = b.historico_orcamento()
     if hist:
         with st.expander(f"Histórico de alterações ({len(hist)})"):
-            st.dataframe(pd.DataFrame({
+            st.dataframe(em_reais(pd.DataFrame({
                 "Quando": [pd.Timestamp(h["alterado_em"]) for h in hist],
                 "Categoria": [visual.rotulo(h["categoria"]) for h in hist],
-                "Antes": [brl(h["valor_anterior"]) if h["valor_anterior"] is not None else "–" for h in hist],
-                "Depois": [brl(h["valor_novo"]) if h["valor_novo"] is not None else "removido" for h in hist],
-            }), hide_index=True, width="stretch",
+                "Antes": [h["valor_anterior"] for h in hist],
+                "Depois": [h["valor_novo"] for h in hist],
+            }), ["Antes", "Depois"]).format(brl, subset=["Depois"], na_rep="removido"), hide_index=True, width="stretch",
                 column_config={"Quando": st.column_config.DatetimeColumn(format="DD/MM/YYYY HH:mm")})
+
+
+def em_reais(df, colunas, vazio="–"):
+    """Mostra as colunas em R$ mas guarda o número: ao clicar no título, ordena pelo valor, não pelo texto."""
+    df = df.astype({c: "float" for c in colunas})
+    return df.style.format(brl, subset=colunas, na_rep=vazio)
 
 
 def coluna_mes(formato="MM/YYYY"):
@@ -1695,16 +1701,18 @@ def quadro_por_conta(b, ano, mes):
         dela = [l for l in lancs if l["conta_id"] == c["id"]]
         ent = sum(l["valor"] for l in dela if l["tipo"] == "entrada")
         sai = sum(l["valor"] for l in dela if l["tipo"] == "saida")
-        saldo = (f"{brl(c['saldo'])} em {date.fromisoformat(c['saldo_data']):%d/%m}"
-                 if c["saldo"] is not None and c["saldo_data"] else "–")
-        linhas.append({"Conta": c["nome"], "Entradas": brl(ent), "Saídas": brl(sai), "Saldo no extrato": saldo})
+        tem = c["saldo"] is not None and c["saldo_data"]
+        linhas.append({"Conta": c["nome"], "Entradas": ent, "Saídas": sai,
+                       "Saldo no extrato": c["saldo"] if tem else None,
+                       "Saldo em": date.fromisoformat(c["saldo_data"]) if tem else None})
     sem = [l for l in lancs if not l["conta_id"]]
     if sem:
         ent = sum(l["valor"] for l in sem if l["tipo"] == "entrada")
         sai = sum(l["valor"] for l in sem if l["tipo"] == "saida")
-        linhas.append({"Conta": "Sem conta (à mão)", "Entradas": brl(ent), "Saídas": brl(sai),
-                       "Saldo no extrato": "–"})
-    st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+        linhas.append({"Conta": "Sem conta (à mão)", "Entradas": ent, "Saídas": sai,
+                       "Saldo no extrato": None, "Saldo em": None})
+    st.dataframe(em_reais(pd.DataFrame(linhas), ["Entradas", "Saídas", "Saldo no extrato"]), hide_index=True,
+                 width="stretch", column_config={"Saldo em": st.column_config.DateColumn(format="DD/MM")})
     st.caption("O saldo vem do próprio extrato (OFX). Transferências entre as suas contas não entram nas "
                "entradas e saídas.")
     st.page_link(PAGINAS["contas"], label="Dar nome e organizar as contas", icon="🏦")
@@ -2081,19 +2089,20 @@ def pagina_calendario():
                       "🔀 Variável: se repete, mas o valor muda (fatura do cartão, luz…). "
                       "Você escolhe quais categorias são sempre fixas em Categorias.")
         linhas = [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": r["quando"] or "dia de costume", "Tipo": GRUPO_CAL[r["grupo"]], "Categoria": r["categoria"],
-                   "Valor": brl(r["valor"] if r["tipo"] == "entrada" else -r["valor"]),
+                   "Valor": r["valor"] if r["tipo"] == "entrada" else -r["valor"],
                    "Nos últimos meses": (f"{brl(r['minimo'])}" if r["minimo"] == r["maximo"]
                                          else f"{brl(r['minimo'])} a {brl(r['maximo'])}")
                    + f" ({r['meses']} de {r['de_meses']} meses)"} for r in p["recorrentes"]]
         linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "você anotou", "Tipo": GRUPO_CAL["previsto"],
-                    "Categoria": r["categoria"], "Valor": brl(r["valor"] if r["tipo"] == "entrada" else -r["valor"]),
+                    "Categoria": r["categoria"], "Valor": r["valor"] if r["tipo"] == "entrada" else -r["valor"],
                     "Nos últimos meses": "—"} for r in p["previstos"]]
         linhas.sort(key=lambda l: l["Dia"])
         if p["dia_a_dia"]:
             linhas.append({"Dia": "todo dia", "Quando": "todo dia", "Conta": "Gastos do dia a dia (média, todo dia)", "Tipo": GRUPO_CAL["variavel"],
                            "Categoria": ", ".join(c for c, _ in p["dia_a_dia_por_categoria"][:3]),
-                           "Valor": brl(-p["dia_a_dia"]), "Nos últimos meses": f"{brl(p['dia_a_dia'] / len(p['dias']))} por dia"})
-        st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch")
+                           "Valor": -p["dia_a_dia"], "Nos últimos meses": f"{brl(p['dia_a_dia'] / len(p['dias']))} por dia"})
+        st.dataframe(em_reais(pd.DataFrame(linhas), ["Valor"]) if linhas else pd.DataFrame(), hide_index=True,
+                     width="stretch")
         if p["outras_entradas_media"]:
             st.caption(f"Ficaram de fora {brl(p['outras_entradas_media'])} por mês, em média, de entradas que "
                        "não se repetem.")
@@ -2315,9 +2324,9 @@ def oferecer_empresas(b):
             "Aplicar": True,
             "Data": [date.fromisoformat(a["data"][:10]) for a in achados],
             "Descrição": [a["descricao"] for a in achados],
-            "Valor": [brl(a["valor"]) for a in achados],
+            "Valor": [a["valor"] for a in achados],
             "Categoria": [visual.rotulo(a["categoria"]) for a in achados]})
-        editada = st.data_editor(tab, hide_index=True, width="stretch", key="empresas_tab",
+        editada = st.data_editor(em_reais(tab, ["Valor"]), hide_index=True, width="stretch", key="empresas_tab",
                                  disabled=["Data", "Descrição", "Valor", "Categoria"],
                                  column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY")})
         escolhidos = [a for a, sim in zip(achados, editada["Aplicar"]) if sim]
@@ -2462,8 +2471,8 @@ def pagina_resumo():
         barra_destino(fv, atual["entradas"])
         if fv["itens_fixos"]:
             with st.expander(f"Ver as {len(fv['itens_fixos'])} contas fixas do mês"):
-                st.dataframe(pd.DataFrame([{"Conta": i["nome"], "Categoria": visual.rotulo(i["categoria"]),
-                                            "Valor": brl(i["valor"])} for i in fv["itens_fixos"]]),
+                st.dataframe(em_reais(pd.DataFrame([{"Conta": i["nome"], "Categoria": visual.rotulo(i["categoria"]),
+                                                     "Valor": i["valor"]} for i in fv["itens_fixos"]]), ["Valor"]),
                              hide_index=True, width="stretch")
 
     col1, col2 = st.columns(2, gap="medium")
@@ -2810,14 +2819,15 @@ def pagina_painel():
             st.subheader("Comparação por categoria")
             t = pd.DataFrame({
                 "Categoria": tabela["categoria"].map(visual.rotulo),
-                "Este mês": tabela["atual"].map(brl),
-                "Mês anterior": tabela["mes_anterior"].map(brl),
+                "Este mês": tabela["atual"],
+                "Mês anterior": tabela["mes_anterior"],
                 "Variação": [variacao_txt(a, p) for a, p in zip(tabela["atual"], tabela["mes_anterior"])],
             })
             if analise.totais(df, ano - 1, mes)["tem_dados"]:
-                t[f"{MESES[mes - 1]}/{ano - 1}"] = tabela["ano_anterior"].map(brl)
+                t[f"{MESES[mes - 1]}/{ano - 1}"] = tabela["ano_anterior"]
                 t["Variação no ano"] = [variacao_txt(a, p) for a, p in zip(tabela["atual"], tabela["ano_anterior"])]
-            sel = st.dataframe(t, hide_index=True, width="stretch", on_select="rerun",
+            reais = [c for c in t.columns if c in ("Este mês", "Mês anterior", f"{MESES[mes - 1]}/{ano - 1}")]
+            sel = st.dataframe(em_reais(t, reais), hide_index=True, width="stretch", on_select="rerun",
                                selection_mode="single-row", key=f"comp_{ano}_{mes}")
             st.caption("Clique numa linha para ver os lançamentos dessa categoria.")
             linhas_sel = sel.selection.rows if sel else []
@@ -2875,14 +2885,15 @@ def pagina_painel():
                 st.caption("Saldo no fim de cada mês, calculado para trás a partir do saldo do último extrato "
                            "importado (OFX). Lançamentos que faltam no app deixam a conta aproximada.")
         with st.expander("Ver tabela mês a mês"):
-            st.dataframe(pd.DataFrame({
+            st.dataframe(em_reais(pd.DataFrame({
                 "Mês": [date(int(a), int(m), 1) for a, m in zip(serie["ano"], serie["mes"])],
-                "Entradas": serie["entradas"].map(brl),
-                "Saídas": serie["saidas"].map(brl),
-                "Saldo": serie["saldo"].map(brl),
+                "Entradas": serie["entradas"],
+                "Saídas": serie["saidas"],
+                "Saldo": serie["saldo"],
                 "Saídas vs mês anterior": [variacao_txt(a, p) if i else "–" for i, (a, p) in
                                            enumerate(zip(serie["saidas"], serie["saidas"].shift(1)))],
-            }).iloc[::-1], hide_index=True, width="stretch", column_config={"Mês": coluna_mes()})
+            }).iloc[::-1], ["Entradas", "Saídas", "Saldo"]), hide_index=True, width="stretch",
+                column_config={"Mês": coluna_mes()})
 
         st.subheader("Ano a ano")
         anual = analise.serie_anual(df)
@@ -2901,16 +2912,16 @@ def pagina_painel():
         else:
             st.caption("A comparação entre anos aparece quando houver lançamentos de pelo menos dois anos.")
         with st.expander("Ver tabela ano a ano"):
-            st.dataframe(pd.DataFrame({
+            st.dataframe(em_reais(pd.DataFrame({
                 "Ano": anual["ano"].astype(str),
                 "Meses com dados": anual["meses"],
-                "Entradas": anual["entradas"].map(brl),
-                "Saídas": anual["saidas"].map(brl),
-                "Saldo": anual["saldo"].map(brl),
-                "Média de saídas/mês": anual["media_saidas"].map(brl),
+                "Entradas": anual["entradas"],
+                "Saídas": anual["saidas"],
+                "Saldo": anual["saldo"],
+                "Média de saídas/mês": anual["media_saidas"],
                 "Média vs ano anterior": [variacao_txt(a, p) if i else "–" for i, (a, p) in
                                           enumerate(zip(anual["media_saidas"], anual["media_saidas"].shift(1)))],
-            }).iloc[::-1], hide_index=True, width="stretch")
+            }).iloc[::-1], ["Entradas", "Saídas", "Saldo", "Média de saídas/mês"]), hide_index=True, width="stretch")
 
     # ================= PIX e pessoas =================
     with aba_pix:
@@ -2939,12 +2950,12 @@ def pagina_painel():
                    .groupby("pessoa").agg(rec=("rec", "sum"), env=("env", "sum"), n=("valor", "size"))
                    .assign(tot=lambda x: x["rec"] + x["env"]).sort_values("tot", ascending=False))
             with st.expander(f"Ver todas as {len(tab)} pessoas"):
-                st.dataframe(pd.DataFrame({
+                st.dataframe(em_reais(pd.DataFrame({
                     "Pessoa / empresa": tab.index,
-                    "Recebido": [brl(v) if v else "–" for v in tab["rec"]],
-                    "Enviado": [brl(v) if v else "–" for v in tab["env"]],
+                    "Recebido": [v or None for v in tab["rec"]],
+                    "Enviado": [v or None for v in tab["env"]],
                     "Qtd.": tab["n"].values,
-                }), hide_index=True, width="stretch")
+                }), ["Recebido", "Enviado"]), hide_index=True, width="stretch")
 
 
 def pagina_importar():
@@ -3156,9 +3167,9 @@ def importar_faturas():
                         situacao += f" · ⚠️ soma dos itens ({brl(fat.soma_itens)}) diferente do total"
                 linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}",
                                "Cartão": f"{fat.banco} final {fat.cartao or '?'}", "Itens": len(fat.itens),
-                               "Gastos": brl(fat.total_lancamentos), "Situação": situacao})
+                               "Gastos": fat.total_lancamentos, "Situação": situacao})
             linhas.sort(key=lambda l: l["Vencimento"])
-            st.dataframe(pd.DataFrame(linhas), hide_index=True, width="stretch",
+            st.dataframe(em_reais(pd.DataFrame(linhas), ["Gastos"]), hide_index=True, width="stretch",
                          column_config={"Vencimento": coluna_mes("DD/MM/YYYY")})
             cats = b.listar_categorias()
             nome_cat = {c["id"]: c["nome"] for c in cats}
@@ -3200,12 +3211,12 @@ def importar_faturas():
     salvas = b.listar_faturas()
     if salvas:
         with st.expander(f"Faturas já importadas ({len(salvas)})"):
-            st.dataframe(pd.DataFrame({
+            st.dataframe(em_reais(pd.DataFrame({
                 "Vencimento": [pd.Timestamp(f["vencimento"]).date() for f in salvas],
                 "Cartão": [f"{f['banco']} final {f['cartao']}" for f in salvas],
-                "Gastos": [brl(f["total_lancamentos"]) for f in salvas],
-                "Boleto": [brl(f["total_fatura"]) for f in salvas],
-            }).iloc[::-1], hide_index=True, width="stretch", column_config={"Vencimento": coluna_mes()})
+                "Gastos": [f["total_lancamentos"] for f in salvas],
+                "Boleto": [f["total_fatura"] for f in salvas],
+            }).iloc[::-1], ["Gastos", "Boleto"]), hide_index=True, width="stretch", column_config={"Vencimento": coluna_mes()})
             escolha = st.selectbox("Remover uma fatura", salvas, index=None, placeholder="Escolha para remover",
                                    format_func=lambda f: f"{pd.Timestamp(f['vencimento']):%m/%Y} · final {f['cartao']}")
             if escolha and st.button("Remover fatura"):
@@ -3724,11 +3735,11 @@ def pagina_insights():
                 else:
                     juntos[f["nome"]] = dict(f)
             fixos = sorted(juntos.values(), key=lambda f: -f["valor_mes"])
-            st.dataframe(pd.DataFrame({
+            st.dataframe(em_reais(pd.DataFrame({
                 "Gasto": [f["nome"] for f in fixos],
-                "Por mês": [brl(f["valor_mes"]) for f in fixos],
+                "Por mês": [f["valor_mes"] for f in fixos],
                 "Categoria": [visual.rotulo(f["categoria"]) for f in fixos],
-            }), hide_index=True, width="stretch")
+            }), ["Por mês"]), hide_index=True, width="stretch")
 
     # ---- Poupança ----
     with col2.container(border=True, height="stretch"):
@@ -3775,13 +3786,13 @@ def parcelas_futuras(fats, itens):
             st.altair_chart((g.mark_bar(color=COR_SAIDA, cornerRadiusTopLeft=4, cornerRadiusTopRight=4, size=36)
                              + g.mark_text(dy=-8, color=cor_texto()).encode(text="valor_txt:N")).properties(height=220),
                             width="stretch")
-            st.dataframe(pd.DataFrame({
+            st.dataframe(em_reais(pd.DataFrame({
                 "Compra": [insights.nome_exibicao(c["descricao"]) for c in compras],
-                "Parcela": [brl(c["valor"]) for c in compras],
+                "Parcela": [c["valor"] for c in compras],
                 "Faltam": [c["faltam"] for c in compras],
                 "Última": [date(c["ultima"][0], c["ultima"][1], 1) for c in compras],
-                "Restante": [brl(c["restante"]) for c in compras],
-            }), hide_index=True, width="stretch", column_config={"Última": coluna_mes()})
+                "Restante": [c["restante"] for c in compras],
+            }), ["Parcela", "Restante"]), hide_index=True, width="stretch", column_config={"Última": coluna_mes()})
 
 
 def secao_economia(gastos, ano, mes):

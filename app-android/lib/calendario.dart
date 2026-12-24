@@ -117,8 +117,8 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
 }
 
 /// Os [n] meses antes de (ano, mes) usados na projeção, pulando o mês de hoje e os seguintes.
-// A projeção olha 4 meses: com os dados de teste, errou menos que com 3 ou 6.
-const mesesDaProjecao = 4;
+// A projeção olha 6 meses: com o total do mês do meio, errou menos que com 4.
+const mesesDaProjecao = 6;
 
 List<(int, int)> mesesBase(int ano, int mes, DateTime hoje, {int n = mesesDaProjecao}) {
   final out = <(int, int)>[];
@@ -171,13 +171,10 @@ double _mediana(List<num> v) {
 /// Igual ao PC: só letras, palavras de 2+ letras, as 3 primeiras ("MERCADO A" e "MERCADO B" = "MERCADO").
 String _chave(Lancamento l) {
   final c = chaveRecorrente(Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? ''));
+  // salário é um só: a época do mês separa, e o nome no extrato muda de um mês para outro
+  if (l.tipo == 'entrada' && l.categoria == 'Salário') return 'SALARIO';
   if (c.startsWith('PESSOA ') || c.isEmpty) return c;
   final palavras = c.replaceAll(RegExp(r'[^A-Z ]'), ' ').split(' ').where((p) => p.length > 1).toList();
-  // no salário vale o primeiro nome do empregador: o banco escreve o resto de jeitos diferentes
-  if (l.tipo == 'entrada' && l.categoria == 'Salário') {
-    final nome = palavras.where((p) => p != 'SALARIO');
-    if (nome.isNotEmpty) return 'SALARIO ${nome.first}';
-  }
   return palavras.take(3).join(' ');
 }
 
@@ -297,7 +294,9 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
           : 0;
     }
     final marcada = ehDoMes && itens.any((l) => l.fixa == 1); // a pessoa disse que é fixa: um mês basta
-    if (chave.isEmpty || (porMes.length < 2 && !marcada) || partes == 0) {
+    // entrada que não é salário só conta se vem quase sempre (PIX de alguém 2 vezes em 6 meses não é certo)
+    final minimo = tipo == 'entrada' && nMeses >= 5 && itens.any((l) => l.categoria != 'Salário') ? 3 : 2;
+    if (chave.isEmpty || (porMes.length < minimo && !marcada) || partes == 0) {
       (tipo == 'entrada' ? soltasEntrada : soltasSaida).addAll(itens);
       continue;
     }
@@ -319,10 +318,25 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   final corte = valores.isEmpty ? 0.0 : (4 * _mediana(valores) > 500 ? 4 * _mediana(valores) : 500.0);
   final grandes = soltasSaida.where((l) => l.valor > corte).toList()..sort((a, b) => b.valor.compareTo(a.valor));
   soltasSaida.removeWhere((l) => l.valor > corte);
-  final diaADia = soltasSaida.fold(0.0, (a, l) => a + l.valor) / nMeses;
+  var diaADia = soltasSaida.fold(0.0, (a, l) => a + l.valor) / nMeses;
   final porCat = <String, double>{};
   for (final l in soltasSaida) {
     porCat[l.categoria] = (porCat[l.categoria] ?? 0) + l.valor / nMeses;
+  }
+  if (nMeses >= 3) {
+    // o total de um mês típico prevê melhor que a soma item a item: o dia a dia é o que falta para chegar nele
+    final tipico = _mediana([
+      for (final m in comDados)
+        ls.where((l) => l.tipo == 'saida' && (l.data.year, l.data.month) == m).fold<double>(0, (a, l) => a + l.valor)
+    ]);
+    final falta = tipico - recorrentes.where((r) => r.tipo == 'saida').fold<double>(0, (a, r) => a + r.valor);
+    final resto = falta > 0 ? falta : 0.0;
+    if (diaADia > 0) {
+      porCat.updateAll((c, v) => v * resto / diaADia);
+    } else if (resto > 0) {
+      porCat[''] = resto;
+    }
+    diaADia = resto;
   }
   final porDiaVar = diaADia / nDias;
   final postos = [for (final p in previstos) if (p.data.year == ano && p.data.month == mes) p];
@@ -365,7 +379,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
 }
 
 /// Junta o que o calendário precisa do banco: o mês escolhido e a projeção do seguinte.
-/// No mês de hoje: o que costuma entrar ou sair todo mês (pelos 4 meses anteriores), cai depois de hoje
+/// No mês de hoje: o que costuma entrar ou sair todo mês (pelos 6 meses anteriores), cai depois de hoje
 /// e ainda não veio. Entra no saldo previsto dos dias que não chegaram (ex.: o PIX de todo fim de mês).
 List<Previsto> esperadosDoMes(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     {Set<String> categoriasFixas = fixasPadrao}) {

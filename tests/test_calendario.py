@@ -42,8 +42,8 @@ def test_dias_futuros_sem_saldo_e_entre_contas_nao_conta_como_gasto():
 
 
 def test_meses_base_pula_o_mes_de_hoje():
-    assert calendario.meses_base(2027, 1, date(2026, 12, 23)) == [(2026, 8), (2026, 9), (2026, 10), (2026, 11)]
-    assert calendario.meses_base(2026, 12, date(2027, 2, 1)) == [(2026, 8), (2026, 9), (2026, 10), (2026, 11)]
+    assert calendario.meses_base(2027, 1, date(2026, 12, 23)) == [(2026, m) for m in range(6, 12)]
+    assert calendario.meses_base(2026, 12, date(2027, 2, 1)) == [(2026, m) for m in range(6, 12)]
 
 
 def _tres_meses():
@@ -72,12 +72,12 @@ def test_projecao_coloca_cada_conta_no_dia_e_separa_fixa_de_variavel():
     assert rec["PIX para Fulana Inventada"]["grupo"] == "fixa"  # mesmo valor todo mês
     assert rec["Empresa X"]["grupo"] == "entrada" and rec["Empresa X"]["dia"] == 5
     # mercado aparece 2x por mês com nomes diferentes: dia a dia, espalhado
-    assert p["dia_a_dia"] == 300
+    assert p["dia_a_dia"] == 295  # completa o total do mês do meio (3.300)
     assert p["entradas"] == 4000 and p["outras_entradas_media"] == 200  # venda avulsa não entra
-    gastos = 1500 + 185 + 900 + 300 + 120 + 300
+    gastos = 3300
     assert abs(p["saldo_fim"] - (1000 + 4000 - gastos)) < 0.01
     dia10 = p["dias"][9]
-    assert dia10["saidas"] == 1510 and dia10["itens"][0]["nome"] == "Aluguel Apto"
+    assert round(dia10["saidas"]) == 1510 and dia10["itens"][0]["nome"] == "Aluguel Apto"
 
 
 def test_projecao_avisa_quando_o_saldo_fica_negativo():
@@ -216,7 +216,7 @@ def test_compra_grande_que_nao_se_repete_fica_fora_do_dia_a_dia():
              for m, nome, v in ((9, "PADARIA", 40.0), (10, "LANCHE", 60.0), (11, "CONSERTO", 2500.0))]
     p = calendario.projecao(lancs, 2027, 1, date(2026, 12, 23))
     assert [g["valor"] for g in p["grandes"]] == [2500.0]
-    assert p["dia_a_dia"] == round(100 / 3, 2)
+    assert p["dia_a_dia"] == 60  # o mês do meio, não a média com o conserto
 
 
 def test_compra_do_mes_separada_do_pedido_extra(tmp_path):
@@ -246,3 +246,11 @@ def test_compra_do_mes_separada_do_pedido_extra(tmp_path):
     assert b.listar_lancamentos()[0]["fixa"] == 1
     b.atualizar_lancamento(i, date(2026, 12, 1), "X", 10.0, "saida", cat, fixa=None)
     assert b.listar_lancamentos()[0]["fixa"] is None
+
+
+def test_salario_com_nome_diferente_nao_conta_em_dobro():
+    ls = [L(date(2026, m, 5), "SALARIO REMUNERACAO" if m < 8 else "SALARIO EMPRESA X", 4000, "entrada", "Salário")
+          for m in range(6, 12)]
+    ls += [L(date(2026, m, 9), "PIX RECEBIDO", 700, "entrada", "PIX", pessoa="Beltrano Inventado") for m in (6, 8)]
+    p = calendario.projecao(ls, 2027, 1, date(2026, 12, 23))
+    assert [r["valor"] for r in p["recorrentes"]] == [4000]  # PIX 2 vezes em 6 meses não é certo

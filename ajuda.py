@@ -48,8 +48,10 @@ TOUR = [
 ]
 
 # Suba TOUR_VERSAO quando o tour mudar: quem já viu o tour antigo recebe uma vez o aviso de NOVIDADES.
-TOUR_VERSAO = 20
+TOUR_VERSAO = 21
 NOVIDADES = (
+    "- **🔮 Projeção recalculada**: agora olha 6 meses, parte do que você costuma gastar num mês e não conta o "
+    "salário em dobro quando o extrato muda o nome.\n"
     "- **🏪 Nomes parecidos**: a mesma empresa escrita de jeitos diferentes agora conta como uma só. O app junta o "
     "que é certo, pergunta na dúvida, e trocar a categoria de um vale para o grupo. Revise em "
     "**Categorias › Nomes parecidos**.\n"
@@ -178,8 +180,8 @@ PAGINAS = {
         "e na projeção, mas não nos totais do mês.",
         "O saldo de verdade aparece quando o extrato tem o saldo do banco (OFX ou PDF do Banco do Brasil). "
         "Sem ele, o mês começa com o saldo final do mês anterior (tudo o que entrou menos tudo o que saiu antes).",
-        "A aba **Projeção** usa os 4 meses anteriores: as contas que se repetem caem no dia de costume e o "
-        "resto entra pela média (compra grande que não se repete fica de fora).",
+        "A aba **Projeção** usa os 6 meses anteriores: as contas que se repetem caem no dia de costume e o "
+        "dia a dia completa o que você costuma gastar num mês (o gasto total do mês do meio).",
         "🔒 **Fixa** = valor quase igual todo mês. 🔀 **Variável** = se repete, mas o valor muda (como a fatura "
         "do cartão), ou é gasto do dia a dia.",
     ]),
@@ -326,9 +328,9 @@ FAQ = [
      "ou adicionar lançamentos. Em dias que ainda não chegaram, o que você adiciona fica como **previsto** e já "
      "entra no saldo e na projeção."),
     ("Planejar", "Como o app projeta o próximo mês?",
-     "Na aba **🔮 Projeção** do Calendário, o app olha os 4 meses completos anteriores. O que se repete todo mês "
-     "(salário, aluguel, internet, fatura) cai no dia de costume, pelo valor do meio. O resto dos gastos entra "
-     "pela média, um pouco por dia. Cada conta vem marcada como 🔒 **Fixa** (valor quase igual) ou 🔀 "
+     "Na aba **🔮 Projeção** do Calendário, o app olha os 6 meses completos anteriores. O que se repete todo mês "
+     "(salário, aluguel, internet, fatura) cai no dia de costume, pelo valor do meio. O dia a dia completa o "
+     "que você costuma gastar num mês, um pouco por dia. Cada conta vem marcada como 🔒 **Fixa** (valor quase igual) ou 🔀 "
      "**Variável** (o valor muda). Se o saldo previsto ficar negativo, aparece um aviso com o dia."),
     ("Planejar", "O que é \"contas fixas\" e \"dia a dia\"?",
      "**Contas fixas** são as que vêm todo mês: aluguel, luz, internet, assinaturas, parcelas e tudo que se "

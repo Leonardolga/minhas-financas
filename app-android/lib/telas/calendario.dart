@@ -26,7 +26,7 @@ String curtoCal(double v) {
 }
 
 /// Os dias do mês com o que entrou e saiu e o saldo da conta (verde/vermelho),
-/// mais a projeção do mês seguinte pelos 4 meses anteriores.
+/// mais a projeção do mês seguinte pelos 6 meses anteriores.
 class TelaCalendario extends StatefulWidget {
   const TelaCalendario({super.key});
   @override
@@ -189,7 +189,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         leading: Text(p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
         title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
         subtitle: Text(p.esperado
-            ? 'Costuma vir neste dia (média dos 4 meses anteriores) · ainda não veio'
+            ? 'Costuma vir neste dia (pelos 6 meses anteriores) · ainda não veio'
             : 'Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
         trailing: Text(brl(p.comSinal),
             style: TextStyle(fontWeight: FontWeight.w600, color: p.tipo == 'entrada' ? corEntrada(context) : null)),
@@ -306,8 +306,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
     final tema = Theme.of(context).textTheme;
     return [
       Text(
-          'Feita com a média de $base. As contas que se repetem caem no dia de costume; o resto dos gastos '
-          'do dia a dia entra pela média, um pouco por dia. '
+          'Feita com $base. As contas que se repetem caem no dia de costume; o dia a dia completa o que '
+          'você costuma gastar num mês, um pouco por dia. '
           'Começa com o saldo de ${brl(p.saldoInicio)}${cal.saldoDaConta ? ' (saldo da conta).' : ' (saldo acumulado dos meses anteriores).'}',
           style: tema.bodySmall),
       const SizedBox(height: 8),

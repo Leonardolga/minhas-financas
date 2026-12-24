@@ -10,8 +10,8 @@ from insights import (separar_rotina, CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO,
 ESTAVEL = 0.15  # valor que varia até 15% de um mês para o outro conta como "mesmo valor"
 
 
-# A projeção olha 4 meses: com os dados de teste, errou menos que com 3 ou 6.
-MESES_BASE = 4
+# A projeção olha 6 meses: com o total do mês do meio, errou menos que com 4.
+MESES_BASE = 6
 
 
 def _sinal(l):
@@ -186,13 +186,11 @@ def _grupo_saida(categoria, estavel, categorias_fixas):
 
 
 def _chave(l):
-    """Como a projeção reconhece a mesma conta em meses diferentes. No salário vale o primeiro nome do
-    empregador: o banco escreve o resto de jeitos diferentes ("BR TECNOLOGIA", "BRASIL TECNOLOGIA")."""
+    """Como a projeção reconhece a mesma conta em meses diferentes. Salário é um só: o banco escreve
+    o empregador de jeitos diferentes, e às vezes só "Remuneração/Salário"."""
     chave = _chave_recorrente(l["descricao"], l.get("pessoa") or "")
     if l["tipo"] == "entrada" and l.get("categoria") == "Salário":
-        palavras = [p for p in chave.split() if p != "SALARIO"]
-        if palavras:
-            return "SALARIO " + palavras[0]
+        return "SALARIO"  # o época do mês separa; o nome no extrato muda de um mês para outro
     return chave
 
 
@@ -223,8 +221,9 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     - O que se repete (mesmo nome em pelo menos 2 dos meses, uma vez por mês) cai no dia de costume,
       pelo valor mediano. Saída marcada como "fixa" (categoria fixa ou mesmo valor todo mês),
       "variavel" (se repete mas o valor muda, como a fatura do cartão) ou "poupanca".
-    - O resto dos gastos (dia a dia) entra pela média mensal, espalhado igual pelos dias. Compra bem maior
-      que o normal e que não se repete fica de fora (vem em "grandes").
+    - O total de gastos é o do mês do meio (mediana) entre os meses de base; o que passa das contas previstas
+      é o "dia a dia", espalhado igual pelos dias. Com menos de 3 meses, vale a média dos gastos soltos, sem
+      compra bem maior que o normal (vem em "grandes").
     - Entradas que não se repetem ficam de fora (não dá para contar com elas).
     - O que a pessoa pôs no calendário para o mês (previstos) entra no dia escolhido, grupo "previsto".
     Devolve None se não há nenhum lançamento nos meses de base."""
@@ -267,7 +266,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     separados = []
     for (tipo, chave), todos in grupos.items():
         if tipo == "entrada":
-            separados += [(tipo, chave, parte, False) for parte in _por_epoca_do_mes(todos)]
+            for parte in _por_epoca_do_mes(todos):
+                separados.append((tipo, chave, parte, False))
             continue
         do_mes = [l for l in todos if rotina[id(l)] is True]  # a compra de todo mês
         soltas_saida += [l for l in todos if rotina[id(l)] is False]  # pedidos extras: dia a dia
@@ -291,7 +291,9 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
             else:
                 partes = 0
         marcada = do_mes and any(l.get("fixa") == 1 for l in itens)  # a pessoa disse que é fixa: um mês basta
-        if not chave or (len(por_mes) < 2 and not marcada) or not partes:
+        # entrada que não é salário só conta se vem quase sempre (PIX de alguém 2 vezes em 6 meses não é certo)
+        minimo = 3 if tipo == "entrada" and n_meses >= 5 and any(c != "Salário" for c in cats) else 2
+        if not chave or (len(por_mes) < minimo and not marcada) or not partes:
             (soltas_entrada if tipo == "entrada" else soltas_saida).extend(itens)
             continue
         for i in range(partes):
@@ -311,6 +313,15 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     por_cat = {}
     for l in soltas_saida:
         por_cat[l.get("categoria", "")] = por_cat.get(l.get("categoria", ""), 0.0) + float(l["valor"]) / n_meses
+    if n_meses >= 3:
+        # o total de um mês típico prevê melhor que a soma item a item: o dia a dia é o que falta para chegar nele
+        tipico = statistics.median(sum(float(l["valor"]) for l in ls
+                                       if l["tipo"] == "saida" and (_data(l).year, _data(l).month) == m)
+                                   for m in com_dados)
+        resto = max(0.0, tipico - sum(r["valor"] for r in recorrentes if r["tipo"] == "saida"))
+        escala = resto / dia_a_dia if dia_a_dia else 0.0
+        por_cat = {c: v * escala for c, v in por_cat.items()} if dia_a_dia else ({"": resto} if resto else {})
+        dia_a_dia = resto
     por_dia_var = dia_a_dia / n_dias
     prev = [{"dia": _data(p).day, "nome": p["descricao"], "categoria": p.get("categoria") or "",
              "valor": round(float(p["valor"]), 2), "tipo": p["tipo"], "grupo": "previsto", "previsto": True,

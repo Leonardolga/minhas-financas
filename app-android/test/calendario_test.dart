@@ -63,8 +63,8 @@ void main() {
   });
 
   test('meses de base pulam o mês de hoje', () {
-    expect(mesesBase(2027, 1, DateTime(2026, 12, 23)), [(2026, 8), (2026, 9), (2026, 10), (2026, 11)]);
-    expect(mesesBase(2026, 12, DateTime(2027, 2, 1)), [(2026, 8), (2026, 9), (2026, 10), (2026, 11)]);
+    expect(mesesBase(2027, 1, DateTime(2026, 12, 23)), [for (var m = 6; m < 12; m++) (2026, m)]);
+    expect(mesesBase(2026, 12, DateTime(2027, 2, 1)), [for (var m = 6; m < 12; m++) (2026, m)]);
   });
 
   test('projeção põe cada conta no dia e separa fixa de variável', () {
@@ -82,12 +82,12 @@ void main() {
     expect(rec['PIX para Fulana Inventada']!.grupo, 'fixa');
     expect(porCat['Salário']!.grupo, 'entrada');
     expect(porCat['Salário']!.dia, 5);
-    expect(p.diaADia, 300);
+    expect(p.diaADia, 295); // completa o total do mês do meio (3.300)
     expect(p.entradas, 4000);
     expect(p.outrasEntradasMedia, 200);
-    const gastos = 1500 + 185 + 900 + 300 + 120 + 300;
+    const gastos = 3300;
     expect(p.saldoFim, closeTo(1000 + 4000 - gastos, 0.01));
-    expect(p.dias[9].saidas, 1510);
+    expect(p.dias[9].saidas.round(), 1510);
   });
 
   test('projeção avisa quando o saldo fica negativo; sem dados não projeta', () {
@@ -188,6 +188,17 @@ void main() {
     final p = projecao(ls, 2027, 1, DateTime(2026, 12, 23))!;
     expect([for (final r in p.recorrentes) (r.dia, r.valor)], [(6, 2500.0), (19, 1900.0)]);
     expect([for (final l in p.grandes) l.valor], [2500.0]);
+  });
+
+  test('salário com nome diferente não conta em dobro; PIX 2 vezes em 6 meses não é certo', () {
+    final ls = [
+      for (var m = 6; m < 12; m++)
+        L(DateTime(2026, m, 5), m < 8 ? 'SALARIO REMUNERACAO' : 'SALARIO EMPRESA X', 4000, tipo: 'entrada', cat: 'Salário'),
+      for (final m in [6, 8])
+        L(DateTime(2026, m, 9), 'PIX RECEBIDO', 700, tipo: 'entrada', cat: 'PIX', pessoa: 'Beltrano Inventado'),
+    ];
+    final p = projecao(ls, 2027, 1, DateTime(2026, 12, 23))!;
+    expect([for (final r in p.recorrentes) r.valor], [4000.0]);
   });
 
   test('compra do mês separada do pedido extra (igual ao PC)', () {

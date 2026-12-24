@@ -1844,7 +1844,7 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
         c1.markdown(f"🔁 **{i['nome']}** · costuma vir neste dia" + (f" · {i['categoria']}" if i["categoria"] else ""))
         c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}** (média)")
     if esperados:
-        st.caption("🔁 = se repete todo mês nos seus extratos (pela média dos 4 meses anteriores). Entra no saldo "
+        st.caption("🔁 = se repete todo mês nos seus extratos (pelos 6 meses anteriores). Entra no saldo "
                    "previsto até o lançamento de verdade chegar.")
     if not reais and not previstos and not esperados:
         st.caption("Nada neste dia.")
@@ -1998,8 +1998,8 @@ def pagina_calendario():
                     "antes dele.", icon="🔮")
             return
         base = ", ".join(f"{MESES[m - 1]}" for _, m in p["base"])
-        st.caption(f"Feita com a média de **{base}**. As contas que se repetem caem no dia de costume; o resto "
-                   "dos gastos do dia a dia entra pela média, espalhado pelos dias. Entradas que não se repetem "
+        st.caption(f"Feita com **{base}**. As contas que se repetem caem no dia de costume; o dia a dia completa "
+                   "o que você costuma gastar num mês, espalhado pelos dias. Entradas que não se repetem "
                    "não entram (não dá para contar com elas). "
                    + f"Começa com o saldo de {brl(inicio)}"
                    + (" (saldo da conta)." if cal["modo"] == "conta" else " (saldo acumulado dos meses anteriores)."))

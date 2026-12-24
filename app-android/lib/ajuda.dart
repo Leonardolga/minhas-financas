@@ -54,8 +54,8 @@ const perguntas = [
           'e na projeção. O saldo de verdade aparece quando o extrato traz o saldo '
           'do banco (OFX ou PDF do Banco do Brasil); sem ele, o mês começa com o saldo final do mês anterior.'),
   ('Como o app projeta o próximo mês?',
-      'Em Calendário › Projeção, o app olha os 4 meses completos anteriores. O que se repete todo mês (salário, '
-          'aluguel, internet, fatura) cai no dia de costume. O resto dos gastos entra pela média, um pouco por dia. '
+      'Em Calendário › Projeção, o app olha os 6 meses completos anteriores. O que se repete todo mês (salário, '
+          'aluguel, internet, fatura) cai no dia de costume. O dia a dia completa o que você costuma gastar num mês. '
           'Cada conta vem marcada como 🔒 Fixa (quase o mesmo valor) ou 🔀 Variável (o valor muda). Se o saldo '
           'previsto ficar negativo, aparece um aviso com o dia.'),
   ('Como importo a fatura do cartão?',

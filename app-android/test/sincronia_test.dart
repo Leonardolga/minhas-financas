@@ -37,6 +37,20 @@ void main() {
     expect((await b.metas()).single.nome, 'Viagem inventada');
   });
 
+  test('restaurar uma cópia não é desfeito pela sincronização', () async {
+    final b = await novo();
+    final cat = (await b.categorias('saida')).first.id;
+    await b.salvarLancamento(Lancamento(
+        data: DateTime(2026, 5, 2), descricao: 'CINEMA', valor: 10, tipo: 'saida', categoriaId: cat));
+    var (arq, _) = await sincronizar(b.db, null, senha);
+    final copia = await exportar(b.db);
+    await b.db.delete('lancamentos');
+    (arq, _) = await sincronizar(b.db, arq, senha);
+    await restaurar(b.db, copia);
+    (arq, _) = await sincronizar(b.db, arq, senha);
+    expect((await tudo(b)).length, 1);
+  });
+
   test('novidades, mudanças e exclusões passam de um para o outro', () async {
     final a = await novo(), b = await novo();
     Future<void> lancar(Banco x, String desc) async => x.salvarLancamento(Lancamento(

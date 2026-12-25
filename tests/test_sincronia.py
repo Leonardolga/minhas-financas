@@ -204,3 +204,26 @@ def test_gravar_de_novo_depois_de_sincronizar_nao_falha(tmp_path):
     b = Banco(tmp_path / "f.db")
     for valor in "234":
         b.definir_config("tour_visto", valor)
+
+
+def test_restaurar_backup_nao_e_desfeito_pela_sincronizacao(tmp_path):
+    import backup
+
+    perfis = tmp_path / "perfis"
+    (perfis / "Ana" / "dados").mkdir(parents=True)
+    caminho = perfis / "Ana" / "dados" / "financas.db"
+    nuvem = tmp_path / "nuvem.mfsync"
+    b = Banco(caminho)
+    with b._conexao() as con:
+        cat = con.execute("SELECT id FROM categorias WHERE tipo = 'saida' LIMIT 1").fetchone()[0]
+    lid = b.criar_lancamento(date(2026, 12, 1), "Mercado Teste", 50, "saida", cat)
+    sincronia.no_computador(b, nuvem, "senha123")
+    copia = backup.fazer_backup(perfis, tmp_path / "bk")
+    b.excluir_lancamento(lid)
+    sincronia.no_computador(b, nuvem, "senha123")
+
+    backup.restaurar(copia, perfis)
+    b = Banco(caminho)
+    sincronia.no_computador(b, nuvem, "senha123")
+    assert [l["descricao"] for l in b.listar_lancamentos()] == ["Mercado Teste"]
+    assert not (caminho.parent / sincronia.MARCA_RESTAURADO).exists()

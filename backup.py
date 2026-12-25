@@ -7,6 +7,8 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import sincronia
+
 PASTA_APP = Path(__file__).parent
 ARQ_CONFIG = PASTA_APP / "config.json"
 PREFIXO = "financas-backup-"
@@ -106,5 +108,7 @@ def restaurar(arquivo_zip, pasta_perfis):
     if pasta_perfis.exists():
         pasta_perfis.rename(guardada)
     (temp / "perfis").rename(pasta_perfis)
+    for dados in pasta_perfis.glob("*/dados"):  # a sincronização não pode apagar de novo o que voltou
+        (dados / sincronia.MARCA_RESTAURADO).touch()
     shutil.rmtree(temp, ignore_errors=True)
     return guardada

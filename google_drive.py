@@ -13,6 +13,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import weakref
 import webbrowser
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -166,7 +167,9 @@ def sincronizar_perfil(banco, perfil, senha, drive):
         if antigo and atual.exists():
             copia.write_bytes(atual.read_bytes())  # cópia de antes, para o caso de algo sair errado
         with banco._conexao() as con:
+            marca = sincronia.esquecer_se_restaurado(banco, con)
             novo, resumo = sincronia.sincronizar(con, antigo, senha)
+        marca.unlink(missing_ok=True)
         total = total or resumo
         agora = drive.achar(nome)
         if (agora or {}).get("version") != (meta or {}).get("version"):
@@ -184,6 +187,18 @@ def sincronizar_perfil(banco, perfil, senha, drive):
     raise OSError("O outro aparelho está sincronizando agora. Tento de novo daqui a pouco.")
 
 
+_vivos = weakref.WeakSet()
+
+
+def parar_todos():
+    """Antes de trocar os arquivos dos perfis (restaurar backup): nenhuma sincronização pode continuar com o
+    banco antigo aberto. Espera a que estiver no meio terminar."""
+    for auto in list(_vivos):
+        auto.parado = True
+        with auto.trava:
+            pass
+
+
 class Automatico:
     """Sincroniza um perfil sozinho: ao abrir, logo depois de cada mudança e de tempos em tempos."""
 
@@ -195,6 +210,8 @@ class Automatico:
         self.quando = None
         self._tentou = 0.0
         self._fio = None
+        self.parado = False
+        _vivos.add(self)
 
     def ligado(self):
         return bool(self.banco.obter_config("sinc_google") and self.banco.obter_config("sinc_senha"))
@@ -207,7 +224,7 @@ class Automatico:
     def agora(self):
         """Uma rodada. Erros ficam em self.erro (sem internet não pode travar o app)."""
         with self.trava:
-            if not self.ligado():
+            if self.parado or not self.ligado():
                 return
             self._tentou = time.time()
             try:
@@ -220,10 +237,10 @@ class Automatico:
                 self.erro = str(e)
 
     def _rodar(self):
-        while True:
+        while not self.parado:
             time.sleep(self.passo)
             try:
-                if not self.ligado():
+                if self.parado or not self.ligado():
                     continue
                 passou = time.time() - self._tentou
                 # depois de um erro, espera o intervalo inteiro para não insistir sem parar

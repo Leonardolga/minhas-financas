@@ -22,6 +22,18 @@ TABELAS_SQL = ("categorias", "contas", "regras", "faturas", "fatura_itens", "lan
                "orcamento", "metas", "calculadora", "config")
 
 
+MARCA_RESTAURADO = "sinc-restaurado"  # o backup.restaurar deixa na pasta de cada perfil
+
+
+def esquecer_se_restaurado(banco, con):
+    """Depois de restaurar um backup, a base da última sincronização é esquecida: senão o que voltou pareceria
+    "apagado no outro aparelho" e sairia de novo. Sem base nada é apagado, só se soma."""
+    marca = Path(banco.caminho).parent / MARCA_RESTAURADO
+    if marca.exists():
+        con.execute("DELETE FROM config WHERE chave = 'sinc_base'")
+    return marca
+
+
 def pendente(con):
     """True se algo mudou neste aparelho desde a última sincronização."""
     return con.execute("SELECT 1 FROM alteracoes LIMIT 1").fetchone() is not None
@@ -90,7 +102,9 @@ def no_computador(banco, arquivo, senha):
     if antigo:
         anterior.write_bytes(antigo)
     with banco._conexao() as con:
+        marca = esquecer_se_restaurado(banco, con)
         novo, resumo = sincronizar(con, antigo, senha)
+    marca.unlink(missing_ok=True)
     temporario = arquivo.with_name(arquivo.name + ".novo")
     temporario.write_bytes(novo)
     temporario.replace(arquivo)

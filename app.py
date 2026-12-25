@@ -4408,6 +4408,8 @@ def pagina_backup():
             escolha = st.selectbox("Backup", lista, format_func=lambda a: f"{a.name}  ({a.stat().st_size / 1024:.0f} KB)")
             certeza = st.checkbox("Entendi, quero restaurar este backup")
             if st.button("Restaurar", disabled=not certeza):
+                google_drive.parar_todos()
+                _auto_sinc.clear()
                 guardada = backup.restaurar(escolha, perfis.PASTA_PERFIS)
                 _limpar_caches()
                 for k in ("perfil", "chave", "codigo_recuperacao"):

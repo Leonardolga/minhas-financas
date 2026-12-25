@@ -70,6 +70,8 @@ Future<void> restaurar(Database db, Map<String, dynamic> dados) async {
     for (final nome in [poupanca, provavelPoupanca]) {
       await tx.insert('categorias', {'nome': nome, 'tipo': 'saida'}, conflictAlgorithm: ConflictAlgorithm.ignore);
     }
+    // a sincronização não pode apagar de novo o que voltou: sem base nada é apagado, só se soma
+    await tx.delete('config', where: "chave = 'sinc_base'");
   });
 }
 

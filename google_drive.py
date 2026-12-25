@@ -28,6 +28,28 @@ API = "https://www.googleapis.com/drive/v3/files"
 ENVIO = "https://www.googleapis.com/upload/drive/v3/files"
 
 
+def pagina_de_volta(deu_certo):
+    """O que o navegador mostra quando o Google devolve a pessoa para o app."""
+    cor, sinal = ("#1a9d5c", "&#10003;") if deu_certo else ("#d64545", "!")
+    titulo = "Conta Google conectada" if deu_certo else "O login não foi concluído"
+    texto = ("Pode fechar esta aba e voltar para o Minhas Finanças. A sincronização continua lá."
+             if deu_certo else
+             "Feche esta aba, volte para o Minhas Finanças e toque em \"Entrar com o Google\" de novo.")
+    return f"""<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Minhas Finanças</title><style>
+:root{{color-scheme:light dark;--fundo:#f4f6fa;--cartao:#fff;--texto:#1c2533;--fraco:#5b6576}}
+@media (prefers-color-scheme:dark){{:root{{--fundo:#0e1117;--cartao:#1a1f2b;--texto:#f0f2f6;--fraco:#a9b1c0}}}}
+body{{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;box-sizing:border-box;
+background:var(--fundo);color:var(--texto);font-family:"Segoe UI",system-ui,sans-serif}}
+main{{background:var(--cartao);border-radius:16px;padding:40px 32px;max-width:420px;text-align:center;
+box-shadow:0 8px 30px rgba(0,0,0,.12);border-top:6px solid #257de0}}
+div{{width:72px;height:72px;margin:0 auto 20px;border-radius:50%;background:{cor};color:#fff;
+font-size:40px;line-height:72px}}
+h1{{font-size:22px;margin:0 0 12px}}p{{margin:0;color:var(--fraco);line-height:1.5}}
+small{{display:block;margin-top:24px;color:var(--fraco)}}</style></head>
+<body><main><div>{sinal}</div><h1>{titulo}</h1><p>{texto}</p><small>Minhas Finanças</small></main></body></html>"""
+
+
 class SemAcesso(ValueError):
     """A permissão acabou ou foi retirada: é preciso entrar de novo."""
 
@@ -60,12 +82,14 @@ def entrar(abrir=webbrowser.open, espera=180):
     class Volta(BaseHTTPRequestHandler):
         def do_GET(self):
             q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(self.path).query))
-            if q.get("state") == estado:
-                volta.update(q)
+            if q.get("state") != estado:  # o navegador também pede o ícone da página
+                self.send_error(404)
+                return
+            volta.update(q)
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.end_headers()
-            self.wfile.write("<h2>Pronto. Pode fechar esta aba e voltar para o Minhas Finanças.</h2>".encode())
+            self.wfile.write(pagina_de_volta("code" in q).encode())
 
         def log_message(self, *args):
             pass

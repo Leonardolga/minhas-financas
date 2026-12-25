@@ -164,3 +164,23 @@ def test_automatico_sincroniza_o_que_esta_pendente(tmp_path, monkeypatch):
     cel.agora()
     pc.agora()
     assert _tudo(pc.banco) == []
+
+
+def test_login_mostra_a_pagina_de_volta(monkeypatch):
+    import threading
+    import urllib.parse
+    import urllib.request
+    import google_drive
+    monkeypatch.setattr(google_drive, "_token",
+                        lambda **k: {"refresh_token": "inventado", "scope": google_drive.ESCOPO})
+    paginas, fios = [], []
+
+    def navegador(url):
+        q = dict(urllib.parse.parse_qsl(urllib.parse.urlparse(url).query))
+        volta = f"{q['redirect_uri']}/?code=x&state={q['state']}"
+        fios.append(threading.Thread(target=lambda: paginas.append(urllib.request.urlopen(volta).read().decode())))
+        fios[0].start()
+
+    assert google_drive.entrar(abrir=navegador, espera=10) == "inventado"
+    fios[0].join(5)
+    assert "Conta Google conectada" in paginas[0]

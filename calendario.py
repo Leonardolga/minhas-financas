@@ -5,7 +5,7 @@ import statistics
 from datetime import date, timedelta
 
 from datas import dia_costume
-from insights import (separar_rotina, CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPRE, _chave_recorrente,
+from insights import (FOLGA_VALOR, separar_rotina, CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPRE, _chave_recorrente,
                       _meses_antes, nome_exibicao)
 
 ESTAVEL = 0.15  # valor que varia até 15% de um mês para o outro conta como "mesmo valor"
@@ -358,6 +358,19 @@ def _chave(l):
     return chave
 
 
+def _marcas_por_valor(itens):
+    """A frequência de cada entrada: a que a pessoa marcou ou, sem marca, a da marcada de valor parecido."""
+    marcadas = [(float(l["valor"]), l["fixa"]) for l in itens if l.get("fixa") in (0, 1)]
+    saida = []
+    for l in itens:
+        marca, valor = l.get("fixa"), float(l["valor"])
+        if marca is None and marcadas:
+            v, m = min(marcadas, key=lambda x: abs(x[0] - valor))
+            marca = m if abs(valor - v) <= v * FOLGA_VALOR else None
+        saida.append(marca)
+    return saida
+
+
 def _por_epoca_do_mes(itens, folga=6):
     """Separa o que entra mais de uma vez por mês em épocas diferentes (ex.: salário no começo e no meio do
     mês). Cada grupo tem os dias próximos entre si."""
@@ -439,7 +452,11 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     separados = []
     for (tipo, chave), todos in grupos.items():
         if tipo == "entrada":
-            for parte in _por_epoca_do_mes(todos):
+            # "dia a dia" numa entrada: não dá para contar com ela (nem com as de valor parecido da mesma origem)
+            marcas = _marcas_por_valor(todos)
+            soltas_entrada += [l for l, marca in zip(todos, marcas) if marca == 0]
+            resto = [l for l, marca in zip(todos, marcas) if marca != 0]
+            for parte in _por_epoca_do_mes(resto) if resto else []:
                 separados.append((tipo, chave, parte, False))
             continue
         do_mes = [l for l in todos if rotina[id(l)] is True]  # a compra de todo mês
@@ -463,7 +480,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                 partes = contagens[0]
             else:
                 partes = 0
-        marcada = do_mes and any(l.get("fixa") == 1 for l in itens)  # a pessoa disse que é fixa: um mês basta
+        marcada = (do_mes or tipo == "entrada") and any(l.get("fixa") == 1 for l in itens)  # a pessoa disse que é fixa: um mês basta
         # entrada que não é salário só conta se vem quase sempre (PIX de alguém 2 vezes em 6 meses não é certo)
         minimo = 3 if tipo == "entrada" and n_meses >= 5 and any(c != "Salário" for c in cats) else 2
         if not chave or (len(por_mes) < minimo and not marcada) or not partes:
@@ -479,6 +496,20 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                 sugestoes.append(conta)
             else:
                 recorrentes.append(conta)
+    # marcada como "todo mês" agora, no mês que ainda não fechou: já vale para os próximos meses
+    if (ano, mes) > (hoje.year, hoje.month):
+        tem = {(r["tipo"], r["chave"]) for r in recorrentes + sugestoes}
+        novas = {}
+        for l in lancamentos:
+            chave = (l["tipo"], _chave(l))
+            if l.get("fixa") == 1 and not l.get("interna") and chave not in tem \
+                    and (_data(l).year, _data(l).month) == (hoje.year, hoje.month):
+                novas.setdefault(chave, []).append(l)
+        for (tipo, _), itens in novas.items():
+            conta = conta_prevista(tipo, {(hoje.year, hoje.month): itens})
+            if tipo == "saida":
+                conta["grupo"] = "fixa"
+            recorrentes.append(conta)
     recorrentes.sort(key=lambda r: (r["dia"], r["tipo"] != "entrada", -r["valor"]))
 
     # compra grande que não se repete (um conserto, uma entrada de algo) não é "dia a dia": fica de fora

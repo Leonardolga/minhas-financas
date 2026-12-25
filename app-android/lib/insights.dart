@@ -154,7 +154,7 @@ const variaveisSempre = {
 };
 
 // "Parecido": até 30% no valor e 6 dias no dia do mês.
-const _folgaValor = .3, _folgaDia = 6;
+const folgaValor = .3, _folgaDia = 6;
 typedef ItemRotina = (String? chave, DateTime data, double valor, int? marca);
 
 /// A compra que se repete (um valor e um dia parecidos em pelo menos 3 meses).
@@ -168,7 +168,7 @@ typedef ItemRotina = (String? chave, DateTime data, double valor, int? marca);
     final achou = <int>[];
     var confusos = 0;
     for (final doMes in meses) {
-      final iguais = [for (final n in doMes) if ((itens[n].$3 - va).abs() <= va * _folgaValor) n];
+      final iguais = [for (final n in doMes) if ((itens[n].$3 - va).abs() <= va * folgaValor) n];
       if (iguais.length > 1) {
         confusos++; // várias compras parecidas no mês: é compra frequente, não conta do mês
       } else if (iguais.length == 1 && (itens[iguais.first].$2.day - da.day).abs() <= _folgaDia) {
@@ -209,7 +209,7 @@ List<bool?> separarRotina(List<ItemRotina> itens) {
         for (final doMes in meses.values) {
           final perto = [
             for (final n in doMes)
-              if ((itens[n].$3 - va).abs() <= va * _folgaValor && (itens[n].$2.day - dia).abs() <= _folgaDia) n
+              if ((itens[n].$3 - va).abs() <= va * folgaValor && (itens[n].$2.day - dia).abs() <= _folgaDia) n
           ]..sort((a, b) => (itens[a].$3 - va).abs().compareTo((itens[b].$3 - va).abs()));
           for (final n in doMes) {
             saida[n] = perto.isNotEmpty && n == perto.first;
@@ -224,7 +224,7 @@ List<bool?> separarRotina(List<ItemRotina> itens) {
       if (marca == null) {
         final valor = itens[n].$3;
         final perto = marcados.reduce((a, b) => (b.$1 - valor).abs() < (a.$1 - valor).abs() ? b : a);
-        if ((valor - perto.$1).abs() <= perto.$1 * _folgaValor) marca = perto.$2;
+        if ((valor - perto.$1).abs() <= perto.$1 * folgaValor) marca = perto.$2;
       }
       if (marca != null) saida[n] = marca;
     }

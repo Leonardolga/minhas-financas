@@ -42,7 +42,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
     _fixa = null;
     _marcas.clear();
     final g = _atual;
-    _compras = g == null || g.tipo != 'saida' ? [] : await b.comprasDoGrupo(g);
+    _compras = g == null ? [] : await b.comprasDoGrupo(g);
     _empresa = g == null || g.palpite != null ? null : await b.palpiteEmpresa(g.descricoes.first);
     if (mounted) setState(() => _ocupado = false);
   }
@@ -104,7 +104,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                       maxLines: 3, overflow: TextOverflow.ellipsis, style: tema.bodySmall),
                   const SizedBox(height: 12),
                   if (_compras.isNotEmpty && g.vezes == 1) ...[
-                    Text('Esse gasto é:', style: tema.titleMedium),
+                    Text(g.tipo == 'entrada' ? 'Essa entrada é:' : 'Esse gasto é:', style: tema.titleMedium),
                     Wrap(spacing: 8, runSpacing: 4, children: [
                       for (final (valor, nome) in frequencias)
                         ChoiceChip(
@@ -119,7 +119,9 @@ class _TelaPendentesState extends State<TelaPendentes> {
                     ExpansionTile(
                       key: ValueKey((g.tipo, g.chave)),
                       tilePadding: EdgeInsets.zero,
-                      title: const Text('Alguma dessas compras foge da rotina?'),
+                      title: Text(g.tipo == 'entrada'
+                          ? 'Alguma dessas entradas é diferente das outras?'
+                          : 'Alguma dessas compras foge da rotina?'),
                       subtitle: _marcas.isEmpty ? null : Text(qtd(_marcas.length, 'marcada')),
                       children: [
                         const Align(alignment: Alignment.centerLeft, child: Text('Marcar todas como:')),

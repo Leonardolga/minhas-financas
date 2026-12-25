@@ -184,6 +184,21 @@ String _chave(Lancamento l) {
 }
 
 /// Separa o que entra mais de uma vez por mês em épocas diferentes (ex.: salário no começo e no meio do mês).
+/// A frequência de cada entrada: a que a pessoa marcou ou, sem marca, a da marcada de valor parecido.
+List<int?> _marcasPorValor(List<Lancamento> itens) {
+  final marcadas = [for (final l in itens) if (l.fixa == 0 || l.fixa == 1) (l.valor, l.fixa!)];
+  return [
+    for (final l in itens)
+      if (l.fixa != null || marcadas.isEmpty)
+        l.fixa
+      else
+        () {
+          final perto = marcadas.reduce((a, b) => (b.$1 - l.valor).abs() < (a.$1 - l.valor).abs() ? b : a);
+          return (l.valor - perto.$1).abs() <= perto.$1 * folgaValor ? perto.$2 : null;
+        }()
+  ];
+}
+
 List<List<Lancamento>> _porEpocaDoMes(List<Lancamento> itens, {int folga = 6}) {
   if ({for (final l in itens) (l.data.year, l.data.month)}.length == itens.length) return [itens];
   final grupos = <List<Lancamento>>[];
@@ -285,7 +300,15 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   for (final e in grupos.entries) {
     final (tipo, chave) = e.key;
     if (tipo == 'entrada') {
-      separados.addAll([for (final parte in _porEpocaDoMes(e.value)) (tipo, chave, parte, false)]);
+      // "dia a dia" numa entrada: não dá para contar com ela (nem com as de valor parecido da mesma origem)
+      final marcas = _marcasPorValor(e.value);
+      final resto = <Lancamento>[];
+      for (var i = 0; i < e.value.length; i++) {
+        (marcas[i] == 0 ? soltasEntrada : resto).add(e.value[i]);
+      }
+      if (resto.isNotEmpty) {
+        separados.addAll([for (final parte in _porEpocaDoMes(resto)) (tipo, chave, parte, false)]);
+      }
       continue;
     }
     final doMes = e.value.where((l) => rotina[l] == true).toList(); // a compra de todo mês
@@ -310,7 +333,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
           ? contagens.first
           : 0;
     }
-    final marcada = ehDoMes && itens.any((l) => l.fixa == 1); // a pessoa disse que é fixa: um mês basta
+    final marcada = (ehDoMes || tipo == 'entrada') && itens.any((l) => l.fixa == 1); // a pessoa disse que é fixa: um mês basta
     // entrada que não é salário só conta se vem quase sempre (PIX de alguém 2 vezes em 6 meses não é certo)
     final minimo = tipo == 'entrada' && nMeses >= 5 && itens.any((l) => l.categoria != 'Salário') ? 3 : 2;
     if (chave.isEmpty || (porMes.length < minimo && !marcada) || partes == 0) {
@@ -325,6 +348,20 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       final veio = porMes.containsKey(ultimos.last) &&
           (marcada || porMes.containsKey(ultimos.first) || agora.contains(chave));
       (soRecentes && tipo == 'saida' && ultimos.length == 2 && !veio ? sugestoes : recorrentes).add(conta);
+    }
+  }
+  // marcada como "todo mês" agora, no mês que ainda não fechou: já vale para os próximos meses
+  if (ano * 12 + mes > hoje.year * 12 + hoje.month) {
+    final tem = {for (final r in [...recorrentes, ...sugestoes]) (r.tipo, r.chave)};
+    final novas = <(String, String), List<Lancamento>>{};
+    for (final l in lancs) {
+      final chave = (l.tipo, _chave(l));
+      if (l.fixa == 1 && !l.interna && !tem.contains(chave) && (l.data.year, l.data.month) == (hoje.year, hoje.month)) {
+        novas.putIfAbsent(chave, () => []).add(l);
+      }
+    }
+    for (final e in novas.entries) {
+      recorrentes.add(contaPrevista(e.key.$1, {(hoje.year, hoje.month): e.value}, e.key.$1 == 'saida' ? 'fixa' : null));
     }
   }
   recorrentes.sort((a, b) => a.dia != b.dia

@@ -325,3 +325,22 @@ def test_fechamento_compara_o_previsto_e_excecao_sai_da_projecao():
     marcados = [dict(l, fixa=2) if l["id"] >= 10 else l for l in ls]
     p = calendario.projecao(marcados, 2026, 5, date(2026, 5, 3))
     assert [x["nome"].upper() for x in p["recorrentes"]] == ["ACADEMIA INVENTADA"]
+
+
+def test_frequencia_vale_tambem_para_entradas():
+    def entrada(mes, dia, valor, fixa=None, nome="PIX RECEBIDO PESSOA INVENTADA"):
+        return {"data": date(2026, mes, dia), "descricao": nome, "valor": valor, "tipo": "entrada",
+                "categoria": "PIX", "pessoa": "Pessoa Inventada", "fixa": fixa}
+
+    def previstas(lancs):
+        p = calendario.projecao(lancs, 2027, 1, date(2026, 12, 20))
+        return [r["valor"] for r in p["recorrentes"] if r["tipo"] == "entrada"]
+
+    base = [entrada(m, 9, 140) for m in range(6, 12)]
+    assert previstas(base) == [140]
+    assert previstas([*base[:-1], entrada(11, 9, 140, fixa=0)]) == []  # dia a dia: não conta com ela
+    uma = [entrada(11, 5, 90, nome="PIX RECEBIDO OUTRA ORIGEM")]
+    assert previstas(uma) == []
+    assert previstas([entrada(11, 5, 90, fixa=1)]) == [90]  # a pessoa disse que é de todo mês
+    assert previstas([*base, entrada(12, 9, 300, fixa=1, nome="ALUGUEL RECEBIDO INVENTADO") | {"pessoa": ""}]) \
+        == [300, 140]  # marcada no mês corrente já vale para o próximo (ordenadas pelo dia e valor)

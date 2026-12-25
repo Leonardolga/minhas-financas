@@ -591,7 +591,7 @@ class Banco {
 
   /// Põe o grupo na categoria e aprende para as próximas importações.
   /// [fixa]: a frequência que a pessoa disse (1 todo mês, 0 dia a dia, 2 só desta vez; null não mexe).
-  /// [porId] marca só as compras escolhidas. Vale para as saídas do extrato; item de fatura não guarda a marca.
+  /// [porId] marca só as compras escolhidas. Vale para os lançamentos do extrato; item de fatura não guarda a marca.
   Future<FeitoPendente> categorizarPendente(GrupoPendente g, int categoria,
       {int? fixa, Map<int, int> porId = const {}}) async {
     final feito = FeitoPendente();
@@ -601,7 +601,7 @@ class Banco {
       feito.linhas.add((tabela, id, r.first['categoria_id'] as int));
       await db.update(tabela, {'categoria_id': categoria}, where: 'id = ?', whereArgs: [id]);
       final marca = porId[id] ?? fixa;
-      if (marca != null && tabela == 'lancamentos' && g.tipo == 'saida') {
+      if (marca != null && tabela == 'lancamentos') {
         final antes = await db.query(tabela, columns: ['fixa'], where: 'id = ?', whereArgs: [id]);
         feito.fixas.add((id, antes.first['fixa'] as int?));
         await db.update(tabela, {'fixa': marca}, where: 'id = ?', whereArgs: [id]);

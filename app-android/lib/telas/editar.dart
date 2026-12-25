@@ -124,7 +124,7 @@ class _TelaEditarState extends State<TelaEditar> {
       await widget.banco.salvarLancamento(Lancamento(
           id: widget.lancamento?.id, data: _data, descricao: _desc.text, valor: v, tipo: _tipo,
           categoriaId: _categoria!, pessoa: _pessoa.text, contaId: _conta,
-          fixa: _tipo == 'saida' ? _fixa : null));
+          fixa: _fixa));
       if (_lembrar) await widget.banco.aprenderRegra(_desc.text, _categoria!);
       final antigo = widget.lancamento;
       if (antigo != null && antigo.tipo == _tipo) {
@@ -230,16 +230,19 @@ class _TelaEditarState extends State<TelaEditar> {
                 border: OutlineInputBorder()),
           ),
         ],
-        if (_tipo == 'saida') ...[
+        ...[
           const SizedBox(height: 12),
           DropdownButtonFormField<int?>(
+            key: ValueKey(_tipo),
             initialValue: _fixa,
             isExpanded: true,
-            decoration: const InputDecoration(
-                labelText: 'Esse gasto é',
-                helperText: 'Todo mês e Dia a dia valem também para os de valor parecido da mesma loja.',
+            decoration: InputDecoration(
+                labelText: _tipo == 'entrada' ? 'Essa entrada é' : 'Esse gasto é',
+                helperText: _tipo == 'entrada'
+                    ? 'A previsão só conta com as de todo mês (ou que o app reconhece sozinho).'
+                    : 'Todo mês e Dia a dia valem também para os de valor parecido da mesma loja.',
                 helperMaxLines: 3,
-                border: OutlineInputBorder()),
+                border: const OutlineInputBorder()),
             items: [for (final (v, nome) in frequencias) DropdownMenuItem<int?>(value: v, child: Text(nome))],
             onChanged: (v) => setState(() => _fixa = v),
           ),

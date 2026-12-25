@@ -474,6 +474,9 @@ def ver_lancamentos(categoria=None, ano=None, mes=None):
 FREQUENCIAS = {"Deixar o app decidir": None, "Todo mês": 1, "Dia a dia": 0, "Só desta vez": calendario.EXCECAO}
 AJUDA_FREQ = ("Todo mês: conta fixa, a previsão espera que venha de novo. Dia a dia: compra fora da rotina. "
               "Só desta vez: fica nos totais, mas fora das previsões.")
+AJUDA_FREQ_ENTRADA = ("Todo mês: a previsão conta com esse dinheiro. Dia a dia ou Só desta vez: fica nos "
+                      "totais, mas a previsão não conta com ele.")
+ROTULO_FREQ = {"saida": "Esse gasto é", "entrada": "Essa entrada é"}
 CRIAR_CATEGORIA = "➕ Criar categoria nova"
 
 
@@ -558,15 +561,15 @@ def formulario_lancamento(prefixo, inicial=None):
             conta_id = st.selectbox("Conta", opcoes, index=opcoes.index(atual) if atual in opcoes else 0,
                                     format_func=lambda c: "Sem conta (dinheiro, outro)" if c is None else nomes_c[c],
                                     help="De qual conta saiu (ou em qual entrou) o dinheiro.")
-        fixa = None
-        if tipo == "saida":
-            atual_fixa = inicial.get("fixa")
-            valores = list(FREQUENCIAS.values())
-            escolha = st.selectbox("Esse gasto é", list(FREQUENCIAS),
-                                   index=valores.index(atual_fixa) if atual_fixa in valores else 0,
-                                   help=AJUDA_FREQ + " Todo mês e Dia a dia valem também para os de valor "
-                                        "parecido da mesma loja.")
-            fixa = FREQUENCIAS[escolha]
+        # a mesma pergunta nas saídas e nas entradas
+        valores = list(FREQUENCIAS.values())
+        atual_fixa = inicial.get("fixa")
+        escolha = st.selectbox(ROTULO_FREQ[tipo], list(FREQUENCIAS),
+                               index=valores.index(atual_fixa) if atual_fixa in valores else 0,
+                               help=AJUDA_FREQ_ENTRADA if tipo == "entrada" else
+                               AJUDA_FREQ + " Todo mês e Dia a dia valem também para os de valor parecido da "
+                                            "mesma loja.")
+        fixa = FREQUENCIAS[escolha]
         pessoa = None
         if inicial:
             pessoa = st.text_input("Pessoa / empresa (PIX e transferências)",
@@ -4287,7 +4290,7 @@ def pagina_categorizar():
 
     # frequência: só para saídas do extrato (compra de fatura não guarda essa marca)
     # num grupo, a marca é compra por compra: a do mês e a fora da rotina são da mesma loja
-    ids = [i for t, i in g["linhas"] if t == "lancamentos"] if g["tipo"] == "saida" else []
+    ids = [i for t, i in g["linhas"] if t == "lancamentos"]
     chave_freq = f"pend_freq_{g['chave']}"
     marcas = {}
 
@@ -4309,12 +4312,15 @@ def pagina_categorizar():
         palpite = g["palpite"] or dicas.pistas(g["descricao"], g["total"] / g["vezes"], None,
                                                {c["nome"] for c in opcoes})[0]
         sugerida = next((c for c in opcoes if c["nome"] == palpite), None)
+        ajuda_freq = AJUDA_FREQ_ENTRADA if g["tipo"] == "entrada" else AJUDA_FREQ
+        coluna_freq = ROTULO_FREQ[g["tipo"]]
         if ids and len(g["linhas"]) == 1:
-            st.radio("**Esse gasto é:**", list(FREQUENCIAS), horizontal=True, key=chave_freq, help=AJUDA_FREQ)
+            st.radio(f"**{coluna_freq}:**", list(FREQUENCIAS), horizontal=True, key=chave_freq, help=ajuda_freq)
         elif ids:
-            with st.expander("Alguma dessas compras foge da rotina?"):
+            with st.expander("Alguma dessas compras foge da rotina?" if g["tipo"] == "saida" else
+                             "Alguma dessas entradas é diferente das outras?"):
                 todas = st.radio("Marcar todas como", list(FREQUENCIAS), horizontal=True, key=chave_freq,
-                                 help=AJUDA_FREQ)
+                                 help=ajuda_freq)
                 st.caption("Depois mude na lista só as que forem diferentes. A categoria escolhida abaixo vale "
                            "para todas.")
                 escolhidos = set(ids)
@@ -4322,14 +4328,14 @@ def pagina_categorizar():
                                  reverse=True)
                 tabela = pd.DataFrame({"Data": [l["data"] for l in compras],
                                        "Valor": [brl(l["valor"]) for l in compras],
-                                       "Esse gasto é": [todas] * len(compras)})
+                                       coluna_freq: [todas] * len(compras)})
                 editada = st.data_editor(
                     # a chave leva a escolha de "todas": trocar ali recomeça a lista com o valor novo
                     tabela, hide_index=True, width="stretch", key=f"{chave_freq}_compras_{todas}",
                     disabled=["Data", "Valor"],
                     column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY"),
-                                   "Esse gasto é": st.column_config.SelectboxColumn(options=list(FREQUENCIAS), required=True)})
-                for l, escolha in zip(compras, editada["Esse gasto é"]):
+                                   coluna_freq: st.column_config.SelectboxColumn(options=list(FREQUENCIAS), required=True)})
+                for l, escolha in zip(compras, editada[coluna_freq]):
                     if FREQUENCIAS.get(escolha) is not None:
                         marcas[l["id"]] = FREQUENCIAS[escolha]
         if sugerida:

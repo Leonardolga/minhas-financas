@@ -1621,7 +1621,7 @@ class Banco:
         """Põe o grupo na categoria e aprende para as próximas importações. Devolve o que dá para desfazer.
         fixa: a frequência que a pessoa disse (1 todo mês, 0 dia a dia, 2 só desta vez; None não mexe).
         Pode ser um número (vale para o grupo todo) ou {id do lançamento: número} (só as compras marcadas).
-        Vale para as saídas do extrato; item de fatura não guarda essa marca."""
+        Vale para os lançamentos do extrato; item de fatura não guarda essa marca."""
         from importador import normalizar
 
         with self._conexao() as con:
@@ -1635,7 +1635,7 @@ class Banco:
                     feito["linhas"].append((tabela, i, antiga[0]))
                     con.execute(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?", (categoria_id, i))
                     marca = fixa.get(i) if isinstance(fixa, dict) else fixa
-                    if marca is not None and tabela == "lancamentos" and grupo["tipo"] == "saida":
+                    if marca is not None and tabela == "lancamentos":
                         antes = con.execute("SELECT fixa FROM lancamentos WHERE id = ?", (i,)).fetchone()[0]
                         feito["fixas"].append((i, antes))
                         con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (marca, i))

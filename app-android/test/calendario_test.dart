@@ -264,4 +264,20 @@ void main() {
     final p = projecao(ls, 2027, 1, DateTime(2026, 12, 23))!;
     expect([for (final r in p.recorrentes) (r.dia, r.valor, r.grupo)], [(5, 610.0, 'fixa')]);
   });
+
+  test('a frequência vale também para as entradas', () {
+    Lancamento entrada(int m, double v, {int? fixa, String nome = 'PIX RECEBIDO PESSOA INVENTADA', int dia = 9}) =>
+        Lancamento(
+            data: DateTime(2026, m, dia), descricao: nome, valor: v, tipo: 'entrada', categoriaId: 1,
+            categoria: 'PIX', fixa: fixa);
+    List<double> previstas(List<Lancamento> l) => [
+          for (final r in projecao(l, 2027, 1, DateTime(2026, 12, 20))!.recorrentes)
+            if (r.tipo == 'entrada') r.valor
+        ];
+    final base = [for (var m = 6; m <= 11; m++) entrada(m, 140)];
+    expect(previstas(base), [140]);
+    expect(previstas([...base.take(5), entrada(11, 140, fixa: 0)]), isEmpty);
+    expect(previstas([entrada(11, 90, fixa: 1, dia: 5)]), [90]);
+    expect(previstas([...base, entrada(12, 300, fixa: 1, nome: 'ALUGUEL RECEBIDO INVENTADO')]), [300, 140]);
+  });
 }

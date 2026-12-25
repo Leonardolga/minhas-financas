@@ -20,6 +20,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
   String _busca = '';
   bool _anoTodo = false;
   Categoria? _categoria;
+  String? _tipo; // null = todos, 'entrada' ou 'saida'
   final _marcados = <int>{};
 
   bool get _marcando => _marcados.isNotEmpty;
@@ -81,6 +82,90 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
             ));
     if (r == null) return;
     setState(() => _categoria = r is Categoria ? r : null);
+  }
+
+  /// Tudo o que filtra a lista num lugar só: tipo, período, categoria e conta.
+  Future<void> _abrirFiltros(Estado e) async {
+    final contas = await e.banco.contas();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (c) => StatefulBuilder(builder: (c, set) {
+              void mudar(VoidCallback f) {
+                setState(f);
+                set(() {});
+              }
+
+              final titulo = Theme.of(c).textTheme.labelLarge;
+              return SafeArea(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text('Tipo', style: titulo),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, children: [
+                      for (final (v, nome) in const [(null, 'Todos'), ('entrada', 'Entradas'), ('saida', 'Saídas')])
+                        ChoiceChip(label: Text(nome), selected: _tipo == v, onSelected: (_) => mudar(() => _tipo = v)),
+                    ]),
+                    const SizedBox(height: 10),
+                    Text('Período', style: titulo),
+                    const SizedBox(height: 6),
+                    Wrap(spacing: 8, children: [
+                      ChoiceChip(
+                          label: const Text('Este mês'),
+                          selected: !_anoTodo,
+                          onSelected: (_) => mudar(() => _anoTodo = false)),
+                      ChoiceChip(
+                          label: Text('Ano de ${e.ano}'),
+                          selected: _anoTodo,
+                          onSelected: (_) => mudar(() => _anoTodo = true)),
+                    ]),
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Text(_categoria?.icone ?? '🏷️', style: const TextStyle(fontSize: 22)),
+                      title: const Text('Categoria'),
+                      subtitle: Text(_categoria?.nome ?? 'Todas'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        await _escolherCategoriaFiltro(e);
+                        if (c.mounted) set(() {});
+                      },
+                    ),
+                    if (contas.length > 1) ...[
+                      Text('Conta', style: titulo),
+                      const SizedBox(height: 6),
+                      Wrap(spacing: 8, children: [
+                        for (final (id, nome) in [(null, 'Todas'), for (final x in contas) (x.id, x.nome)])
+                          ChoiceChip(
+                              label: Text(nome),
+                              selected: e.contaId == id,
+                              onSelected: (_) {
+                                e.filtrarConta(id);
+                                set(() {});
+                              }),
+                      ]),
+                    ],
+                    const SizedBox(height: 14),
+                    Row(children: [
+                      TextButton(
+                          onPressed: () {
+                            e.filtrarConta(null);
+                            mudar(() {
+                              _tipo = null;
+                              _anoTodo = false;
+                              _categoria = null;
+                            });
+                          },
+                          child: const Text('Limpar')),
+                      const Spacer(),
+                      FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Ver lista')),
+                    ]),
+                  ]),
+                ),
+              );
+            }));
   }
 
   Future<void> _trocarCategoria(Estado e, List<Lancamento> lista) async {
@@ -177,8 +262,10 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
       builder: (c, s) {
         final todos = s.data ?? const <Lancamento>[];
         final soSem = e.soSemCategoria.value;
-        final nSem = todos.where(semCategoria).length;
-        final lista = soSem ? todos.where(semCategoria).toList() : todos;
+        final doTipo = _tipo == null ? todos : todos.where((l) => l.tipo == _tipo).toList();
+        final nSem = doTipo.where(semCategoria).length;
+        final lista = soSem ? doTipo.where(semCategoria).toList() : doTipo;
+        final nFiltros = [_tipo != null, _anoTodo, _categoria != null, e.contaId != null].where((x) => x).length;
         return Column(children: [
           if (_marcando)
             Material(
@@ -188,7 +275,11 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                 child: Row(children: [
                   IconButton(
                       tooltip: 'Cancelar', icon: const Icon(Icons.close), onPressed: () => setState(_marcados.clear)),
-                  Expanded(child: Text(qtd(_marcados.length, 'marcado'))),
+                  Expanded(
+                      child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(qtd(_marcados.length, 'marcado')))),
                   IconButton(
                       tooltip: 'Marcar todos',
                       icon: const Icon(Icons.select_all),
@@ -212,42 +303,35 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                 onChanged: (t) => setState(() => _busca = t),
               ),
             ),
-          SizedBox(
-            height: 52,
-            child: ListView(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+          // quebra de linha em vez de rolar de lado: com letra grande o último botão ficava escondido
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            child: Wrap(
+                spacing: 8,
+                runSpacing: 4,
                 children: [
-                  if (nSem > 0 || soSem) ...[
+                  FilterChip(
+                    avatar: const Icon(Icons.tune, size: 18),
+                    label: Text(nFiltros > 0 ? 'Filtros ($nFiltros)' : 'Filtros'),
+                    selected: nFiltros > 0,
+                    showCheckmark: false,
+                    onSelected: (_) => _abrirFiltros(e),
+                  ),
+                  if (nSem > 0 || soSem)
                     FilterChip(
-                      avatar: soSem ? null : const Icon(Icons.label_off_outlined, size: 18),
                       label: Text('Sem categoria ($nSem)'),
                       selected: soSem,
+                      showCheckmark: false,
                       onSelected: (v) => e.soSemCategoria.value = v,
                     ),
-                    const SizedBox(width: 8),
+                  if (soSem && nSem > 0)
                     ActionChip(
                       avatar: const Icon(Icons.auto_awesome_motion_outlined, size: 18),
                       label: const Text('Categorizar em grupos'),
                       onPressed: () => Navigator.of(context).push(
                           MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: const TelaPendentes()))),
                     ),
-                    const SizedBox(width: 8),
-                  ],
-                  FilterChip(
-                    label: Text(_anoTodo ? 'Ano de ${e.ano}' : 'Ano inteiro'),
-                    selected: _anoTodo,
-                    onSelected: (v) => setState(() => _anoTodo = v),
-                  ),
-                  const SizedBox(width: 8),
-                  InputChip(
-                    label: Text(_categoria == null ? 'Categoria' : '${_categoria!.icone} ${_categoria!.nome}'),
-                    selected: _categoria != null,
-                    onPressed: () => _escolherCategoriaFiltro(e),
-                    onDeleted: _categoria == null ? null : () => setState(() => _categoria = null),
-                  ),
-                  const SizedBox(width: 8),
-                  FiltroConta(e),
                 ]),
           ),
           if (soSem && lista.isNotEmpty && !_marcando && _dicaAberta)
@@ -277,7 +361,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
   Widget _lista(BuildContext context, Estado e, bool carregou, List<Lancamento> lista) {
     if (!carregou) return const Center(child: CircularProgressIndicator());
     if (lista.isEmpty) {
-      final filtrado = _busca.isNotEmpty || _categoria != null || e.contaId != null;
+      final filtrado = _busca.isNotEmpty || _tipo != null || _categoria != null || e.contaId != null;
       return ListView(children: [
         if (e.soSemCategoria.value && !filtrado)
           const Vazio('✅', 'Tudo categorizado', 'Nenhum lançamento ficou em "Outras" neste período.')
@@ -292,7 +376,15 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     final itens = <Widget>[
       Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-        child: Text('${qtd(lista.length, 'lançamento')} · saldo ${brl(soma)}',
+        // os filtros ligados aparecem aqui, já que os botões deles ficam dentro de "Filtros"
+        child: Text(
+            [
+              if (_tipo != null) _tipo == 'entrada' ? 'Só entradas' : 'Só saídas',
+              if (_anoTodo) 'Ano de ${e.ano}',
+              if (_categoria != null) '${_categoria!.icone} ${_categoria!.nome}',
+              qtd(lista.length, 'lançamento'),
+              'saldo ${brl(soma)}',
+            ].join(' · '),
             style: Theme.of(context).textTheme.bodySmall),
       ),
     ];
@@ -371,12 +463,13 @@ class _Linha extends StatelessWidget {
     final temPessoa = (l.forma == 'PIX' || l.forma == 'Transferência') &&
         l.pessoa != null && l.pessoa!.isNotEmpty && l.pessoa != 'Desconhecido';
     final titulo = temPessoa ? l.pessoa! : l.descricao;
+    // a categoria vem primeiro: com letra grande, o fim desta linha é cortado
     final detalhes = [
+      if (!temPessoa || l.categoria != 'PIX') l.categoria,
       if (temPessoa)
         l.forma == 'PIX'
             ? (entrada ? 'PIX recebido' : 'PIX enviado')
             : (entrada ? 'Transferência recebida' : 'Transferência enviada'),
-      if (!temPessoa || l.categoria != 'PIX') l.categoria,
       if (l.conta.isNotEmpty) l.conta,
     ].join(' · ');
     final tile = ListTile(

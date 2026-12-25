@@ -247,7 +247,7 @@ def menu_lateral(atual):
             st.switch_page(PAGINAS[paginas[0]])
 
 
-def cabecalho(chave, titulo, extra=None):
+def cabecalho(chave, titulo, extra=None, explicar=True):
     """Título da página + botão "❓ Como usar" + uma linha dizendo para que serve a página.
     extra(coluna): desenha um botão a mais no canto de cima (ex.: baixar o PDF)."""
     sobre, dicas_pg = ajuda.PAGINAS[chave]
@@ -280,7 +280,8 @@ def cabecalho(chave, titulo, extra=None):
             for d in dicas_pg:
                 st.markdown(f"- {d}")
             st.page_link(PAGINAS["ajuda"], label="Mais perguntas na Ajuda", icon="❓")
-    st.caption(sobre)
+    if explicar:  # a lista de lançamentos precisa do espaço; a explicação fica no "Como usar"
+        st.caption(sobre)
     if chave in ("resumo", "painel", "insights", "lancamentos") and conta_filtro():
         nome = next((c["nome"] for c in banco().listar_contas() if c["id"] == conta_filtro()), "")
         st.info(f"Mostrando só a conta **{nome}**. Para ver tudo, escolha *Todas as contas* na barra lateral.",
@@ -521,8 +522,9 @@ def botao_criar_categoria(chave, tipo, ao_criar, itens=None, **botao):
         _janela_categoria(tipo, ao_criar, itens)
 
 
-def formulario_lancamento(prefixo, inicial=None):
-    """Campos do lançamento. Retorna dict com valores ou None se não enviado."""
+def formulario_lancamento(prefixo, inicial=None, criar=None):
+    """Campos do lançamento. Retorna dict com valores ou None se não enviado.
+    criar(tipo): usado quando o formulário já está numa janela (não dá para abrir outra por cima)."""
     b = banco()
     inicial = inicial or {}
     tipo = st.radio("Tipo", ["saida", "entrada"], horizontal=True,
@@ -535,8 +537,11 @@ def formulario_lancamento(prefixo, inicial=None):
     chave_cat = f"{prefixo}_cat_{tipo}"
     if (nova := st.session_state.pop(f"{prefixo}_cat_nova", None)) in ids:
         st.session_state[chave_cat] = nova
-    botao_criar_categoria(prefixo, tipo,
-                          lambda cid, nome, _: st.session_state.update({f"{prefixo}_cat_nova": cid}))
+    if criar is None:
+        botao_criar_categoria(prefixo, tipo,
+                              lambda cid, nome, _: st.session_state.update({f"{prefixo}_cat_nova": cid}))
+    elif st.button(CRIAR_CATEGORIA, key=f"{prefixo}_criar_cat"):
+        criar(tipo)
     with st.form(f"{prefixo}_form", clear_on_submit=not inicial):
         c1, c2 = st.columns(2)
         data_ = c1.date_input("Data", value=inicial.get("data", date.today()),
@@ -586,9 +591,158 @@ def formulario_lancamento(prefixo, inicial=None):
     return None
 
 
+def pedir_categoria(tipo, ao_criar):
+    """Fecha a janela de agora e abre a de criar categoria na próxima execução."""
+    for k in [k for k in st.session_state if str(k).startswith(("jan_cat", "emoji_jan_cat"))]:
+        del st.session_state[k]
+    st.session_state["_pedir_categoria"] = (tipo, ao_criar)
+    st.rerun()
+
+
+@st.dialog("Novo lançamento")
+def janela_novo():
+    b = banco()
+
+    def criar(tipo):
+        def depois(cid, nome, _):
+            st.session_state.update({"novo_cat_nova": cid, "novo_tipo": tipo, "abrir_novo": True})
+        pedir_categoria(tipo, depois)
+
+    dados = formulario_lancamento("novo", criar=criar)
+    if dados:
+        try:
+            b.criar_lancamento(**dados)
+        except ValueError as e:
+            return st.error(str(e))
+        d = dados["data_"]
+        st.session_state["_aviso_lanc"] = (f"Lançamento salvo em {MESES[d.month - 1].lower()}/{d.year}. "
+                                           "Ele já aparece na lista.")
+        definir_periodo(d.year, d.month)  # mostra o mês do lançamento que acabou de entrar
+        st.rerun()
+
+
+@st.dialog("Editar lançamento")
+def janela_editar(l):
+    b = banco()
+    lid = l["id"]
+
+    def criar(tipo):
+        def depois(cid, nome, _):
+            st.session_state.update({f"edit_{lid}_cat_nova": cid, f"edit_{lid}_tipo": tipo, "lanc_editar": lid})
+        pedir_categoria(tipo, depois)
+
+    dados = formulario_lancamento(f"edit_{lid}", inicial=l, criar=criar)
+    if dados:
+        try:
+            b.atualizar_lancamento(lid, **dados)
+        except ValueError as e:
+            return st.error(str(e))
+        mudar_iguais([(dados["descricao"], dados["tipo"], l["categoria_id"], dados["categoria_id"])])
+        b.aplicar_transferencias_internas()
+        st.session_state["_aviso_lanc"] = "Lançamento atualizado. Os totais e gráficos já mudaram."
+        st.rerun()
+    if l.get("par_id") and st.button("↩️ Não é transferência entre minhas contas", key=f"par_{lid}",
+                                     help="Volta este lançamento e o do outro banco para a categoria de antes."):
+        b.desfazer_transferencia(lid)
+        st.session_state["_aviso_lanc"] = "Os dois lançamentos voltaram a contar nos totais."
+        st.rerun()
+    with st.popover("🗑️ Excluir este lançamento"):
+        st.write("Excluir este lançamento? Não dá para desfazer.")
+        if st.button("Sim, excluir", type="primary", key=f"del_{lid}"):
+            b.excluir_lancamento(lid)
+            st.session_state["_aviso_lanc"] = "Lançamento excluído."
+            st.rerun()
+
+
+def trocar_categoria(b, l, cat_id):
+    """Troca a categoria de um lançamento (e dos iguais), como a edição faz."""
+    b.mudar_categoria_lancamentos([l["id"]], cat_id)
+    mudar_iguais([(l["descricao"], l["tipo"], l["categoria_id"], cat_id)])
+    b.aplicar_transferencias_internas()
+    nome = next(c["nome"] for c in b.listar_categorias(l["tipo"]) if c["id"] == cat_id)
+    st.session_state["_aviso_lanc"] = f"{l['descricao']} agora em {nome}."
+
+
+def tabela_lancamentos(b, lancs, chave, celular):
+    """A lista: trocar a categoria na própria linha, o lápis abre a edição, "Marcar" junta várias."""
+    if st.session_state.pop(f"{chave}_desmarcar", False):
+        st.session_state[f"{chave}_marcar_todos"] = False
+    versao = st.session_state.get(f"{chave}_sel_versao", 0)
+    tabela = pd.DataFrame({
+        "Marcar": [bool(st.session_state.get(f"{chave}_marcar_todos"))] * len(lancs),
+        "Data": [l["data"] for l in lancs],
+        "Descrição": [l["descricao"] for l in lancs],
+        "Valor": [l["valor"] if l["tipo"] == "entrada" else -l["valor"] for l in lancs],
+        "Categoria": [visual.rotulo(l["categoria"]) for l in lancs],
+        "Editar": [False] * len(lancs),
+    })
+    if celular:  # tela estreita: só o essencial
+        tabela = tabela[["Marcar", "Data", "Descrição", "Valor", "Categoria", "Editar"]]
+    contas = len({l["conta"] for l in lancs if l["conta"]}) >= 2 and not conta_filtro()
+    if contas:
+        tabela.insert(5, "Conta", [l["conta"] or "" for l in lancs])
+    um_ano = len({l["data"].year for l in lancs}) == 1
+    cor_ent, cor_sai = ("#6fb1ff", "#ff9a5c") if tema_escuro() else (COR_ENTRADA, "#c4511a")
+    estilo = (tabela.style
+              .format({"Valor": brl, "Data": lambda d: (f"{DIAS_SEMANA[d.weekday()]} " if not celular else "")
+                       + d.strftime("%d/%m" if um_ano else "%d/%m/%Y")})
+              .map(lambda v: f"color: {cor_ent if v > 0 else cor_sai}; font-weight: 600", subset=["Valor"]))
+    nomes = {visual.rotulo(c["nome"]): c["nome"] for c in b.listar_categorias()}
+    nomes.update({visual.rotulo(l["categoria"]): l["categoria"] for l in lancs})
+    # a lista mudou (filtro, mês): começa de novo, para uma marca não cair na linha errada
+    key = f"{chave}_tabela_{versao}_{hash(tuple(l['id'] for l in lancs))}"
+    st.data_editor(
+        estilo, key=key, hide_index=True, width="stretch", num_rows="fixed",
+        disabled=["Data", "Descrição", "Valor", "Conta"], height=min(35 * (len(lancs) + 1) + 3, 35 * 15 + 3),
+        column_config={
+            "Marcar": st.column_config.CheckboxColumn("✔", width=40, help="Marque várias para trocar ou excluir juntas."),
+            "Data": st.column_config.Column(width=48 if celular else 90),
+            "Descrição": st.column_config.TextColumn(width=150 if celular else 300),
+            "Valor": st.column_config.Column(width=100 if celular else 120),
+            "Categoria": st.column_config.SelectboxColumn(
+                options=[CRIAR_CATEGORIA, *sorted(nomes, key=lambda r: nomes[r].lower())], required=True,
+                width=130 if celular else 200, help="Clique para trocar."),
+            "Editar": st.column_config.CheckboxColumn("✏️", width=55, help="Abre o lançamento para editar."),
+        })
+    mudancas = st.session_state.get(key, {}).get("edited_rows", {})
+    marcados = [l for i, l in enumerate(lancs) if mudancas.get(i, {}).get("Marcar", tabela["Marcar"].iloc[i])]
+
+    def recomecar():
+        st.session_state[f"{chave}_sel_versao"] = versao + 1
+
+    for i, m in mudancas.items():
+        if i >= len(lancs):
+            continue
+        l = lancs[i]
+        if m.get("Editar"):
+            st.session_state["lanc_editar"] = l["id"]
+            recomecar()
+            st.rerun()
+        novo = m.get("Categoria")
+        if not novo or novo == visual.rotulo(l["categoria"]):
+            continue
+        recomecar()
+        if novo == CRIAR_CATEGORIA:
+            def depois(cid, nome, _, l=l):
+                trocar_categoria(banco(), l, cid)
+            pedir_categoria(l["tipo"], depois)
+        cid = next((c["id"] for c in b.listar_categorias(l["tipo"]) if c["nome"] == nomes[novo]), None)
+        if cid is None:
+            st.session_state["_aviso_lanc"] = (f"{nomes[novo]} não é uma categoria de "
+                                               f"{'entrada' if l['tipo'] == 'entrada' else 'saída'}.")
+        else:
+            trocar_categoria(b, l, cid)
+        st.rerun()
+
+    st.toggle(f"Marcar todos os {len(lancs)}", key=f"{chave}_marcar_todos", on_change=recomecar)
+    return marcados
+
+
 def pagina_lancamentos():
     b = banco()
-    cabecalho("lancamentos", "Lançamentos")
+    cabecalho("lancamentos", "Lançamentos", explicar=False)
+    if aviso := st.session_state.pop("_aviso_lanc", None):
+        st.toast(aviso, icon="✅")
     aviso_transferencias(b)
     perguntas = b.nomes_parecidos()[1]
     if perguntas:
@@ -597,60 +751,41 @@ def pagina_lancamentos():
         if c2.button("Revisar nomes", width="stretch"):
             st.switch_page(PAGINAS["categorias"])
 
-    with st.expander("➕ Novo lançamento", expanded=st.session_state.pop("abrir_novo", False)):
-        dados = formulario_lancamento("novo")
-        if dados:
-            try:
-                b.criar_lancamento(**dados)
-                d = dados["data_"]
-                st.toast(f"Lançamento salvo em {MESES[d.month - 1].lower()}/{d.year}. Ele já aparece na lista.",
-                         icon="✅")
-                if (d.year, d.month) != periodo():
-                    definir_periodo(d.year, d.month)  # mostra o mês do lançamento que acabou de entrar
-                    st.rerun()
-            except ValueError as e:
-                st.error(str(e))
-
     ano, mes = periodo()
-    chave = f"lista_{st.session_state.get('perfil', '')}"
+    perfil = st.session_state.get("perfil", "")
+    chave = f"lista_{perfil}"
     celular = e_celular()
     oferecer_empresas(b)
-    filtrando = bool(st.session_state.get(f"{chave}_cats") or st.session_state.get(f"busca_{st.session_state.get('perfil', '')}"))
-    filtros = st.expander("🔎 Buscar e filtrar", expanded=filtrando) if celular else st.container()
-    with filtros:
-        c_busca, c_ano_todo = st.columns([3, 1], vertical_alignment="bottom")
-        busca = c_busca.text_input("🔎 Buscar", placeholder="descrição, pessoa ou categoria (ex.: ifood, Maria)",
-                                   key=f"busca_{st.session_state.get('perfil', '')}")
-        todos_meses = False
-        if c_ano_todo.toggle(f"Ver {ano} inteiro", key=f"{chave}_anotodo",
-                             help="Desligado: só o mês escolhido na barra lateral."):
+
+    c_busca, c_tipo, c_mais = st.columns([4, 2.3, 1.5], vertical_alignment="center")
+    busca = c_busca.text_input("🔎 Buscar", placeholder="🔎 Buscar descrição, pessoa ou categoria",
+                               key=f"busca_{perfil}", label_visibility="collapsed")
+    tipo_f = c_tipo.segmented_control("Tipo", ["Todos", "Entradas", "Saídas"], default="Todos",
+                                      key=f"{chave}_tipo", label_visibility="collapsed") or "Todos"
+    ligados = sum([bool(st.session_state.get(f"{chave}_anotodo")), bool(st.session_state.get(f"{chave}_cats")),
+                   st.session_state.get(f"{chave}_forma", "Todas") != "Todas",
+                   bool(busca.strip() and st.session_state.get(f"{chave}_todos"))])
+    todos_meses = False
+    with c_mais.popover(f"⚙️ Mais filtros ({ligados})" if ligados else "⚙️ Mais filtros", width="stretch"):
+        if st.toggle(f"Ver {ano} inteiro", key=f"{chave}_anotodo",
+                     help="Desligado: só o mês escolhido na barra lateral."):
             mes = 0
-        lancs = b.listar_lancamentos(ano, mes, conta_filtro()) if mes else b.listar_lancamentos(ano, conta_id=conta_filtro())
-        em_outras = [l for l in lancs if l["categoria"] in INCERTAS]
-        cats_outras = sorted({l["categoria"] for l in em_outras})
-        if em_outras and sorted(st.session_state.get(f"{chave}_cats", [])) != cats_outras:
-            c_aviso, c_bt = st.columns([4, 1], vertical_alignment="center")
-            c_aviso.info(f"{len(em_outras)} lançamento(s) {'neste mês' if mes else f'em {ano}'} estão em Outras. "
-                         "Vale conferir a categoria.", icon="🔸")
-            if c_bt.button("Categorizar", width="stretch"):
-                st.switch_page(PAGINAS["categorizar"])
+        lancs = b.listar_lancamentos(ano, mes, conta_filtro()) if mes else \
+            b.listar_lancamentos(ano, conta_id=conta_filtro())
         if busca.strip():
             todos_meses = st.toggle("Buscar em todos os meses", key=f"{chave}_todos")
             if todos_meses:
                 lancs = b.listar_lancamentos(conta_id=conta_filtro())
-
-        c_tipo, c_cat, c_forma = st.columns([1.3, 2, 1])
-        tipo_f = c_tipo.segmented_control("Tipo", ["Todos", "Entradas", "Saídas"], default="Todos",
-                                          key=f"{chave}_tipo") or "Todos"
         # todas as categorias, mesmo as que ainda não têm lançamento no período (antes só apareciam as usadas)
         cats_lista = sorted({c["nome"] for c in b.listar_categorias()} | {l["categoria"] for l in lancs})
         for c in st.session_state.get(f"{chave}_cats", []):  # filtro vindo de outra página
             if c not in cats_lista:
                 cats_lista.append(c)
-        cats_f = c_cat.multiselect("Categorias", cats_lista, format_func=visual.rotulo, placeholder="Todas",
-                                   key=f"{chave}_cats")
+        cats_f = st.multiselect("Categorias", cats_lista, format_func=visual.rotulo, placeholder="Todas",
+                                key=f"{chave}_cats")
         formas = sorted({l["forma"] for l in lancs if l["forma"]})
-        forma_f = c_forma.selectbox("Tipo de transação", ["Todas"] + formas, key=f"{chave}_forma")
+        forma_f = st.selectbox("Tipo de transação", ["Todas"] + formas, key=f"{chave}_forma")
+    em_outras = [l for l in lancs if l["categoria"] in INCERTAS]
 
     termo = importador.normalizar_texto(busca) if busca.strip() else ""
     def passa(l):
@@ -669,11 +804,43 @@ def pagina_lancamentos():
     contam = [l for l in lancs if not l["interna"]]
     ent = sum(l["valor"] for l in contam if l["tipo"] == "entrada")
     sai = sum(l["valor"] for l in contam if l["tipo"] == "saida")
-    c1, c2, c3, c4 = st.container(key="kpis").columns(4)
-    c1.metric("Entradas", brl(ent), border=True)
-    c2.metric("Saídas", brl(sai), border=True)
-    c3.metric("Saldo", brl(ent - sai), border=True)
-    c4.metric("Lançamentos", len(lancs), border=True)
+    reais = lambda v: brl(v).replace("$", "\\$")
+    with st.container(border=True):
+        c1, c2 = st.columns([3.4, 1.2], vertical_alignment="center")
+        c1.markdown(f"Entradas :blue[**{reais(ent)}**] &nbsp;·&nbsp; Saídas :orange[**{reais(sai)}**] &nbsp;·&nbsp; "
+                    f"Saldo **{reais(ent - sai)}** &nbsp;·&nbsp; {len(lancs)} lançamentos")
+        if em_outras and c2.button(f"🔸 {len(em_outras)} em Outras · Categorizar", type="tertiary"):
+            st.switch_page(PAGINAS["categorizar"])
+    if cats_f:
+        st.caption("Mostrando só: " + ", ".join(visual.rotulo(c) for c in cats_f) + ". Mude em Mais filtros.")
+
+    if pendente := st.session_state.pop("_pedir_categoria", None):
+        _janela_categoria(*pendente, None)
+    elif st.session_state.pop("abrir_novo", False):
+        janela_novo()
+    elif (lid := st.session_state.pop("lanc_editar", None)) is not None:
+        if l := next((x for x in b.listar_lancamentos() if x["id"] == lid), None):
+            janela_editar(l)
+
+    txt_periodo = "todos os meses" if todos_meses else (f"{MESES[mes - 1].lower()}/{ano}" if mes else str(ano))
+    if not lancs:
+        if not b.ultimo_mes_com_dados():
+            vazio("Você ainda não tem lançamentos", "Importe o extrato do banco (o jeito mais rápido) "
+                  "ou use **➕ Novo lançamento**, na barra da esquerda, para anotar um gasto à mão.")
+        elif busca.strip() or cats_f or tipo_f != "Todos" or forma_f != "Todas":
+            st.info(f"Nada encontrado em {txt_periodo} com esses filtros. Tente apagar a busca ou "
+                    "tirar algum filtro.", icon="🔎")
+        else:
+            st.info(f"Nenhum lançamento em {txt_periodo}. Troque o mês na barra da esquerda "
+                    "ou importe o extrato deste mês.", icon="📅")
+        return
+
+    marcados = tabela_lancamentos(b, lancs, chave, celular)
+    if marcados:
+        if not st.session_state.get(f"{chave}_avisou"):  # o quadro fica abaixo da lista: avisa uma vez
+            st.toast("Trocar a categoria ou excluir os marcados: logo abaixo da lista.", icon="👇")
+        editar_varios(b, marcados, chave)
+    st.session_state[f"{chave}_avisou"] = bool(marcados)
     if not conta_filtro() and not todos_meses and tipo_f != "Entradas" and not termo and forma_f == "Todas":
         fats_p = [f for f in b.listar_faturas() if int(f["conta_em"][:4]) == ano
                   and (not mes or int(f["conta_em"][5:7]) == mes)]
@@ -684,86 +851,11 @@ def pagina_lancamentos():
                        "totais do Início, dos Gráficos e do Orçamento no lugar do pagamento da fatura. Para ver uma a "
                        "uma: Gráficos › 💳 Cartão de crédito.")
 
-    txt_periodo = "todos os meses" if todos_meses else (f"{MESES[mes - 1].lower()}/{ano}" if mes else str(ano))
-    if not lancs:
-        if not b.ultimo_mes_com_dados():
-            vazio("Você ainda não tem lançamentos", "Importe o extrato do banco (o jeito mais rápido) "
-                  "ou use **➕ Novo lançamento**, acima, para anotar um gasto à mão.")
-        elif busca.strip() or cats_f or tipo_f != "Todos" or forma_f != "Todas":
-            st.info(f"Nada encontrado em {txt_periodo} com esses filtros. Tente apagar a busca ou "
-                    "tirar algum filtro.", icon="🔎")
-        else:
-            st.info(f"Nenhum lançamento em {txt_periodo}. Troque o mês na barra da esquerda "
-                    "ou importe o extrato deste mês.", icon="📅")
-        return
 
-    # valor logo depois da descrição, para não ficar escondido na borda da tabela
-    tabela = pd.DataFrame({
-        "Data": [l["data"] for l in lancs],
-        "Descrição": [l["descricao"] for l in lancs],
-        "Valor": [l["valor"] if l["tipo"] == "entrada" else -l["valor"] for l in lancs],
-        "Categoria": [visual.rotulo(l["categoria"]) for l in lancs],
-        "Pessoa / empresa": [l["pessoa"] or "" for l in lancs],
-        "Tipo": [l["forma"] if l["forma"] and l["forma"] != "Outros" else "" for l in lancs],
-    })
-    if not any(tabela["Pessoa / empresa"]):
-        tabela = tabela.drop(columns="Pessoa / empresa")
-    if celular:  # tela estreita: só o essencial (o resto aparece ao tocar na linha)
-        tabela = tabela[["Data", "Descrição", "Valor"]]
-    if len({l["conta"] for l in lancs if l["conta"]}) >= 2 and not conta_filtro():
-        tabela["Conta"] = [l["conta"] or "" for l in lancs]
-    um_ano = len({l["data"].year for l in lancs}) == 1
-    cor_ent, cor_sai = ("#6fb1ff", "#ff9a5c") if tema_escuro() else (COR_ENTRADA, "#c4511a")
-    estilo = (tabela.style
-              .format({"Valor": brl, "Data": lambda d: (f"{DIAS_SEMANA[d.weekday()]} " if not celular else "")
-                       + d.strftime("%d/%m" if um_ano else "%d/%m/%Y")})
-              .map(lambda v: f"color: {cor_ent if v > 0 else cor_sai}; font-weight: 600", subset=["Valor"]))
-    versao_sel = st.session_state.get(f"{chave}_sel_versao", 0)
-    sel = st.dataframe(estilo, hide_index=True, width="stretch", on_select="rerun", selection_mode="multi-row",
-                       key=f"{chave}_tabela_{versao_sel}", height=min(35 * (len(lancs) + 1) + 3, 35 * 21 + 3),
-                       column_config={"Data": st.column_config.Column(width=48 if celular else 90),
-                                      "Descrição": st.column_config.TextColumn(width=150 if celular else "medium"),
-                                      "Valor": st.column_config.Column(width=100 if celular else None),
-                                      "Tipo": st.column_config.TextColumn(help="Tipo de transação: PIX, boleto, "
-                                                                               "débito, transferência...")})
-    st.caption("Azul = entrada, laranja = saída. **Marque uma linha para corrigir, editar ou excluir. Marque várias "
-               "para trocar a categoria de todas juntas.** Clique no título de uma coluna para ordenar.")
-
-    por_id = {l["id"]: l for l in lancs}
-    linhas = [r for r in (sel.selection.rows if sel else []) if r < len(lancs)]
-    if len(linhas) >= 2:
-        editar_varios(b, [lancs[r] for r in linhas], chave)
-        return
-    st.subheader("Editar ou excluir")
-    id_sel = lancs[linhas[0]]["id"] if linhas and linhas[0] < len(lancs) else None
-    escolhido = st.selectbox(
-        "Lançamento", list(por_id), index=list(por_id).index(id_sel) if id_sel else None,
-        placeholder="Clique numa linha da tabela ou escolha aqui",
-        format_func=lambda i: f'{por_id[i]["data"]:%d/%m} · {por_id[i]["descricao"]} · {brl(por_id[i]["valor"])}',
-    )
-    if escolhido:
-        l = por_id[escolhido]
-        dados = formulario_lancamento(f"edit_{escolhido}", inicial=l)
-        if dados:
-            try:
-                b.atualizar_lancamento(escolhido, **dados)
-                mudar_iguais([(dados["descricao"], dados["tipo"], l["categoria_id"], dados["categoria_id"])])
-                b.aplicar_transferencias_internas()
-                st.toast("Lançamento atualizado. Os totais e gráficos já mudaram.", icon="✅")
-                st.rerun()
-            except ValueError as e:
-                st.error(str(e))
-        if l.get("par_id") and st.button("↩️ Não é transferência entre minhas contas", key=f"par_{escolhido}",
-                                         help="Volta este lançamento e o do outro banco para a categoria de antes."):
-            b.desfazer_transferencia(escolhido)
-            st.toast("Os dois lançamentos voltaram a contar nos totais.", icon="✅")
-            st.rerun()
-        with st.popover("🗑️ Excluir este lançamento"):
-            st.write("Excluir este lançamento? Não dá para desfazer.")
-            if st.button("Sim, excluir", type="primary", key=f"del_{escolhido}"):
-                b.excluir_lancamento(escolhido)
-                st.toast("Lançamento excluído.", icon="🗑️")
-                st.rerun()
+def _desmarcar_depois(chave):
+    """Desmarca na próxima execução (o "Marcar todos" já está na tela nesta)."""
+    st.session_state[f"{chave}_desmarcar"] = True
+    st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
 
 
 def editar_varios(b, escolhidos, chave):
@@ -784,7 +876,7 @@ def editar_varios(b, escolhidos, chave):
             mudar_iguais({(l["descricao"], tipo, l["categoria_id"], cat_id) for l in escolhidos if l["tipo"] == tipo})
             b.aplicar_transferencias_internas()
             nome = next(c["nome"] for c in b.listar_categorias(tipo) if c["id"] == cat_id)
-            st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
+            _desmarcar_depois(chave)
             st.toast(f"{mudou} lançamento(s) agora em {nome}.", icon="✅")
 
         c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
@@ -808,12 +900,10 @@ def editar_varios(b, escolhidos, chave):
             st.write(f"Excluir {n} lançamentos? Não dá para desfazer.")
             if st.button("Sim, excluir", type="primary", key=f"{chave}_lote_exc"):
                 b.excluir_lancamentos([l["id"] for l in escolhidos])
-                st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
+                _desmarcar_depois(chave)
                 st.toast(f"{n} lançamentos excluídos.")
                 st.rerun()
-    if st.button("Desmarcar todos", key=f"{chave}_lote_limpar"):
-        st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
-        st.rerun()
+    st.button("Desmarcar todos", key=f"{chave}_lote_limpar", on_click=_desmarcar_depois, args=(chave,))
 
 
 def secao_nomes(b, grupos, perguntas):

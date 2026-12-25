@@ -198,15 +198,16 @@ class _TelaEditarState extends State<TelaEditar> {
         const SizedBox(height: 12),
         DropdownButtonFormField<int>(
           key: ValueKey('$_tipo-$_categoria-${_cats.length}-$_listaVersao'),
-          initialValue: _categoria,
+          // antes de as categorias chegarem do banco não há item para marcar
+          initialValue: _cats.any((c) => c.id == _categoria) ? _categoria : null,
           isExpanded: true,
           decoration: InputDecoration(
               labelText: 'Categoria',
               helperText: _categoriaManual ? null : 'Sugerida pela descrição',
               border: const OutlineInputBorder()),
           items: [
-            for (final c in _cats) DropdownMenuItem(value: c.id, child: Text('${c.icone}  ${c.nome}')),
             const DropdownMenuItem(value: novaCategoria, child: Text('➕  Criar categoria nova')),
+            for (final c in _cats) DropdownMenuItem(value: c.id, child: Text('${c.icone}  ${c.nome}')),
           ],
           onChanged: (v) => v == novaCategoria ? _criarCategoria() : setState(() {
             _categoria = v;

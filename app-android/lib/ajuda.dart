@@ -80,7 +80,7 @@ const perguntas = [
       'Em Lançamentos, segure o dedo num lançamento para marcar, toque nos outros e use "Categoria" no topo. '
           'Também dá para excluir vários juntos.'),
   ('Como vejo só uma categoria ou o ano todo?',
-      'Em Lançamentos, use os botões "Ano inteiro" e "Categoria" abaixo da busca.'),
+      'Em Lançamentos, toque em "Filtros", abaixo da busca: dá para ver só entradas ou saídas, o ano inteiro, uma categoria ou uma conta.'),
   ('O que é "Transferência entre contas"?',
       'Dinheiro passando de uma conta sua para outra (PIX para você mesmo, de um banco para outro). Não é gasto '
           'nem renda, então fica fora dos totais. O nome do titular do extrato entra sozinho; outros nomes você '

@@ -20,7 +20,7 @@ TOUR = [
      "Cada gasto ganha uma categoria (Mercado, Saúde, Transporte...).\n\n"
      "Quando o app **não tem certeza**, ele pergunta na hora de importar. Responder é opcional, "
      "e cada resposta vira uma regra: da próxima vez ele já acerta sozinho.\n\n"
-     "Errou alguma? Em **📒 Lançamentos**, clique na linha e troque a categoria."),
+     "Errou alguma? Em **📒 Lançamentos**, clique na categoria da linha e escolha outra."),
     ("📅", "3. Escolha o mês na barra da esquerda",
      "Todas as páginas mostram o **mês escolhido no alto da barra lateral**.\n\n"
      "Use as setas **◀ ▶** para andar entre os meses, ou clique no nome do mês para escolher outro.\n\n"
@@ -137,10 +137,11 @@ PAGINAS = {
         "Nada aqui muda os seus dados: são só leituras.",
     ]),
     "lancamentos": ("Todos os seus gastos e recebimentos. Aqui você busca, corrige e cadastra à mão.", [
-        "**Clique numa linha** para trocar a categoria, editar ou excluir.",
-        "**Marque várias linhas** (quadradinhos à esquerda) para trocar a categoria de todas de uma vez.",
+        "**Clique na categoria** de uma linha para trocar na hora, ou criar uma nova na própria lista.",
+        "Marque o **✏️** da linha para editar ou excluir o lançamento.",
+        "**Marque várias linhas** (coluna ✔) para trocar a categoria de todas de uma vez.",
         "Use a **busca** para achar um gasto pelo nome, pessoa ou categoria.",
-        "Ligue **Ver (ano) inteiro**, ao lado da busca, para ver todos os meses do ano juntos.",
+        "Em **⚙️ Mais filtros** dá para ver o **ano inteiro** ou buscar em todos os meses.",
         "Itens em **Outras** são os que o app não soube classificar: vale revisar.",
     ]),
     "importar": ("Traga os lançamentos do banco sem digitar nada: extrato (OFX, CSV ou Excel de qualquer banco) ou fatura.", [
@@ -317,8 +318,8 @@ FAQ = [
      "uma regra, e o app passa a acertar sozinho nas próximas importações. O botão **💡 Usar os palpites** "
      "preenche as sugestões do app, mas confira antes de importar."),
     ("Categorias", "Como corrijo a categoria de um gasto?",
-     "Em **📒 Lançamentos**, clique na linha do gasto. Embaixo da tabela aparece o formulário: troque a "
-     "categoria e clique em **Salvar**."),
+     "Em **📒 Lançamentos**, clique na categoria da linha e escolha outra. Se não achar a certa, use "
+     "**➕ Criar categoria nova** na própria lista."),
     ("Categorias", "Como o app sabe a categoria de uma loja que nunca vi?",
      "Primeiro valem as suas regras. Se nenhuma serve, ele procura o nome numa lista de empresas feita com os "
      "dados públicos da **Receita Federal**, que vem dentro do app: **nada do seu extrato vai para a internet**. "
@@ -326,7 +327,7 @@ FAQ = [
      "nomes vagos ficam em Outras ou PIX. Se errar, troque a categoria e crie uma regra: ela passa a valer antes."),
     ("Categorias", "O que é \"Outras despesas\"?",
      "São os gastos que o app não soube classificar. O menu mostra quantos há no mês, e em **📒 Lançamentos** "
-     "o botão **Revisar** mostra só esses."),
+     "o botão **Categorizar** mostra só esses."),
     ("Categorias", "Como faço o app acertar sozinho da próxima vez?",
      "Em **🏷️ Categorias › Regras**, crie uma regra: por exemplo, descrição com \"DROGASIL\" vai para "
      "Farmácia. Os gastos já importados com essa palavra também são corrigidos."),
@@ -435,7 +436,7 @@ FAQ = [
      "Clique nos **três pontinhos ⋮** no canto de cima, à direita, e escolha **Dark** (escuro), **Light** (claro) "
      "ou **System** (segue o Windows). O app lembra a escolha neste navegador."),
     ("Categorias", "Dá para trocar a categoria de vários lançamentos de uma vez?",
-     "Sim. Em **📒 Lançamentos**, marque os quadradinhos à esquerda das linhas que quer mudar (use a busca para "
+     "Sim. Em **📒 Lançamentos**, marque os quadradinhos da coluna ✔ nas linhas que quer mudar (use a busca para "
      "juntar parecidos, como \"99 RIDE\"). Embaixo da tabela, escolha a **nova categoria** e clique em **Aplicar**. "
      "Marque **Lembrar nas próximas importações** para o app já acertar sozinho da próxima vez."),
 ]

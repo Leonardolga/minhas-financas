@@ -31,3 +31,4 @@ instalador/embutido/
 !app-android/test/amostras/*
 !app-android/test/amostras/grandes/
 !app-android/test/amostras/grandes/*
+*.antes-sinc*

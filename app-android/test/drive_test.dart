@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +38,11 @@ void main() {
 
   test('o automático envia o que mudou e não perde nada quando o envio falha', () async {
     final drive = DriveDeMentira();
+    // o banco em memória não tem pasta: a cópia de antes de sincronizar cairia na pasta do projeto
+    addTearDown(() {
+      final copia = File(':memory:.antes-sinc');
+      if (copia.existsSync()) copia.deleteSync();
+    });
     Future<SincroniaAutomatica> aparelho() async {
       final b = await Banco.paraTeste(await databaseFactoryFfi.openDatabase(inMemoryDatabasePath,
           options: OpenDatabaseOptions(singleInstance: false)));

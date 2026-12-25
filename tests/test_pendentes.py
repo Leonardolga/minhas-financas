@@ -36,3 +36,14 @@ def test_pendentes_guarda_a_frequencia_e_desfaz(tmp_path):
     assert marcas() == [None, None]
     b.categorizar_pendente(b.pendentes()[0], lazer)
     assert marcas() == [None, None]
+
+
+def test_pendentes_marca_so_a_compra_escolhida(tmp_path):
+    b = Banco(tmp_path / "f.db")
+    for dia in (1, 2, 3):
+        _lanc(b, dia, "COMPRA DEBITO QUIOSQUE INVENTADO", 10)
+    lazer = next(c["id"] for c in b.listar_categorias("saida") if c["nome"] == "Lazer")
+    grupo = b.pendentes()[0]
+    um = grupo["linhas"][0][1]
+    b.categorizar_pendente(grupo, lazer, {um: 2})
+    assert {l["id"]: l["fixa"] for l in b.listar_lancamentos()} == {i: (2 if i == um else None) for _, i in grupo["linhas"]}

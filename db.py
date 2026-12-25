@@ -1617,6 +1617,7 @@ class Banco:
     def categorizar_pendente(self, grupo, categoria_id, fixa=None):
         """Põe o grupo na categoria e aprende para as próximas importações. Devolve o que dá para desfazer.
         fixa: a frequência que a pessoa disse (1 todo mês, 0 dia a dia, 2 só desta vez; None não mexe).
+        Pode ser um número (vale para o grupo todo) ou {id do lançamento: número} (só as compras marcadas).
         Vale para as saídas do extrato; item de fatura não guarda essa marca."""
         from importador import normalizar
 
@@ -1630,10 +1631,11 @@ class Banco:
                 if antiga:
                     feito["linhas"].append((tabela, i, antiga[0]))
                     con.execute(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?", (categoria_id, i))
-                    if fixa is not None and tabela == "lancamentos" and grupo["tipo"] == "saida":
+                    marca = fixa.get(i) if isinstance(fixa, dict) else fixa
+                    if marca is not None and tabela == "lancamentos" and grupo["tipo"] == "saida":
                         antes = con.execute("SELECT fixa FROM lancamentos WHERE id = ?", (i,)).fetchone()[0]
                         feito["fixas"].append((i, antes))
-                        con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (fixa, i))
+                        con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (marca, i))
             for padrao in {normalizar(d) for d in grupo["descricoes"]} - {""}:
                 antes = con.execute("SELECT categoria_id, automatica FROM regras WHERE padrao = ?", (padrao,)).fetchone()
                 feito["regras"].append((padrao, tuple(antes) if antes else None))

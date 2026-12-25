@@ -589,18 +589,20 @@ class Banco {
 
   /// Põe o grupo na categoria e aprende para as próximas importações.
   /// [fixa]: a frequência que a pessoa disse (1 todo mês, 0 dia a dia, 2 só desta vez; null não mexe).
-  /// Vale para as saídas do extrato; item de fatura não guarda essa marca.
-  Future<FeitoPendente> categorizarPendente(GrupoPendente g, int categoria, {int? fixa}) async {
+  /// [porId] marca só as compras escolhidas. Vale para as saídas do extrato; item de fatura não guarda a marca.
+  Future<FeitoPendente> categorizarPendente(GrupoPendente g, int categoria,
+      {int? fixa, Map<int, int> porId = const {}}) async {
     final feito = FeitoPendente();
     for (final (tabela, id) in g.linhas) {
       final r = await db.query(tabela, columns: ['categoria_id'], where: 'id = ?', whereArgs: [id]);
       if (r.isEmpty) continue;
       feito.linhas.add((tabela, id, r.first['categoria_id'] as int));
       await db.update(tabela, {'categoria_id': categoria}, where: 'id = ?', whereArgs: [id]);
-      if (fixa != null && tabela == 'lancamentos' && g.tipo == 'saida') {
+      final marca = porId[id] ?? fixa;
+      if (marca != null && tabela == 'lancamentos' && g.tipo == 'saida') {
         final antes = await db.query(tabela, columns: ['fixa'], where: 'id = ?', whereArgs: [id]);
         feito.fixas.add((id, antes.first['fixa'] as int?));
-        await db.update(tabela, {'fixa': fixa}, where: 'id = ?', whereArgs: [id]);
+        await db.update(tabela, {'fixa': marca}, where: 'id = ?', whereArgs: [id]);
       }
     }
     for (final d in g.descricoes) {
@@ -609,6 +611,17 @@ class Banco {
       await aprenderRegra(d, categoria);
     }
     return feito;
+  }
+
+  /// Data e valor das compras do extrato de um grupo, da mais nova para a mais antiga.
+  Future<List<(int, DateTime, double)>> comprasDoGrupo(GrupoPendente g) async {
+    final ids = [for (final (t, id) in g.linhas) if (t == 'lancamentos') id];
+    if (ids.isEmpty) return [];
+    final r = await db.query('lancamentos',
+        columns: ['id', 'data', 'valor'], where: 'id IN (${ids.join(',')})', orderBy: 'data DESC, id DESC');
+    return [
+      for (final l in r) (l['id'] as int, DateTime.parse(l['data'] as String), (l['valor'] as num).toDouble())
+    ];
   }
 
   Future<void> desfazerPendente(FeitoPendente feito) async {

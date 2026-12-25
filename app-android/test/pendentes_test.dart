@@ -26,5 +26,11 @@ void main() {
     expect(await marcas(), [0, 0, null]);
     await b.desfazerPendente(marcado);
     expect(await marcas(), [null, null, null]);
+
+    // num grupo, só a compra escolhida ganha a marca
+    final grupo = (await b.pendentes()).first;
+    final compras = await b.comprasDoGrupo(grupo);
+    await b.categorizarPendente(grupo, cats['Lazer']!, porId: {compras.first.$1: 2});
+    expect(await marcas(), [null, 2, null]);
   });
 }

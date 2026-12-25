@@ -209,7 +209,7 @@ PAGINAS = {
         "Para ver só uma conta em todas as páginas, use o filtro **Conta** na barra da esquerda.",
     ]),
     "categorizar": ("Dar categoria ao que ficou sem, um grupo de cada vez.", [
-        "Em \"Esse gasto é\", diga se a compra é de todo mês, do dia a dia ou só desta vez. Sem mexer, o app decide.",
+        "Em \"Esse gasto é\", diga se a compra é de todo mês, do dia a dia ou só desta vez. Num grupo com várias compras, abra \"Alguma dessas compras foge da rotina?\" e mude só as diferentes. Sem mexer, o app decide.",
         "Os lançamentos da mesma empresa ou pessoa vêm juntos, começando por quem tem mais.",
         "Toque na categoria: vale para o grupo todo e para as próximas importações. Dá para desfazer.",
         "Não sabe? Use Pular este e volte depois.",

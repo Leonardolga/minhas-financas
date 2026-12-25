@@ -4260,16 +4260,19 @@ def pagina_categorizar():
                   if (g["tipo"], g["chave"]) in pulados else 0)
     g = fila[0]
     falta = sum(x["vezes"] for x in grupos)
-    total = len(b.listar_lancamentos()) + len(b.itens_fatura([f["id"] for f in b.listar_faturas()]))
+    lancamentos = b.listar_lancamentos()
+    total = len(lancamentos) + len(b.itens_fatura([f["id"] for f in b.listar_faturas()]))
     st.progress(max(0.0, min(1.0, 1 - falta / total)) if total else 1.0,
                 text=f"Faltam {falta} lançamentos em {len(grupos)} grupos")
 
     # frequência: só para saídas do extrato (compra de fatura não guarda essa marca)
-    com_frequencia = g["tipo"] == "saida" and any(t == "lancamentos" for t, _ in g["linhas"])
+    # num grupo, a marca é compra por compra: a do mês e a fora da rotina são da mesma loja
+    ids = [i for t, i in g["linhas"] if t == "lancamentos"] if g["tipo"] == "saida" else []
     chave_freq = f"pend_freq_{g['chave']}"
+    marcas = {}
 
     def guardar(categoria_id, nome_cat):
-        fixa = FREQUENCIAS.get(st.session_state.get(chave_freq)) if com_frequencia else None
+        fixa = FREQUENCIAS.get(st.session_state.get(chave_freq)) if len(g["linhas"]) == 1 and ids else marcas
         st.session_state.pop(chave_freq, None)
         feitos.append((g["nome"], nome_cat, b.categorizar_pendente(g, categoria_id, fixa)))
         del feitos[:-20]
@@ -4286,10 +4289,28 @@ def pagina_categorizar():
         palpite = g["palpite"] or dicas.pistas(g["descricao"], g["total"] / g["vezes"], None,
                                                {c["nome"] for c in opcoes})[0]
         sugerida = next((c for c in opcoes if c["nome"] == palpite), None)
-        if com_frequencia:
-            st.radio("**Esse gasto é:**", list(FREQUENCIAS), horizontal=True, key=chave_freq,
-                     help="Todo mês: conta fixa, a previsão espera que venha de novo. Dia a dia: compra fora da "
-                          "rotina. Só desta vez: fica nos totais, mas fora das previsões.")
+        ajuda_freq = ("Todo mês: conta fixa, a previsão espera que venha de novo. Dia a dia: compra fora da "
+                      "rotina. Só desta vez: fica nos totais, mas fora das previsões.")
+        if ids and len(g["linhas"]) == 1:
+            st.radio("**Esse gasto é:**", list(FREQUENCIAS), horizontal=True, key=chave_freq, help=ajuda_freq)
+        elif ids:
+            with st.expander("Alguma dessas compras foge da rotina?"):
+                st.caption("Mude só as que forem diferentes. A categoria escolhida abaixo vale para todas.")
+                escolhidos = set(ids)
+                compras = sorted((l for l in lancamentos if l["id"] in escolhidos), key=lambda l: l["data"],
+                                 reverse=True)
+                tabela = pd.DataFrame({"Data": [l["data"] for l in compras],
+                                       "Valor": [brl(l["valor"]) for l in compras],
+                                       "Esse gasto é": [next(iter(FREQUENCIAS))] * len(compras)})
+                editada = st.data_editor(
+                    tabela, hide_index=True, width="stretch", key=chave_freq + "_compras",
+                    disabled=["Data", "Valor"],
+                    column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY"),
+                                   "Esse gasto é": st.column_config.SelectboxColumn(
+                                       options=list(FREQUENCIAS), required=True, help=ajuda_freq)})
+                for l, escolha in zip(compras, editada["Esse gasto é"]):
+                    if FREQUENCIAS.get(escolha) is not None:
+                        marcas[l["id"]] = FREQUENCIAS[escolha]
         if sugerida:
             st.button(f"Sim, é {visual.rotulo(sugerida['nome'])}", type="primary", key="pend_sugerida",
                       on_click=guardar, args=(sugerida["id"], sugerida["nome"]))

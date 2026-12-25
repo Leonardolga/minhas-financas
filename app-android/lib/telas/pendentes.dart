@@ -8,6 +8,8 @@ import 'categorias.dart' show criarNaHora;
 import 'comum.dart';
 
 /// Dar categoria ao que ficou sem, um grupo (mesma empresa ou pessoa) de cada vez.
+const _frequencias = [(null, 'O app decide'), (1, 'Todo mês'), (0, 'Dia a dia'), (excecao, 'Só desta vez')];
+
 class TelaPendentes extends StatefulWidget {
   const TelaPendentes({super.key});
   @override
@@ -21,7 +23,9 @@ class _TelaPendentesState extends State<TelaPendentes> {
   (String, String, FeitoPendente)? _ultimo; // (nome, categoria, o que desfazer)
   bool _pix = false, _ocupado = false;
   int? _empresa;
-  int? _fixa; // frequência escolhida para o grupo na tela (null = o app decide)
+  int? _fixa; // frequência de uma compra sozinha (null = o app decide)
+  final _marcas = <int, int>{}; // num grupo, a frequência compra por compra
+  List<(int, DateTime, double)> _compras = [];
 
   GrupoPendente? get _atual {
     final g = _grupos;
@@ -37,15 +41,17 @@ class _TelaPendentesState extends State<TelaPendentes> {
         if (!c.nome.startsWith('Outras') && c.nome != 'PIX') c
     ]..sort((a, b) => a.nome.compareTo(b.nome));
     _grupos = grupos;
+    _fixa = null;
+    _marcas.clear();
     final g = _atual;
+    _compras = g == null || g.tipo != 'saida' ? [] : await b.comprasDoGrupo(g);
     _empresa = g == null || g.palpite != null ? null : await b.palpiteEmpresa(g.descricoes.first);
     if (mounted) setState(() => _ocupado = false);
   }
 
   Future<void> _guardar(Estado e, GrupoPendente g, int categoria) async {
     setState(() => _ocupado = true);
-    final feito = await e.banco.categorizarPendente(g, categoria, fixa: _fixa);
-    _fixa = null;
+    final feito = await e.banco.categorizarPendente(g, categoria, fixa: _fixa, porId: Map.of(_marcas));
     final nome = (await e.banco.categorias(g.tipo)).firstWhere((c) => c.id == categoria).nome;
     _ultimo = (g.nome, nome, feito);
     e.mudou();
@@ -99,15 +105,10 @@ class _TelaPendentesState extends State<TelaPendentes> {
                   Text(g.descricoes.take(3).join(' · '),
                       maxLines: 3, overflow: TextOverflow.ellipsis, style: tema.bodySmall),
                   const SizedBox(height: 12),
-                  if (g.tipo == 'saida' && g.linhas.any((l) => l.$1 == 'lancamentos')) ...[
+                  if (_compras.isNotEmpty && g.vezes == 1) ...[
                     Text('Esse gasto é:', style: tema.titleMedium),
                     Wrap(spacing: 8, runSpacing: 4, children: [
-                      for (final (valor, nome) in const [
-                        (null, 'O app decide'),
-                        (1, 'Todo mês'),
-                        (0, 'Dia a dia'),
-                        (excecao, 'Só desta vez'),
-                      ])
+                      for (final (valor, nome) in _frequencias)
                         ChoiceChip(
                           label: Text(nome),
                           selected: _fixa == valor,
@@ -115,7 +116,33 @@ class _TelaPendentesState extends State<TelaPendentes> {
                         ),
                     ]),
                     const SizedBox(height: 12),
-                  ],
+                  ] else if (_compras.isNotEmpty)
+                    // num grupo, a compra do mês e a fora da rotina são da mesma loja: marca uma a uma
+                    ExpansionTile(
+                      key: ValueKey((g.tipo, g.chave)),
+                      tilePadding: EdgeInsets.zero,
+                      title: const Text('Alguma dessas compras foge da rotina?'),
+                      subtitle: _marcas.isEmpty ? null : Text(qtd(_marcas.length, 'marcada')),
+                      children: [
+                        const Text('Mude só as diferentes. A categoria escolhida vale para todas.'),
+                        for (final (id, data, valor) in _compras)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: DropdownButtonFormField<int?>(
+                              initialValue: _marcas[id],
+                              isExpanded: true,
+                              decoration: InputDecoration(labelText: '${dataLonga(data)} · ${brl(valor)}'),
+                              items: [
+                                for (final (v, nome) in _frequencias)
+                                  DropdownMenuItem<int?>(value: v, child: Text(nome)),
+                              ],
+                              onChanged: _ocupado
+                                  ? null
+                                  : (v) => setState(() => v == null ? _marcas.remove(id) : _marcas[id] = v),
+                            ),
+                          ),
+                      ],
+                    ),
                   if (sugerida != null)
                     FilledButton(
                       onPressed: _ocupado ? null : () => _guardar(e, g, sugerida.id),
@@ -150,7 +177,6 @@ class _TelaPendentesState extends State<TelaPendentes> {
                           ? null
                           : () {
                               setState(() => _ocupado = true);
-                              _fixa = null;
                               _pulados
                                 ..remove((g.tipo, g.chave))
                                 ..add((g.tipo, g.chave));
@@ -167,7 +193,6 @@ class _TelaPendentesState extends State<TelaPendentes> {
                       ? null
                       : (v) {
                           setState(() {
-                            _fixa = null;
                             _pix = v;
                             _ocupado = true;
                           });

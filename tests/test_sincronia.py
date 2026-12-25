@@ -101,3 +101,66 @@ def test_arquivo_na_pasta_com_copia_e_desfazer(tmp_path):
     assert sincronia.pode_desfazer(pc)
     sincronia.desfazer(pc, arq)
     assert len(_tudo(pc)) == 1 and arq.read_bytes() == antes
+
+
+def test_envio_que_falhou_ou_foi_sobrescrito_nao_apaga_nada(tmp_path):
+    pc, cel = Banco(tmp_path / "pc.db"), Banco(tmp_path / "cel.db")
+    _lanc(pc, 1, "CINEMA INVENTADO", 40)
+    arq, _ = _sinc(pc, None)
+    arq, _ = _sinc(cel, arq)
+    _lanc(pc, 2, "PADARIA INVENTADA", 12)
+    _sinc(pc, arq)  # o envio falhou: o arquivo continua o antigo
+    arq2, _ = _sinc(pc, arq)
+    assert len(_tudo(pc)) == 2
+    _lanc(cel, 3, "LIVRO INVENTADO", 30)
+    arq3, _ = _sinc(cel, arq)  # o celular gravou por cima do que o PC enviou
+    arq4, _ = _sinc(pc, arq3)
+    assert len(_tudo(pc)) == 3
+    _sinc(cel, arq4)
+    assert _tudo(cel) == _tudo(pc)
+    # e apagar continua passando para o outro
+    _sql(pc, "DELETE FROM lancamentos WHERE descricao = 'LIVRO INVENTADO'")
+    arq5, _ = _sinc(pc, arq4)
+    _sinc(cel, arq5)
+    assert len(_tudo(cel)) == 2
+
+
+class DriveDeMentira:
+    def __init__(self):
+        self.arquivos = {}
+
+    def achar(self, nome):
+        a = self.arquivos.get(nome)
+        return {"id": nome, "version": a[0]} if a else None
+
+    def baixar(self, ident):
+        return self.arquivos[ident][1]
+
+    def criar(self, nome, conteudo):
+        self.arquivos[nome] = (1, conteudo)
+
+    def atualizar(self, ident, conteudo):
+        self.arquivos[ident] = (self.arquivos[ident][0] + 1, conteudo)
+
+
+def test_automatico_sincroniza_o_que_esta_pendente(tmp_path, monkeypatch):
+    import google_drive
+    drive = DriveDeMentira()
+    monkeypatch.setattr(google_drive, "Drive", lambda token: drive)
+    autos = []
+    for nome in ("pc", "cel"):
+        b = Banco(tmp_path / f"{nome}.db")
+        b.definir_config("sinc_senha", "senha-teste")
+        b.definir_config("sinc_google", "token-inventado")
+        autos.append(google_drive.Automatico(b, "Bia"))
+    pc, cel = autos
+    _lanc(pc.banco, 1, "CINEMA INVENTADO", 40)
+    pc.agora()
+    cel.agora()
+    assert not pc.erro and not cel.erro and cel.novidade and len(_tudo(cel.banco)) == 1
+    assert not cel._pendente()
+    _sql(cel.banco, "DELETE FROM lancamentos")
+    assert cel._pendente()  # apagar também conta
+    cel.agora()
+    pc.agora()
+    assert _tudo(pc.banco) == []

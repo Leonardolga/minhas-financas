@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import 'banco.dart';
+import 'drive.dart';
 
 /// Mês escolhido (o mesmo em todas as telas) e aviso para as telas recarregarem quando algo muda.
 class Estado extends ChangeNotifier {
@@ -10,6 +11,7 @@ class Estado extends ChangeNotifier {
     mes = h.month;
   }
   final Banco banco;
+  late final sinc = SincroniaAutomatica(this); // Google Drive
   late int ano, mes;
   int? contaId; // filtro "Conta" (null = todas)
   final aba = ValueNotifier<int>(0); // aba de baixo aberta (Início, Lançamentos, Planejar, Gráficos, Ajustes)

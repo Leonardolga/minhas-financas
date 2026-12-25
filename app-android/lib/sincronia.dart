@@ -41,14 +41,28 @@ class Resumo {
   const Resumo(this.recebido, this.enviado);
 }
 
+/// True se algo mudou neste aparelho desde a última sincronização.
+Future<bool> pendente(DatabaseExecutor db) async {
+  await preparar(db);
+  return (await db.query('alteracoes', limit: 1)).isNotEmpty;
+}
+
 /// Anota a hora de cada mudança, para saber qual é a mais recente quando os dois lados mexem no mesmo.
 Future<void> preparar(DatabaseExecutor db) async {
   await db.execute('CREATE TABLE IF NOT EXISTS alteracoes (tabela TEXT, linha INTEGER, quando TEXT, '
       'PRIMARY KEY (tabela, linha))');
   for (final t in _tabelasSql) {
-    for (final ev in ['INSERT', 'UPDATE']) {
-      await db.execute('CREATE TRIGGER IF NOT EXISTS sinc_${t}_${ev.toLowerCase()} AFTER $ev ON $t BEGIN '
-          "INSERT OR REPLACE INTO alteracoes VALUES ('$t', NEW.rowid, datetime('now')); END");
+    // as configurações da própria sincronização não contam como mudança
+    final novo = t == 'config' ? " WHEN NEW.chave NOT LIKE 'sinc_%'" : '';
+    final velho = t == 'config' ? " WHEN OLD.chave NOT LIKE 'sinc_%'" : '';
+    for (final (nome, ev, quando, tabela, linha) in [
+      ('ins', 'INSERT', novo, t, 'NEW.rowid'),
+      ('upd', 'UPDATE', novo, t, 'NEW.rowid'),
+      ('del', 'DELETE', velho, '!apagou $t', 'OLD.rowid'),
+    ]) {
+      if (nome != 'del') await db.execute('DROP TRIGGER IF EXISTS sinc_${t}_${ev.toLowerCase()}');
+      await db.execute('CREATE TRIGGER IF NOT EXISTS s2_${t}_$nome AFTER $ev ON $t$quando BEGIN '
+          "INSERT OR REPLACE INTO alteracoes VALUES ('$tabela', $linha, datetime('now')); END");
     }
   }
 }
@@ -498,17 +512,38 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
       throw const FormatException('Este arquivo não é o de sincronização do Minhas Finanças.');
     }
   }
-  final id = remoto?['id'] as String? ??
-      List.generate(16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  String sorteio() => List.generate(16, (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+  final id = remoto?['id'] as String? ?? sorteio();
+  final rev = sorteio();
+  var linhagem = <String>[];
   final dadosRemotos = _doc(remoto?['dados']);
   late Doc finais;
   late Horas quando;
   late Resumo resumo;
   await db.transaction((tx) async {
     final salvo = await tx.query('config', where: "chave = 'sinc_base'");
-    var base = salvo.isEmpty ? <String, dynamic>{} : jsonDecode(salvo.first['valor'] as String) as Map<String, dynamic>;
-    // a base só vale para o mesmo arquivo: se ele sumiu ou é outro, nada é apagado, só se soma
-    if (remoto == null || base['id'] != id) base = {};
+    final guardado =
+        salvo.isEmpty ? <String, dynamic>{} : jsonDecode(salvo.first['valor'] as String) as Map<String, dynamic>;
+    final bases = <Map>[
+      if (guardado['bases'] != null)
+        ...(guardado['bases'] as List).cast<Map>()
+      else if (guardado['dados'] != null)
+        {'rev': null, 'dados': guardado['dados']}
+    ];
+    // A base só vale se o arquivo descende dela. Se o envio falhou, se o outro aparelho gravou por cima ou
+    // se o arquivo sumiu ou é outro, ela é ignorada: aí nada é apagado, só se soma.
+    final descende = remoto?['linhagem'] as List?;
+    Map base = {};
+    if (remoto != null && guardado['id'] == id) {
+      base = bases.reversed.where((x) => descende == null || descende.contains(x['rev'])).firstOrNull ?? {};
+    }
+    linhagem = [
+      ...?descende?.cast<String>(),
+      if (descende == null)
+        for (final x in bases) ?x['rev'] as String?,
+      rev
+    ];
+    if (linhagem.length > 300) linhagem = linhagem.sublist(linhagem.length - 300);
     final local = await _lerLocal(tx);
     final (doc, q) = juntar(_doc(base['dados']), local.doc, dadosRemotos, await _horas(tx, local),
         _quando(remoto?['quando']));
@@ -517,7 +552,11 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     await _aplicar(tx, local, doc);
     finais = (await _lerLocal(tx)).doc;
     resumo = Resumo(_contar(original, finais), _contar(dadosRemotos, finais));
-    await tx.insert('config', {'chave': 'sinc_base', 'valor': jsonEncode({'id': id, 'dados': finais})},
+    final novas = [
+      if (base.isNotEmpty) base else if (bases.isNotEmpty) bases.last,
+      {'rev': rev, 'dados': finais}
+    ];
+    await tx.insert('config', {'chave': 'sinc_base', 'valor': jsonEncode({'id': id, 'bases': novas})},
         conflictAlgorithm: ConflictAlgorithm.replace);
     await tx.delete('alteracoes');
   });
@@ -525,6 +564,7 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     'sinc': 1,
     'versao': versaoArquivo,
     'id': id,
+    'linhagem': linhagem,
     'criada': DateTime.now().toIso8601String(),
     'dados': finais,
     'quando': quando,

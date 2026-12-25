@@ -213,10 +213,10 @@ PAGINAS = {
         "Toque na categoria: vale para o grupo todo e para as próximas importações. Dá para desfazer.",
         "Não sabe? Use Pular este e volte depois.",
     ]),
-    "sincronizar": ("Juntar os dados do computador e do celular por um arquivo no seu Google Drive.", [
-        "Primeiro sincronize no computador, depois no celular (Ajustes › Sincronizar), com a mesma senha.",
-        "Depois disso basta tocar em Sincronizar nos dois: o que for novo num aparece no outro.",
-        "Se o mesmo item mudar nos dois, vale a mudança mais recente. Dá para desfazer a última sincronização.",
+    "sincronizar": ("Manter computador e celular iguais pelo seu Google Drive.", [
+        "Entre com o Google uma vez em cada aparelho e use a mesma senha do arquivo.",
+        "Depois não precisa fazer nada: atualiza ao abrir e depois de cada mudança.",
+        "Se o mesmo item mudar nos dois, vale a mudança mais recente.",
     ]),
     "backup": ("Cópias de segurança dos seus dados e atualização do app.", [
         "O backup é feito sozinho, todo dia, ao abrir o app.",

@@ -22,14 +22,25 @@ TABELAS_SQL = ("categorias", "contas", "regras", "faturas", "fatura_itens", "lan
                "orcamento", "metas", "calculadora", "config")
 
 
+def pendente(con):
+    """True se algo mudou neste aparelho desde a última sincronização."""
+    return con.execute("SELECT 1 FROM alteracoes LIMIT 1").fetchone() is not None
+
+
 def preparar(con):
     """Anota a hora de cada mudança, para saber qual é a mais recente quando os dois lados mexem no mesmo."""
     con.execute("CREATE TABLE IF NOT EXISTS alteracoes (tabela TEXT, linha INTEGER, quando TEXT,"
                 " PRIMARY KEY (tabela, linha))")
     for t in TABELAS_SQL:
-        for evento in ("INSERT", "UPDATE"):
-            con.execute(f"CREATE TRIGGER IF NOT EXISTS sinc_{t}_{evento.lower()} AFTER {evento} ON {t} BEGIN"
-                        f" INSERT OR REPLACE INTO alteracoes VALUES ('{t}', NEW.rowid, datetime('now')); END")
+        # as configurações da própria sincronização não contam como mudança
+        novo = " WHEN NEW.chave NOT LIKE 'sinc_%'" if t == "config" else ""
+        velho = " WHEN OLD.chave NOT LIKE 'sinc_%'" if t == "config" else ""
+        for nome, evento, quando, tabela, linha in (
+                ("ins", "INSERT", novo, t, "NEW.rowid"), ("upd", "UPDATE", novo, t, "NEW.rowid"),
+                ("del", "DELETE", velho, "!apagou " + t, "OLD.rowid")):
+            con.execute(f"DROP TRIGGER IF EXISTS sinc_{t}_{'insert' if nome == 'ins' else 'update'}")
+            con.execute(f"CREATE TRIGGER IF NOT EXISTS s2_{t}_{nome} AFTER {evento} ON {t}{quando} BEGIN"
+                        f" INSERT OR REPLACE INTO alteracoes VALUES ('{tabela}', {linha}, datetime('now')); END")
 
 
 # ---------- no computador: o arquivo na pasta do Drive e a cópia de antes ----------
@@ -378,22 +389,31 @@ def sincronizar(con, arquivo, senha):
             raise ValueError("Senha errada (ou o arquivo está incompleto).")
         if remoto.get("sinc") != 1:
             raise ValueError("Este arquivo não é o de sincronização do Minhas Finanças.")
+    if not con.in_transaction:
+        con.execute("BEGIN IMMEDIATE")  # ninguém grava entre a leitura e a junção
     linha = con.execute("SELECT valor FROM config WHERE chave = 'sinc_base'").fetchone()
-    base = json.loads(linha[0]) if linha else {}
-    # a base só vale para o mesmo arquivo: se ele sumiu ou é outro, nada é apagado, só se soma
-    if not remoto or base.get("id") != remoto["id"]:
-        base = {}
+    salvo = json.loads(linha[0]) if linha else {}
+    bases = salvo.get("bases") or ([{"rev": None, "dados": salvo["dados"]}] if "dados" in salvo else [])
+    # A base só vale se o arquivo descende dela. Se o envio falhou, se o outro aparelho gravou por cima ou
+    # se o arquivo sumiu ou é outro, ela é ignorada: aí nada é apagado, só se soma.
+    base = {}
+    if remoto and salvo.get("id") == remoto["id"]:
+        linhagem = remoto.get("linhagem")
+        base = next((x for x in reversed(bases) if linhagem is None or x["rev"] in linhagem), {})
     local, linhas, q_local = ler_local(con)
     remoto = remoto or {"id": uuid.uuid4().hex, "dados": {}, "quando": {}}
+    rev = uuid.uuid4().hex
     doc, quando = juntar(base.get("dados", {}), local, remoto["dados"], q_local, remoto["quando"])
     _aplicar(con, local, linhas, doc)
     final = ler_local(con)[0]
     recebido, enviado = _resumo(local, final), _resumo(remoto["dados"], final)
     con.execute("DELETE FROM alteracoes")
     con.execute("INSERT OR REPLACE INTO config (chave, valor) VALUES ('sinc_base', ?)",
-                (json.dumps({"id": remoto["id"], "dados": final}, ensure_ascii=False),))
+                (json.dumps({"id": remoto["id"], "bases": [*([base] if base else bases[-1:]),
+                                                           {"rev": rev, "dados": final}]}, ensure_ascii=False),))
     con.execute("DELETE FROM alteracoes")
-    novo = levar_celular.cifrar({"sinc": 1, "versao": VERSAO_ARQUIVO, "id": remoto["id"],
+    linhagem = [*(remoto.get("linhagem") or [x["rev"] for x in bases if x["rev"]]), rev][-300:]
+    novo = levar_celular.cifrar({"sinc": 1, "versao": VERSAO_ARQUIVO, "id": remoto["id"], "linhagem": linhagem,
                                  "criada": dt.datetime.now().isoformat(timespec="seconds"),
                                  "dados": final, "quando": quando}, senha)
     return novo, {"recebido": recebido, "enviado": enviado}

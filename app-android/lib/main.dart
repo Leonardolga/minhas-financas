@@ -78,7 +78,7 @@ class Casa extends StatefulWidget {
   State<Casa> createState() => _CasaState();
 }
 
-class _CasaState extends State<Casa> {
+class _CasaState extends State<Casa> with WidgetsBindingObserver {
   int get _aba => widget.estado.aba.value;
 
   void _mudouAba() => setState(() {});
@@ -86,13 +86,22 @@ class _CasaState extends State<Casa> {
   @override
   void dispose() {
     widget.estado.aba.removeListener(_mudouAba);
+    widget.estado.sinc.parar();
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState s) {
+    if (s == AppLifecycleState.resumed) widget.estado.sinc.agora(); // traz o que mudou no computador
   }
 
   @override
   void initState() {
     super.initState();
     widget.estado.aba.addListener(_mudouAba);
+    WidgetsBinding.instance.addObserver(this);
+    widget.estado.sinc.iniciar();
     widget.estado.banco.ultimoMesComDados().then((u) {
       final h = DateTime.now();
       if (u != null && (u.$1 * 12 + u.$2) < (h.year * 12 + h.month)) widget.estado.irPara(u.$1, u.$2);

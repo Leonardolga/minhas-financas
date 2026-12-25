@@ -124,11 +124,34 @@ class _TelaPendentesState extends State<TelaPendentes> {
                       title: const Text('Alguma dessas compras foge da rotina?'),
                       subtitle: _marcas.isEmpty ? null : Text(qtd(_marcas.length, 'marcada')),
                       children: [
-                        const Text('Mude só as diferentes. A categoria escolhida vale para todas.'),
+                        const Align(alignment: Alignment.centerLeft, child: Text('Marcar todas como:')),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Wrap(spacing: 8, runSpacing: 4, children: [
+                            for (final (valor, nome) in _frequencias)
+                              ChoiceChip(
+                                label: Text(nome),
+                                selected: _compras.every((c) => _marcas[c.$1] == valor),
+                                onSelected: _ocupado
+                                    ? null
+                                    : (_) => setState(() {
+                                          _marcas.clear();
+                                          if (valor != null) {
+                                            for (final (id, _, _) in _compras) {
+                                              _marcas[id] = valor;
+                                            }
+                                          }
+                                        }),
+                              ),
+                          ]),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text('Depois mude só as diferentes. A categoria escolhida vale para todas.'),
                         for (final (id, data, valor) in _compras)
                           Padding(
                             padding: const EdgeInsets.only(top: 8),
                             child: DropdownButtonFormField<int?>(
+                              key: ValueKey((id, _marcas[id])), // acompanha o "marcar todas"
                               initialValue: _marcas[id],
                               isExpanded: true,
                               decoration: InputDecoration(labelText: '${dataLonga(data)} · ${brl(valor)}'),

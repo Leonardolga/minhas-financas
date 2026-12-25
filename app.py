@@ -4295,19 +4295,22 @@ def pagina_categorizar():
             st.radio("**Esse gasto é:**", list(FREQUENCIAS), horizontal=True, key=chave_freq, help=ajuda_freq)
         elif ids:
             with st.expander("Alguma dessas compras foge da rotina?"):
-                st.caption("Mude só as que forem diferentes. A categoria escolhida abaixo vale para todas.")
+                todas = st.radio("Marcar todas como", list(FREQUENCIAS), horizontal=True, key=chave_freq,
+                                 help=ajuda_freq)
+                st.caption("Depois mude na lista só as que forem diferentes. A categoria escolhida abaixo vale "
+                           "para todas.")
                 escolhidos = set(ids)
                 compras = sorted((l for l in lancamentos if l["id"] in escolhidos), key=lambda l: l["data"],
                                  reverse=True)
                 tabela = pd.DataFrame({"Data": [l["data"] for l in compras],
                                        "Valor": [brl(l["valor"]) for l in compras],
-                                       "Esse gasto é": [next(iter(FREQUENCIAS))] * len(compras)})
+                                       "Esse gasto é": [todas] * len(compras)})
                 editada = st.data_editor(
-                    tabela, hide_index=True, width="stretch", key=chave_freq + "_compras",
+                    # a chave leva a escolha de "todas": trocar ali recomeça a lista com o valor novo
+                    tabela, hide_index=True, width="stretch", key=f"{chave_freq}_compras_{todas}",
                     disabled=["Data", "Valor"],
                     column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY"),
-                                   "Esse gasto é": st.column_config.SelectboxColumn(
-                                       options=list(FREQUENCIAS), required=True, help=ajuda_freq)})
+                                   "Esse gasto é": st.column_config.SelectboxColumn(options=list(FREQUENCIAS), required=True)})
                 for l, escolha in zip(compras, editada["Esse gasto é"]):
                     if FREQUENCIAS.get(escolha) is not None:
                         marcas[l["id"]] = FREQUENCIAS[escolha]

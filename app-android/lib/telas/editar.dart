@@ -8,6 +8,7 @@ import '../estado.dart';
 import 'categorias.dart' show criarNaHora, novaCategoria;
 import '../formas.dart';
 import '../formato.dart';
+import '../insights.dart' show frequencias;
 
 /// Abre a tela de novo lançamento (ou de edição, se [l] vier).
 /// [data]: dia já escolhido para um lançamento novo (ex.: o dia tocado no calendário).
@@ -235,16 +236,11 @@ class _TelaEditarState extends State<TelaEditar> {
             initialValue: _fixa,
             isExpanded: true,
             decoration: const InputDecoration(
-                labelText: 'Conta fixa ou dia a dia?',
-                helperText: 'Vale também para os de valor parecido da mesma loja.',
+                labelText: 'Esse gasto é',
+                helperText: 'Todo mês e Dia a dia valem também para os de valor parecido da mesma loja.',
                 helperMaxLines: 3,
                 border: OutlineInputBorder()),
-            items: const [
-              DropdownMenuItem<int?>(value: null, child: Text('O app decide')),
-              DropdownMenuItem<int?>(value: 1, child: Text('Conta fixa (a de todo mês)')),
-              DropdownMenuItem<int?>(value: 0, child: Text('Dia a dia (extra, fora da rotina)')),
-              DropdownMenuItem<int?>(value: 2, child: Text('Exceção (não contar nas projeções)')),
-            ],
+            items: [for (final (v, nome) in frequencias) DropdownMenuItem<int?>(value: v, child: Text(nome))],
             onChanged: (v) => setState(() => _fixa = v),
           ),
         ],

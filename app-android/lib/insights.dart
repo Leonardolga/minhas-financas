@@ -127,6 +127,14 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
 /// Um gasto do mês já com a fatura do cartão aberta em itens (no lugar do pagamento "Cartão de crédito").
 const excecao = 2; // lancamentos.fixa: foi exceção (fica fora das projeções)
 
+/// A mesma pergunta ("Esse gasto é"), com as mesmas respostas, em todas as telas.
+const frequencias = <(int?, String)>[
+  (null, 'Deixar o app decidir'),
+  (1, 'Todo mês'),
+  (0, 'Dia a dia'),
+  (excecao, 'Só desta vez'),
+];
+
 class Gasto {
   final DateTime data;
   final String descricao, categoria, pessoa, parcela;

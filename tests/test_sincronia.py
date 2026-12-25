@@ -184,3 +184,23 @@ def test_login_mostra_a_pagina_de_volta(monkeypatch):
     assert google_drive.entrar(abrir=navegador, espera=10) == "inventado"
     fios[0].join(5)
     assert "Conta Google conectada" in paginas[0]
+
+
+def test_gravar_de_novo_depois_de_sincronizar_nao_falha(tmp_path):
+    import sincronia
+    b = Banco(tmp_path / "f.db")
+    with b._conexao() as con:
+        sincronia.preparar(con)
+    lazer = next(c["id"] for c in b.listar_categorias("saida") if c["nome"] == "Lazer")
+    for _ in range(2):  # a regra e a configuração são gravadas com "ON CONFLICT DO UPDATE"
+        b.aprender_regra("COMPRA INVENTADA", lazer)
+        b.definir_config("tour_visto", "1")
+    # banco que ficou com o gatilho antigo é consertado ao abrir
+    with b._conexao() as con:
+        for t in con.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'").fetchall():
+            con.execute(f"DROP TRIGGER {t[0]}")
+        con.execute("CREATE TRIGGER s2_config_upd AFTER UPDATE ON config BEGIN INSERT OR REPLACE INTO alteracoes"
+                    " VALUES ('config', NEW.rowid, datetime('now')); END")
+    b = Banco(tmp_path / "f.db")
+    for valor in "234":
+        b.definir_config("tour_visto", valor)

@@ -41,7 +41,7 @@ class TelaFechamento extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Text(
                 'O app previa gastar ${brl(r.previsto)}. ${r.parcial ? 'Até agora foram' : 'Foram'} ${brl(r.real)}. '
-                'Marque o que foi exceção: continua nos totais, mas sai das próximas projeções.'),
+                'Marque o que foi só desta vez: continua nos totais, mas sai das próximas projeções.'),
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),

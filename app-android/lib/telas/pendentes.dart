@@ -3,13 +3,11 @@ import 'package:material_ui/material_ui.dart';
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
-import '../insights.dart' show excecao;
+import '../insights.dart' show frequencias;
 import 'categorias.dart' show criarNaHora;
 import 'comum.dart';
 
 /// Dar categoria ao que ficou sem, um grupo (mesma empresa ou pessoa) de cada vez.
-const _frequencias = [(null, 'O app decide'), (1, 'Todo mês'), (0, 'Dia a dia'), (excecao, 'Só desta vez')];
-
 class TelaPendentes extends StatefulWidget {
   const TelaPendentes({super.key});
   @override
@@ -108,7 +106,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                   if (_compras.isNotEmpty && g.vezes == 1) ...[
                     Text('Esse gasto é:', style: tema.titleMedium),
                     Wrap(spacing: 8, runSpacing: 4, children: [
-                      for (final (valor, nome) in _frequencias)
+                      for (final (valor, nome) in frequencias)
                         ChoiceChip(
                           label: Text(nome),
                           selected: _fixa == valor,
@@ -128,7 +126,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                         Align(
                           alignment: Alignment.centerLeft,
                           child: Wrap(spacing: 8, runSpacing: 4, children: [
-                            for (final (valor, nome) in _frequencias)
+                            for (final (valor, nome) in frequencias)
                               ChoiceChip(
                                 label: Text(nome),
                                 selected: _compras.every((c) => _marcas[c.$1] == valor),
@@ -156,7 +154,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                               isExpanded: true,
                               decoration: InputDecoration(labelText: '${dataLonga(data)} · ${brl(valor)}'),
                               items: [
-                                for (final (v, nome) in _frequencias)
+                                for (final (v, nome) in frequencias)
                                   DropdownMenuItem<int?>(value: v, child: Text(nome)),
                               ],
                               onChanged: _ocupado
@@ -185,7 +183,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                   Wrap(spacing: 8, children: [
                     TextButton.icon(
                       icon: const Icon(Icons.add),
-                      label: const Text('Criar categoria'),
+                      label: const Text('Criar categoria nova'),
                       onPressed: _ocupado
                           ? null
                           : () async {

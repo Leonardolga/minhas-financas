@@ -62,7 +62,7 @@ NOVIDADES = (
     "que é certo, pergunta na dúvida, e trocar a categoria de um vale para o grupo. Revise em "
     "**Categorias › Nomes parecidos**.\n"
     "- **🛒 Compra do mês x pedido extra**: na mesma loja, o app separa a compra que se repete dos pedidos fora "
-    "da rotina. Para mudar, edite o lançamento em **Conta fixa ou dia a dia?**\n"
+    "da rotina. Para mudar, edite o lançamento em **Esse gasto é**\n"
     "- **🔮 Projeção mais certeira**: olha 4 meses, separa o salário pago em duas partes e deixa de fora compra "
     "grande que não se repete.\n"
     "- **📅 Calendário mais claro**: quadrinhos maiores, ▲ verde para o que entrou, ▼ vermelho para o que saiu e "
@@ -112,7 +112,7 @@ NOVIDADES = (
 PAGINAS = {
     "fechamento": ("O que o app previa para o mês x o que aconteceu, conta por conta.", [
         "A previsão é a que o app faria no dia 1º, com os meses anteriores.",
-        "Marque **Foi exceção** no que não vai se repetir: continua nos totais, mas sai das próximas projeções.",
+        "Marque **Só desta vez** no que não vai se repetir: continua nos totais, mas sai das próximas projeções.",
         "Desmarcar desfaz.",
     ]),
     "resumo": ("O mês numa olhada só: quanto entrou, quanto saiu, para onde foi e se está dentro do orçamento.", [
@@ -343,7 +343,8 @@ FAQ = [
      "apareceram no extrato, o cartão e o que você anotar. Desmarque o que não vai ter, corrija o valor ou inclua o "
      "que faltou. O dia a dia dos dias que faltam não entra: aparece à parte, só para você saber."),
     ("Categorias", "Como crio uma categoria nova?",
-     "Em **🏷️ Categorias**, na primeira aba, digite o nome, escolha se é Saída ou Entrada e clique em **Adicionar**."),
+     "Em **🏷️ Categorias**, na primeira aba, digite o nome, escolha se é Saída ou Entrada e clique em **Adicionar**. Nas outras telas, onde se escolhe "
+     "categoria, use **➕ Criar categoria nova**: dá para escolher o emoji ali mesmo."),
     ("Categorias", "Como escolho o emoji de uma categoria?",
      "Em **🏷️ Categorias**, ao criar uma categoria clique em **Emoji** e escolha um dos grupos (comida, casa, "
      "transporte, saúde, lazer…), ou cole outro emoji. Para trocar o de uma categoria que já existe, abra "

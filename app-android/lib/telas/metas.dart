@@ -82,6 +82,18 @@ class TelaMetas extends StatelessWidget {
             if (m != null)
               TextButton(
                   onPressed: () async {
+                    // como nas outras exclusões: pede confirmação
+                    final sim = await showDialog<bool>(
+                        context: c,
+                        builder: (d) => AlertDialog(
+                              title: const Text('Excluir esta meta?'),
+                              content: const Text('Não dá para desfazer.'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+                                FilledButton(onPressed: () => Navigator.pop(d, true), child: const Text('Excluir')),
+                              ],
+                            ));
+                    if (sim != true) return;
                     await e.banco.excluirMeta(m.id!);
                     if (c.mounted) Navigator.pop(c, true);
                   },

@@ -47,6 +47,13 @@ Future<bool> pendente(DatabaseExecutor db) async {
   return (await db.query('alteracoes', limit: 1)).isNotEmpty;
 }
 
+/// Troca os gatilhos das versões antigas (davam erro ao gravar) assim que o banco é aberto.
+Future<void> consertarGatilhos(DatabaseExecutor db) async {
+  final velhos = await db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND "
+      "(name LIKE 'sinc!_%' ESCAPE '!' OR name LIKE 's2!_%' ESCAPE '!') LIMIT 1");
+  if (velhos.isNotEmpty) await preparar(db);
+}
+
 /// Anota a hora de cada mudança, para saber qual é a mais recente quando os dois lados mexem no mesmo.
 Future<void> preparar(DatabaseExecutor db) async {
   await db.execute('CREATE TABLE IF NOT EXISTS alteracoes (tabela TEXT, linha INTEGER, quando TEXT, '
@@ -61,8 +68,11 @@ Future<void> preparar(DatabaseExecutor db) async {
       ('del', 'DELETE', velho, '!apagou $t', 'OLD.rowid'),
     ]) {
       if (nome != 'del') await db.execute('DROP TRIGGER IF EXISTS sinc_${t}_${ev.toLowerCase()}');
-      await db.execute('CREATE TRIGGER IF NOT EXISTS s2_${t}_$nome AFTER $ev ON $t$quando BEGIN '
-          "INSERT OR REPLACE INTO alteracoes VALUES ('$tabela', $linha, datetime('now')); END");
+      await db.execute('DROP TRIGGER IF EXISTS s2_${t}_$nome');
+      // sem "OR REPLACE": dentro do gatilho vale a regra de conflito do comando de fora, e a gravação falhava
+      await db.execute('CREATE TRIGGER IF NOT EXISTS s3_${t}_$nome AFTER $ev ON $t$quando BEGIN '
+          "DELETE FROM alteracoes WHERE tabela = '$tabela' AND linha = $linha; "
+          "INSERT INTO alteracoes VALUES ('$tabela', $linha, datetime('now')); END");
     }
   }
 }

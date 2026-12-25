@@ -15,6 +15,7 @@ import 'formato.dart';
 import 'importador.dart';
 import 'nomes.dart';
 import 'regras.dart';
+import 'sincronia.dart' show consertarGatilhos;
 
 class Categoria {
   final int id;
@@ -297,6 +298,7 @@ class Banco {
       if (de < 7) await _v7(db);
       if (de < 8) await _v8(db);
     });
+    await consertarGatilhos(db);
     await _sincronizarRegrasNovas(db);
     final b = _abertos[arquivo] = Banco._(db);
     await b.carregarIcones();

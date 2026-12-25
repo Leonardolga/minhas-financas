@@ -470,11 +470,52 @@ def ver_lancamentos(categoria=None, ano=None, mes=None):
     st.switch_page(PAGINAS["lancamentos"])
 
 
-def criar_ou_achar_categoria(b, nome, tipo):
+# A mesma pergunta, com as mesmas respostas, em todas as telas (lancamentos.fixa).
+FREQUENCIAS = {"Deixar o app decidir": None, "Todo mês": 1, "Dia a dia": 0, "Só desta vez": calendario.EXCECAO}
+AJUDA_FREQ = ("Todo mês: conta fixa, a previsão espera que venha de novo. Dia a dia: compra fora da rotina. "
+              "Só desta vez: fica nos totais, mas fora das previsões.")
+CRIAR_CATEGORIA = "➕ Criar categoria nova"
+
+
+def criar_ou_achar_categoria(b, nome, tipo, icone=None):
     """id da categoria com esse nome (se já existe) ou da que acabou de ser criada."""
     nome = maiuscula(nome.strip())
     igual = next((c["id"] for c in b.listar_categorias(tipo) if c["nome"].lower() == nome.lower()), None)
-    return igual or b.criar_categoria(nome, tipo)
+    return igual or b.criar_categoria(nome, tipo, icone)
+
+
+@st.dialog("Criar categoria nova")
+def _janela_categoria(tipo, ao_criar, itens):
+    nome = st.text_input("Nome", key="jan_cat_nome", placeholder="Ex.: Viagens").strip()
+    emoji = escolher_emoji("jan_cat", visual.icone_automatico(nome) if nome else "🏷️")
+    escolhidos = []
+    if itens is not None:  # na revisão da importação: quais lançamentos já entram nela
+        marcados = st.multiselect("Colocar nela", list(itens), key="jan_cat_itens",
+                                  placeholder="Escolha os lançamentos")
+        escolhidos = [itens[r] for r in marcados]
+    if not st.button("Salvar", type="primary", key="jan_cat_salvar"):
+        return
+    if not nome:
+        return st.warning("Escreva o nome da categoria.")
+    if itens is not None:
+        tipos = {t for t, _ in escolhidos}
+        if len(tipos) != 1:
+            return st.warning("Escolha pelo menos um lançamento, só de entradas ou só de saídas.")
+        tipo = tipos.pop()
+    b = banco()
+    cid = criar_ou_achar_categoria(b, nome, tipo, emoji_escolhido("emoji_jan_cat"))
+    nome = next(c["nome"] for c in b.listar_categorias(tipo) if c["id"] == cid)
+    # roda antes das telas na próxima execução: ainda dá para mudar o que os campos mostram
+    st.session_state["_apos_categoria"] = (ao_criar, cid, nome, [x for _, x in escolhidos])
+    st.rerun()
+
+
+def botao_criar_categoria(chave, tipo, ao_criar, itens=None, **botao):
+    """O botão "Criar categoria nova", igual em todo o app. ao_criar(id, nome, itens escolhidos)."""
+    if st.button(CRIAR_CATEGORIA, key=f"{chave}_criar_cat", **botao):
+        for k in [k for k in st.session_state if str(k).startswith(("jan_cat", "emoji_jan_cat"))]:
+            del st.session_state[k]
+        _janela_categoria(tipo, ao_criar, itens)
 
 
 def formulario_lancamento(prefixo, inicial=None):
@@ -488,6 +529,11 @@ def formulario_lancamento(prefixo, inicial=None):
     cats = b.listar_categorias(tipo)
     ids = [c["id"] for c in cats]
     nomes = {c["id"]: c["nome"] for c in cats}
+    chave_cat = f"{prefixo}_cat_{tipo}"
+    if (nova := st.session_state.pop(f"{prefixo}_cat_nova", None)) in ids:
+        st.session_state[chave_cat] = nova
+    botao_criar_categoria(prefixo, tipo,
+                          lambda cid, nome, _: st.session_state.update({f"{prefixo}_cat_nova": cid}))
     with st.form(f"{prefixo}_form", clear_on_submit=not inicial):
         c1, c2 = st.columns(2)
         data_ = c1.date_input("Data", value=inicial.get("data", date.today()),
@@ -498,12 +544,11 @@ def formulario_lancamento(prefixo, inicial=None):
         descricao = st.text_input("Descrição", value=inicial.get("descricao", ""),
                                   placeholder="ex.: feira, aluguel, presente da Maria")
         idx = ids.index(inicial["categoria_id"]) if inicial.get("categoria_id") in ids else 0
-        categoria_id = st.selectbox("Categoria", ids, index=idx if ids else None,
-                                    format_func=nomes.get,
-                                    help="Não achou a categoria certa? Escreva o nome no campo abaixo.")
-        versao_nova = st.session_state.get(f"{prefixo}_nova_versao", 0)
-        nova = st.text_input("➕ Ou crie uma categoria nova", key=f"{prefixo}_nova_{versao_nova}",
-                             placeholder="ex.: Viagens (deixe vazio para usar a de cima)")
+        if chave_cat not in st.session_state and ids:
+            st.session_state[chave_cat] = ids[idx]
+        categoria_id = st.selectbox("Categoria", ids, key=chave_cat,
+                                    format_func=lambda c: visual.rotulo(nomes[c]),
+                                    help="Não achou a categoria certa? Use o botão Criar categoria nova, acima.")
         contas = b.listar_contas()
         conta_id = None
         if contas:
@@ -516,22 +561,20 @@ def formulario_lancamento(prefixo, inicial=None):
         fixa = None
         if tipo == "saida":
             atual_fixa = inicial.get("fixa")
-            fixa = st.selectbox("Conta fixa ou dia a dia?", [None, 1, 0, 2],
-                                index=[None, 1, 0, 2].index(atual_fixa) if atual_fixa in (1, 0, 2) else 0,
-                                format_func={None: "O app decide", 1: "Conta fixa (a de todo mês)",
-                                             0: "Dia a dia (extra, fora da rotina)",
-                                             2: "Exceção (não contar nas projeções)"}.get,
-                                help="Ex.: a compra do mês numa loja é fixa e um pedido a mais nela é dia a dia. "
-                                     "A escolha vale também para os de valor parecido da mesma loja.")
+            valores = list(FREQUENCIAS.values())
+            escolha = st.selectbox("Esse gasto é", list(FREQUENCIAS),
+                                   index=valores.index(atual_fixa) if atual_fixa in valores else 0,
+                                   help=AJUDA_FREQ + " Todo mês e Dia a dia valem também para os de valor "
+                                        "parecido da mesma loja.")
+            fixa = FREQUENCIAS[escolha]
         pessoa = None
         if inicial:
             pessoa = st.text_input("Pessoa / empresa (PIX e transferências)",
                                    value=inicial.get("pessoa") or "")
         enviado = st.form_submit_button("Salvar", type="primary")
     if enviado:
-        if nova.strip():
-            categoria_id = criar_ou_achar_categoria(b, nova, tipo)
-            st.session_state[f"{prefixo}_nova_versao"] = versao_nova + 1  # esvazia o campo
+        if not inicial:
+            st.session_state.pop(chave_cat, None)  # o formulário volta ao começo
         dados = {"data_": data_, "descricao": descricao, "valor": valor,
                  "tipo": tipo, "categoria_id": categoria_id, "conta_id": conta_id, "fixa": fixa}
         if inicial:
@@ -712,10 +755,12 @@ def pagina_lancamentos():
             b.desfazer_transferencia(escolhido)
             st.toast("Os dois lançamentos voltaram a contar nos totais.", icon="✅")
             st.rerun()
-        if st.button("🗑️ Excluir este lançamento", key=f"del_{escolhido}"):
-            b.excluir_lancamento(escolhido)
-            st.toast("Lançamento excluído.")
-            st.rerun()
+        with st.popover("🗑️ Excluir este lançamento"):
+            st.write("Excluir este lançamento? Não dá para desfazer.")
+            if st.button("Sim, excluir", type="primary", key=f"del_{escolhido}"):
+                b.excluir_lancamento(escolhido)
+                st.toast("Lançamento excluído.", icon="🗑️")
+                st.rerun()
 
 
 def editar_varios(b, escolhidos, chave):
@@ -731,32 +776,28 @@ def editar_varios(b, escolhidos, chave):
         tipo = "entrada" if not saidas else "saida"
         cats = b.listar_categorias(tipo)
         atuais = {l["categoria"] for l in escolhidos if l["tipo"] == tipo}
+        def aplicar(cat_id):
+            mudou = b.mudar_categoria_lancamentos([l["id"] for l in escolhidos], cat_id)
+            mudar_iguais({(l["descricao"], tipo, l["categoria_id"], cat_id) for l in escolhidos if l["tipo"] == tipo})
+            b.aplicar_transferencias_internas()
+            nome = next(c["nome"] for c in b.listar_categorias(tipo) if c["id"] == cat_id)
+            st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
+            st.toast(f"{mudou} lançamento(s) agora em {nome}.", icon="✅")
+
         c1, c2 = st.columns([3, 1], vertical_alignment="bottom")
         cat_id = c1.selectbox("Nova categoria para todos", [c["id"] for c in cats], index=None,
                               placeholder="Escolha a categoria",
                               format_func=lambda i: visual.rotulo(next(c["nome"] for c in cats if c["id"] == i)),
                               key=f"{chave}_lote_cat")
-        with st.popover("➕ Criar categoria nova"):
-            nova = st.text_input("Nome da categoria", key=f"{chave}_lote_nova_{st.session_state.get(f'{chave}_sel_versao', 0)}", placeholder="ex.: Viagens")
-            criar = st.button(f"Criar e aplicar a {len(saidas) or len(entradas)}", type="primary",
-                              key=f"{chave}_lote_criar")
-        if criar and not nova.strip():
-            st.warning("Escreva o nome da categoria.")
+        botao_criar_categoria(f"{chave}_lote", tipo, lambda cid, nome, _: aplicar(cid),
+                              help="Cria e já aplica aos marcados.")
         st.caption("Os outros de mesma descrição, de qualquer mês, mudam junto e o app lembra nas próximas "
                    "importações. Dá para desfazer.")
         if saidas and entradas:
             st.caption(f"Como há entradas e saídas marcadas, só as {len(saidas)} saída(s) mudam de categoria.")
         if c2.button(f"Aplicar a {len(saidas) or len(entradas)}", type="primary", disabled=cat_id is None,
-                     width="stretch", key=f"{chave}_lote_ok") or (criar and nova.strip()):
-            if criar and nova.strip():
-                cat_id = criar_ou_achar_categoria(b, nova, tipo)
-                cats = b.listar_categorias(tipo)
-            mudou = b.mudar_categoria_lancamentos([l["id"] for l in escolhidos], cat_id)
-            mudar_iguais({(l["descricao"], tipo, l["categoria_id"], cat_id) for l in escolhidos if l["tipo"] == tipo})
-            b.aplicar_transferencias_internas()
-            nome = next(c["nome"] for c in cats if c["id"] == cat_id)
-            st.session_state[f"{chave}_sel_versao"] = st.session_state.get(f"{chave}_sel_versao", 0) + 1
-            st.toast(f"{mudou} lançamento(s) agora em {nome}.", icon="✅")
+                     width="stretch", key=f"{chave}_lote_ok"):
+            aplicar(cat_id)
             st.rerun()
         if len(atuais) == 1:
             st.caption(f"Hoje todos estão em **{visual.rotulo(next(iter(atuais)))}**.")
@@ -1063,7 +1104,7 @@ def secao_regras():
     with st.form("nova_regra", clear_on_submit=True):
         c1, c2, c3 = st.columns([3, 3, 1], vertical_alignment="bottom")
         palavra = c1.text_input("Se a descrição tiver", placeholder="Ex.: COBASI")
-        cid = c2.selectbox("Vai para a categoria", list(rotulo), format_func=rotulo.get)
+        cid = c2.selectbox("Vai para a categoria", list(rotulo), format_func=lambda c: visual.rotulo(rotulo[c]))
         if c3.form_submit_button("Adicionar", type="primary"):
             try:
                 b.criar_regra(palavra, cid)
@@ -1220,7 +1261,7 @@ def pagina_orcamento():
 
 def em_reais(df, colunas, vazio="–"):
     """Mostra as colunas em R$ mas guarda o número: ao clicar no título, ordena pelo valor, não pelo texto."""
-    df = df.astype({c: "float" for c in colunas})
+    df = df.assign(**{c: pd.to_numeric(df[c], errors="coerce") for c in colunas})  # "–" fica vazio
     return df.style.format(brl, subset=colunas, na_rep=vazio)
 
 
@@ -1808,9 +1849,12 @@ def formulario_meta(b, m=None, metas=()):
             st.rerun()
         except ValueError as e:
             st.error(str(e))
-    if m and st.button("🗑️ Excluir meta", key=f"meta_exc_{k}"):
-        b.excluir_meta(m["id"])
-        st.rerun()
+    if m:
+        with st.popover("🗑️ Excluir meta"):
+            st.write("Excluir esta meta? Não dá para desfazer.")
+            if st.button("Sim, excluir", type="primary", key=f"meta_exc_{k}"):
+                b.excluir_meta(m["id"])
+                st.rerun()
 
 
 GRUPO_CAL = {"fixa": "🔒 Fixa", "variavel": "🔀 Variável", "poupanca": "🐷 Guardar", "entrada": "💰 Entrada",
@@ -2158,34 +2202,34 @@ def pagina_fechamento():
     c3.metric("Diferença", brl(r["real"] - r["previsto"]), border=True)
     if r["parcial"]:
         st.info("O mês ainda não acabou: os números vão mudar.", icon="⏳")
-    marcas = {}  # ids -> foi exceção
+    marcas = {}  # ids -> só desta vez
     st.subheader("Contas previstas")
     if r["linhas"]:
-        tab = pd.DataFrame({"Foi exceção": [x["excecao"] for x in r["linhas"]],
+        tab = pd.DataFrame({"Só desta vez": [x["excecao"] for x in r["linhas"]],
                             "Conta": [x["nome"] for x in r["linhas"]],
                             "Previsto": [x["previsto"] for x in r["linhas"]],
                             "Aconteceu": [x["real"] for x in r["linhas"]],
                             "Situação": [SITUACAO[x["situacao"]] for x in r["linhas"]]})
         ed = st.data_editor(em_reais(tab, ["Previsto", "Aconteceu"]), hide_index=True, width="stretch",
                             disabled=["Conta", "Previsto", "Aconteceu", "Situação"], key=f"fech_{ano}_{mes}")
-        for x, marcado in zip(r["linhas"], ed["Foi exceção"]):
+        for x, marcado in zip(r["linhas"], ed["Só desta vez"]):
             if x["ids"] and bool(marcado) != x["excecao"]:
                 marcas[tuple(x["ids"])] = bool(marcado)
     else:
         st.write("Nenhuma conta se repetia o bastante para ser prevista.")
     st.subheader("Fora das contas previstas")
     st.caption(f"O app reservava {brl(r['dia_a_dia'])} para o dia a dia; foram {brl(r['resto'])}. Marque o que foi "
-               "exceção (um conserto, um presente): continua nos totais, mas não entra nas próximas projeções."
+               "só desta vez (um conserto, um presente): continua nos totais, mas não entra nas próximas projeções."
                .replace("$", "\\$"))
     if r["fora"]:
         fora = r["fora"][:30]
-        tab = pd.DataFrame({"Foi exceção": [l["fixa"] == calendario.EXCECAO for l in fora],
+        tab = pd.DataFrame({"Só desta vez": [l["fixa"] == calendario.EXCECAO for l in fora],
                             "Data": [l["data"] for l in fora], "Descrição": [l["descricao"] for l in fora],
                             "Valor": [l["valor"] for l in fora], "Categoria": [visual.rotulo(l["categoria"]) for l in fora]})
         ed = st.data_editor(em_reais(tab, ["Valor"]), hide_index=True, width="stretch",
                             disabled=["Data", "Descrição", "Valor", "Categoria"], key=f"fora_{ano}_{mes}",
                             column_config={"Data": st.column_config.DateColumn(format="DD/MM")})
-        for l, marcado in zip(fora, ed["Foi exceção"]):
+        for l, marcado in zip(fora, ed["Só desta vez"]):
             if bool(marcado) != (l["fixa"] == calendario.EXCECAO):
                 marcas[(l["id"],)] = bool(marcado)
     if marcas:
@@ -3106,34 +3150,13 @@ NOVA_CONTA = "__nova__"
 
 
 def criar_categoria_na_revisao(chave, itens, associar):
-    """Botão "Criar categoria" na própria revisão: cria e já põe nela o que a pessoa escolher.
+    """Botão "Criar categoria nova" na própria revisão: cria e já põe nela o que a pessoa escolher.
     itens: {rótulo: (tipo, o que associar)}. associar(nome, lista do que foi escolhido)."""
-    def criar():
-        nome = maiuscula(st.session_state.get(f"{chave}_nome", "").strip())
-        escolhidos = [itens[r] for r in st.session_state.get(f"{chave}_itens", []) if r in itens]
-        tipos = {t for t, _ in escolhidos}
-        aviso = f"{chave}_aviso"
-        if not nome:
-            st.session_state[aviso] = "Escreva o nome da categoria."
-        elif not escolhidos:
-            st.session_state[aviso] = "Escolha pelo menos um lançamento para colocar nela."
-        elif len(tipos) > 1:
-            st.session_state[aviso] = "Escolha só entradas ou só saídas: cada categoria é de um tipo."
-        else:
-            b, tipo = banco(), tipos.pop()
-            existente = next((c["nome"] for c in b.listar_categorias(tipo) if c["nome"].lower() == nome.lower()), None)
-            if not existente:
-                b.criar_categoria(nome, tipo)
-            associar(existente or nome, [x for _, x in escolhidos])
-            st.session_state[f"{chave}_nome"], st.session_state[f"{chave}_itens"] = "", []
-            st.toast(f"Categoria {existente or nome} aplicada a {len(escolhidos)} item(ns).", icon="✅")
+    def ao_criar(_, nome, escolhidos):
+        associar(nome, escolhidos)
+        st.toast(f"Categoria {nome} aplicada a {len(escolhidos)} item(ns).", icon="✅")
 
-    with st.popover("➕ Criar categoria"):
-        st.text_input("Nome da categoria nova", key=f"{chave}_nome", placeholder="Ex.: Viagens")
-        st.multiselect("Colocar nela", list(itens), key=f"{chave}_itens", placeholder="Escolha os lançamentos")
-        st.button("Criar e associar", type="primary", on_click=criar, key=f"{chave}_ok")
-        if aviso := st.session_state.pop(f"{chave}_aviso", None):
-            st.warning(aviso)
+    botao_criar_categoria(chave, None, ao_criar, itens=itens)
 
 
 def perguntar_duvidas(duvidas, cats, chave, historico=(), limite=15):
@@ -3558,7 +3581,7 @@ def revisar_lancamentos(df, chave, categorias, respostas):
             estado["modo"] = None
             st.rerun()
     st.caption("Trocou a categoria de uma linha? As de mesma descrição mudam junto. Troque de novo uma "
-               "delas se for exceção.")
+               "delas se quiser diferente.")
     criar_categoria_na_revisao(f"cat_{chave}", grupos_novos, associar)
     return editado
 
@@ -4235,9 +4258,6 @@ def pagina_sincronizar():
                 st.rerun()
 
 
-FREQUENCIAS = {"Deixar o app decidir": None, "Todo mês": 1, "Dia a dia": 0, "Só desta vez": calendario.EXCECAO}
-
-
 def pagina_categorizar():
     b = banco()
     cabecalho("categorizar", "Categorizar pendentes")
@@ -4289,14 +4309,12 @@ def pagina_categorizar():
         palpite = g["palpite"] or dicas.pistas(g["descricao"], g["total"] / g["vezes"], None,
                                                {c["nome"] for c in opcoes})[0]
         sugerida = next((c for c in opcoes if c["nome"] == palpite), None)
-        ajuda_freq = ("Todo mês: conta fixa, a previsão espera que venha de novo. Dia a dia: compra fora da "
-                      "rotina. Só desta vez: fica nos totais, mas fora das previsões.")
         if ids and len(g["linhas"]) == 1:
-            st.radio("**Esse gasto é:**", list(FREQUENCIAS), horizontal=True, key=chave_freq, help=ajuda_freq)
+            st.radio("**Esse gasto é:**", list(FREQUENCIAS), horizontal=True, key=chave_freq, help=AJUDA_FREQ)
         elif ids:
             with st.expander("Alguma dessas compras foge da rotina?"):
                 todas = st.radio("Marcar todas como", list(FREQUENCIAS), horizontal=True, key=chave_freq,
-                                 help=ajuda_freq)
+                                 help=AJUDA_FREQ)
                 st.caption("Depois mude na lista só as que forem diferentes. A categoria escolhida abaixo vale "
                            "para todas.")
                 escolhidos = set(ids)
@@ -4323,17 +4341,8 @@ def pagina_categorizar():
             colunas[n % len(colunas)].button(visual.rotulo(c["nome"]), key=f"pend_{c['id']}", width="stretch",
                                              on_click=guardar, args=(c["id"], c["nome"]))
         c1, c2 = st.columns([1, 1])
-        with c1.popover("➕ Criar categoria", width="stretch"):
-            with st.form("pend_nova", clear_on_submit=True):
-                novo = maiuscula(st.text_input("Nome da categoria nova").strip())
-                if st.form_submit_button("Criar e usar", type="primary") and novo:
-                    existente = next((c for c in opcoes if c["nome"].lower() == novo.lower()), None)
-                    if not existente:
-                        b.criar_categoria(novo, g["tipo"])
-                    cid = existente["id"] if existente else next(
-                        c["id"] for c in b.listar_categorias(g["tipo"]) if c["nome"] == novo)
-                    guardar(cid, novo)
-                    st.rerun()
+        with c1:
+            botao_criar_categoria("pend", g["tipo"], lambda cid, nome, _: guardar(cid, nome), width="stretch")
         if c2.button("⏭️ Pular este", width="stretch"):
             marca = (g["tipo"], g["chave"])
             if marca in pulados:
@@ -4671,6 +4680,9 @@ def _avisos_menu():
 
 
 sincronizar_ao_abrir()
+if _nova := st.session_state.pop("_apos_categoria", None):
+    _nova[0](*_nova[1:])
+    _limpar_caches()
 _n_outras, _estouro = _avisos_menu()
 visual.definir_escolhidos(banco().icones_categorias())
 insights.definir_apelidos(banco().nomes_parecidos()[0])

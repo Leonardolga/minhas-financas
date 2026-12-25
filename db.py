@@ -142,6 +142,9 @@ class Banco:
             if self._cifrado.exists():
                 self._mem.deserialize(cofre.decifrar(self._cifrado.read_bytes(), chave))
         self._criar_tabelas()
+        import sincronia
+        with self._conexao() as con:
+            sincronia.consertar_gatilhos(con)
         if chave:
             self._salvar_cifrado()
 

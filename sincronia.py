@@ -27,6 +27,13 @@ def pendente(con):
     return con.execute("SELECT 1 FROM alteracoes LIMIT 1").fetchone() is not None
 
 
+def consertar_gatilhos(con):
+    """Troca os gatilhos das versões 1.60 a 1.63 (davam erro ao gravar) assim que o banco é aberto."""
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND (name LIKE 'sinc!_%' ESCAPE '!'"
+                   " OR name LIKE 's2!_%' ESCAPE '!')").fetchone():
+        preparar(con)
+
+
 def preparar(con):
     """Anota a hora de cada mudança, para saber qual é a mais recente quando os dois lados mexem no mesmo."""
     con.execute("CREATE TABLE IF NOT EXISTS alteracoes (tabela TEXT, linha INTEGER, quando TEXT,"
@@ -39,8 +46,12 @@ def preparar(con):
                 ("ins", "INSERT", novo, t, "NEW.rowid"), ("upd", "UPDATE", novo, t, "NEW.rowid"),
                 ("del", "DELETE", velho, "!apagou " + t, "OLD.rowid")):
             con.execute(f"DROP TRIGGER IF EXISTS sinc_{t}_{'insert' if nome == 'ins' else 'update'}")
-            con.execute(f"CREATE TRIGGER IF NOT EXISTS s2_{t}_{nome} AFTER {evento} ON {t}{quando} BEGIN"
-                        f" INSERT OR REPLACE INTO alteracoes VALUES ('{tabela}', {linha}, datetime('now')); END")
+            con.execute(f"DROP TRIGGER IF EXISTS s2_{t}_{nome}")
+            # Sem "OR REPLACE": dentro do gatilho vale a regra de conflito do comando de fora (um "ON CONFLICT DO
+            # UPDATE" fazia a gravação falhar). Apagar e inserir funciona com qualquer comando.
+            con.execute(f"CREATE TRIGGER IF NOT EXISTS s3_{t}_{nome} AFTER {evento} ON {t}{quando} BEGIN"
+                        f" DELETE FROM alteracoes WHERE tabela = '{tabela}' AND linha = {linha};"
+                        f" INSERT INTO alteracoes VALUES ('{tabela}', {linha}, datetime('now')); END")
 
 
 # ---------- no computador: o arquivo na pasta do Drive e a cópia de antes ----------

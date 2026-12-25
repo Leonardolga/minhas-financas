@@ -298,7 +298,7 @@ Widget criarNaLista(BuildContext c, [Object valor = novaCategoria]) => ListTile(
 
 /// Pede o nome (e o emoji) e devolve o id da categoria; se o nome já existe, usa a que existe.
 Future<int?> criarNaHora(BuildContext context, Banco banco, String tipo) async {
-  final r = await pedirCategoria(context, 'Nova categoria');
+  final r = await pedirCategoria(context, 'Criar categoria nova');
   if (r == null || r.$1.trim().isEmpty) return null;
   final igual = (await banco.categorias(tipo)).where((c) => c.nome.toLowerCase() == r.$1.trim().toLowerCase()).firstOrNull;
   return igual?.id ?? await banco.criarCategoria(r.$1, tipo, icone: r.$2);

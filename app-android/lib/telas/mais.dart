@@ -72,7 +72,7 @@ class TelaMais extends StatelessWidget {
       grupo('Trazer dados'),
       item(Icons.upload_file, 'Importar extrato ou fatura', 'OFX, CSV ou PDF do banco',
           () => abrir(TelaImportar(estado: e), '')),
-      item(Icons.sync, 'Sincronizar com o computador', 'Pelo arquivo no seu Google Drive',
+      item(Icons.sync, 'Sincronizar com o computador', 'Sozinho, pelo seu Google Drive',
           () => abrir(const TelaSincronizar(), '')),
       grupo('Organizar'),
       item(Icons.label_outline, 'Categorizar pendentes', 'O que ficou sem categoria, um grupo de cada vez',

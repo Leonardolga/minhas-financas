@@ -2,56 +2,44 @@ package br.minhasfinancas.minhas_financas
 
 import android.app.Activity
 import android.content.Intent
-import android.net.Uri
-import android.provider.OpenableColumns
+import com.google.android.gms.auth.api.identity.AuthorizationRequest
+import com.google.android.gms.auth.api.identity.Identity
+import com.google.android.gms.common.api.Scope
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import kotlin.concurrent.thread
 
-/** Além do Flutter: escolher o arquivo de sincronização (ex.: no Drive) e poder gravar nele depois. */
+/** Além do Flutter: pedir à pessoa o acesso ao Drive dela (só os arquivos que o próprio app criar). */
 class MainActivity : FlutterFragmentActivity() {
     private var esperando: MethodChannel.Result? = null
-    private val pedido = 7301
+    private val pedido = 7302
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "minhasfinancas/arquivo").setMethodCallHandler { call, result ->
-            when (call.method) {
-                "escolher" -> {
-                    esperando?.success(null)
-                    esperando = result
-                    val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-                    intent.addCategory(Intent.CATEGORY_OPENABLE)
-                    intent.type = "*/*"
-                    intent.addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-                    )
-                    startActivityForResult(intent, pedido)
-                }
-                "ler" -> emSegundoPlano(result) {
-                    contentResolver.openInputStream(Uri.parse(call.argument<String>("uri")))!!.use { it.readBytes() }
-                }
-                "gravar" -> emSegundoPlano(result) {
-                    val bytes = call.argument<ByteArray>("bytes")!!
-                    contentResolver.openOutputStream(Uri.parse(call.argument<String>("uri")), "wt")!!.use { it.write(bytes) }
-                    true
-                }
-                else -> result.notImplemented()
-            }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "minhasfinancas/google").setMethodCallHandler { call, result ->
+            if (call.method == "token") token(call.argument<Boolean>("interativo") == true, result)
+            else result.notImplemented()
         }
     }
 
-    private fun emSegundoPlano(result: MethodChannel.Result, f: () -> Any) {
-        thread {
-            try {
-                val r = f()
-                runOnUiThread { result.success(r) }
-            } catch (e: Exception) {
-                runOnUiThread { result.error("arquivo", e.message, null) }
+    private fun token(interativo: Boolean, result: MethodChannel.Result) {
+        val pedidoDeAcesso = AuthorizationRequest.builder()
+            .setRequestedScopes(listOf(Scope("https://www.googleapis.com/auth/drive.file")))
+            .build()
+        Identity.getAuthorizationClient(this).authorize(pedidoDeAcesso)
+            .addOnSuccessListener { r ->
+                val tela = r.pendingIntent
+                if (!r.hasResolution()) {
+                    result.success(r.accessToken)
+                } else if (!interativo || tela == null) {
+                    result.success(null)
+                } else {
+                    esperando?.success(null)
+                    esperando = result
+                    startIntentSenderForResult(tela.intentSender, pedido, null, 0, 0, 0)
+                }
             }
-        }
+            .addOnFailureListener { e -> result.error("google", e.message, null) }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -61,22 +49,14 @@ class MainActivity : FlutterFragmentActivity() {
         }
         val result = esperando ?: return
         esperando = null
-        val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null) {
+        if (resultCode != Activity.RESULT_OK) {
             result.success(null)
             return
         }
         try {
-            contentResolver.takePersistableUriPermission(
-                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        } catch (e: SecurityException) {
-            // o provedor não deixa guardar a permissão: vale enquanto o app estiver aberto
+            result.success(Identity.getAuthorizationClient(this).getAuthorizationResultFromIntent(data).accessToken)
+        } catch (e: Exception) {
+            result.error("google", e.message, null)
         }
-        var nome = uri.lastPathSegment ?: ""
-        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-            if (it.moveToFirst()) nome = it.getString(0) ?: nome
-        }
-        result.success(mapOf("uri" to uri.toString(), "nome" to nome))
     }
 }

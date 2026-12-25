@@ -1,17 +1,12 @@
-import 'dart:io';
-
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
-import '../copia.dart';
+import '../drive.dart';
 import '../estado.dart';
-import '../sincronia.dart';
+import '../perfis.dart';
 import 'comum.dart';
 
-const _canal = MethodChannel('minhasfinancas/arquivo');
-
-/// Junta os dados do celular com os do computador pelo arquivo guardado no Google Drive.
+/// Ligar a sincronização com o computador: entrar com o Google uma vez e escolher a senha do arquivo.
 class TelaSincronizar extends StatefulWidget {
   const TelaSincronizar({super.key});
   @override
@@ -20,141 +15,132 @@ class TelaSincronizar extends StatefulWidget {
 
 class _TelaSincronizarState extends State<TelaSincronizar> {
   final _senha = TextEditingController();
-  String? _uri, _nome, _aviso;
-  bool _erro = false, _ocupado = false, _carregado = false, _temCopia = false;
+  String? _aviso;
+  bool _ligada = false, _ocupado = false, _carregado = false;
 
-  File _copia(Banco b) => File('${b.db.path}.antes-sinc');
-  File _anterior(Banco b) => File('${b.db.path}.antes-sinc.mfsync');
-
-  Future<void> _carregar(Banco b) async {
+  Future<void> _carregar(Estado e) async {
     _carregado = true;
-    _uri = await b.config('sinc_uri');
-    _nome = await b.config('sinc_nome');
-    _senha.text = await b.config('sinc_senha') ?? '';
-    _temCopia = await _copia(b).exists();
+    _senha.text = await e.banco.config('sinc_senha') ?? '';
+    _ligada = await e.sinc.ligada();
     if (mounted) setState(() {});
   }
 
-  void _dizer(String texto, {bool erro = false}) => setState(() {
-        _aviso = texto;
-        _erro = erro;
-      });
+  /// Se não há arquivo com o nome deste perfil mas há outros, a pessoa escolhe (nunca misturar sozinho).
+  Future<String?> _qualArquivo(Nuvem drive) async {
+    final meu = nomeDoArquivo(perfilAtual.value.nome);
+    final nomes = {for (final a in await drive.listar()) a.nome};
+    if (nomes.isEmpty || nomes.contains(meu)) return meu;
+    if (!mounted) return null;
+    String curto(String n) => n.replaceFirst('$prefixoArquivo - ', '').replaceFirst('.mfsync', '');
+    return showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(title: const Text('Quais dados são os seus?'), children: [
+        for (final n in nomes)
+          SimpleDialogOption(onPressed: () => Navigator.pop(c, n), child: Text('Juntar com o perfil "${curto(n)}"')),
+        SimpleDialogOption(onPressed: () => Navigator.pop(c, meu), child: const Text('Nenhum: começar um novo')),
+      ]),
+    );
+  }
 
-  Future<void> _escolher(Banco b) async {
-    final r = await _canal.invokeMapMethod<String, String>('escolher');
-    if (r == null) return;
-    await b.definirConfig('sinc_uri', r['uri']!);
-    await b.definirConfig('sinc_nome', r['nome']!);
+  Future<void> _entrar(Estado e) async {
+    final Banco b = e.banco;
+    final senha = _senha.text;
+    if (senha.length < 6) {
+      setState(() => _aviso = 'Use uma senha com pelo menos 6 caracteres (a mesma do computador).');
+      return;
+    }
     setState(() {
-      _uri = r['uri'];
-      _nome = r['nome'];
+      _ocupado = true;
       _aviso = null;
     });
-  }
-
-  Future<void> _sincronizar(Estado e) async {
-    final b = e.banco;
-    final senha = _senha.text;
-    if (senha.length < 6) return _dizer('Digite a senha do arquivo (a mesma do computador).', erro: true);
-    setState(() => _ocupado = true);
     try {
-      final antigo = await _canal.invokeMethod<Uint8List>('ler', {'uri': _uri});
-      await _copia(b).writeAsBytes(await cifrar(await exportar(b.db), senha), flush: true);
-      await _anterior(b).writeAsBytes(antigo!, flush: true);
-      final (novo, r) = await sincronizar(b.db, antigo, senha);
-      await _canal.invokeMethod('gravar', {'uri': _uri, 'bytes': novo});
+      final drive = await abrirDrive(interativo: true);
+      final arquivo = await _qualArquivo(drive);
+      if (arquivo == null) return;
+      await b.definirConfig('sinc_arquivo', arquivo);
       await b.definirConfig('sinc_senha', senha);
-      await b.carregarIcones();
-      _temCopia = true;
-      final u = await b.ultimoMesComDados();
-      if (u != null && r.recebido.novos > 0) e.irPara(u.$1, u.$2);
-      e.mudou();
-      _dizer('Sincronizado. Chegou neste celular: ${r.recebido.texto}. Foi para o arquivo: ${r.enviado.texto}.');
-    } on SenhaErrada {
-      _dizer('Senha errada. Use a mesma senha do computador.', erro: true);
-    } on FormatException catch (x) {
-      _dizer(x.message, erro: true);
-    } on PlatformException {
-      _dizer('Não consegui abrir o arquivo. Confira a internet e escolha o arquivo de novo.', erro: true);
-    } catch (x) {
-      _dizer('Não deu para sincronizar: $x', erro: true);
+      await b.definirConfig('sinc_google', '1');
+      _ligada = true;
+      await e.sinc.iniciar();
+    } on FalhaSinc catch (x) {
+      _aviso = x.texto;
     } finally {
       if (mounted) setState(() => _ocupado = false);
     }
   }
 
-  Future<void> _desfazer(Estado e) async {
-    final b = e.banco;
-    final senha = await b.config('sinc_senha');
-    if (senha == null) return;
-    setState(() => _ocupado = true);
-    try {
-      await restaurar(b.db, await decifrar(await _copia(b).readAsBytes(), senha));
-      await _canal.invokeMethod('gravar', {'uri': _uri, 'bytes': await _anterior(b).readAsBytes()});
-      await _copia(b).delete();
-      _temCopia = false;
-      await b.carregarIcones();
-      e.mudou();
-      _dizer('Voltou a como estava antes da última sincronização.');
-    } catch (x) {
-      _dizer('Não deu para desfazer: $x', erro: true);
-    } finally {
-      if (mounted) setState(() => _ocupado = false);
-    }
+  Future<void> _desligar(Estado e) async {
+    e.sinc.parar();
+    await e.banco.definirConfig('sinc_google', '');
+    if (mounted) setState(() => _ligada = false);
+  }
+
+  Future<void> _trocarSenha(Estado e) async {
+    if (_senha.text.length < 6) return;
+    await e.banco.definirConfig('sinc_senha', _senha.text);
+    await e.sinc.agora();
   }
 
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
-    if (!_carregado) _carregar(e.banco);
+    if (!_carregado) _carregar(e);
     final tema = Theme.of(context);
+    final rodando = const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2));
     return Scaffold(
       appBar: AppBar(title: const Text('Sincronizar')),
       body: Legivel(
-        child: ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Junta os dados deste celular com os do computador. O que for novo num aparece no outro; '
-              'se o mesmo item mudar nos dois, vale a mudança mais recente.'),
-          const SizedBox(height: 16),
-          if (_uri == null)
-            const Text('1. No computador, toque em "Sincronizar" primeiro.\n'
-                '2. Aqui, toque em "Escolher o arquivo", abra o menu, entre em "Drive" e escolha o arquivo '
-                '"Sincronizacao Minhas Financas".')
-          else
-            Text('Arquivo: $_nome'),
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _ocupado ? null : () => _escolher(e.banco),
-            icon: const Icon(Icons.folder_open),
-            label: Text(_uri == null ? 'Escolher o arquivo' : 'Trocar o arquivo'),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _senha,
-            obscureText: true,
-            decoration: const InputDecoration(
-                labelText: 'Senha do arquivo', helperText: 'A mesma do computador', border: OutlineInputBorder()),
-          ),
-          const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _uri == null || _ocupado ? null : () => _sincronizar(e),
-            icon: _ocupado
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.sync),
-            label: Text(_ocupado ? 'Sincronizando...' : 'Sincronizar'),
-          ),
-          if (_aviso != null) ...[
+        child: ListenableBuilder(
+          listenable: e.sinc,
+          builder: (context, _) => ListView(padding: const EdgeInsets.all(16), children: [
+            const Text('Entre com o Google uma vez. Depois o celular e o computador se atualizam sozinhos, ao abrir '
+                'e depois de cada mudança. Os dados vão num arquivo trancado com a sua senha, numa pasta '
+                '"Minhas Finanças" do seu Drive, e o app não enxerga os seus outros arquivos.'),
             const SizedBox(height: 16),
-            Text(_aviso!, style: TextStyle(color: _erro ? tema.colorScheme.error : tema.colorScheme.primary)),
-          ],
-          if (_temCopia) ...[
-            const SizedBox(height: 16),
-            TextButton.icon(
-              onPressed: _ocupado ? null : () => _desfazer(e),
-              icon: const Icon(Icons.undo),
-              label: const Text('Desfazer a última sincronização'),
+            if (_ligada) ...[
+              Text(
+                e.sinc.ocupada
+                    ? 'Sincronizando...'
+                    : e.sinc.erro.isNotEmpty
+                        ? e.sinc.erro
+                        : e.sinc.quando == null
+                            ? 'Ligado.'
+                            : 'Ligado. Sincronizado às ${TimeOfDay.fromDateTime(e.sinc.quando!).format(context)}.',
+                style: tema.textTheme.titleMedium?.copyWith(
+                    color: e.sinc.erro.isEmpty ? tema.colorScheme.primary : tema.colorScheme.error),
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: e.sinc.ocupada ? null : e.sinc.agora,
+                icon: e.sinc.ocupada ? rodando : const Icon(Icons.sync),
+                label: const Text('Sincronizar agora'),
+              ),
+              const SizedBox(height: 16),
+            ],
+            TextField(
+              controller: _senha,
+              obscureText: true,
+              decoration: const InputDecoration(
+                  labelText: 'Senha do arquivo',
+                  helperText: 'A mesma no computador',
+                  border: OutlineInputBorder()),
             ),
-          ],
-        ]),
+            const SizedBox(height: 12),
+            if (_ligada) ...[
+              OutlinedButton(onPressed: () => _trocarSenha(e), child: const Text('Salvar a senha')),
+              TextButton(onPressed: () => _desligar(e), child: const Text('Desligar neste celular')),
+            ] else
+              FilledButton.icon(
+                onPressed: _ocupado ? null : () => _entrar(e),
+                icon: _ocupado ? rodando : const Icon(Icons.login),
+                label: const Text('Entrar com o Google'),
+              ),
+            if (_aviso != null) ...[
+              const SizedBox(height: 16),
+              Text(_aviso!, style: TextStyle(color: tema.colorScheme.error)),
+            ],
+          ]),
+        ),
       ),
     );
   }

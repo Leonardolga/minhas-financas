@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
+import '../insights.dart' show excecao;
 import 'categorias.dart' show criarNaHora;
 import 'comum.dart';
 
@@ -20,6 +21,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
   (String, String, FeitoPendente)? _ultimo; // (nome, categoria, o que desfazer)
   bool _pix = false, _ocupado = false;
   int? _empresa;
+  int? _fixa; // frequência escolhida para o grupo na tela (null = o app decide)
 
   GrupoPendente? get _atual {
     final g = _grupos;
@@ -42,7 +44,8 @@ class _TelaPendentesState extends State<TelaPendentes> {
 
   Future<void> _guardar(Estado e, GrupoPendente g, int categoria) async {
     setState(() => _ocupado = true);
-    final feito = await e.banco.categorizarPendente(g, categoria);
+    final feito = await e.banco.categorizarPendente(g, categoria, fixa: _fixa);
+    _fixa = null;
     final nome = (await e.banco.categorias(g.tipo)).firstWhere((c) => c.id == categoria).nome;
     _ultimo = (g.nome, nome, feito);
     e.mudou();
@@ -96,6 +99,23 @@ class _TelaPendentesState extends State<TelaPendentes> {
                   Text(g.descricoes.take(3).join(' · '),
                       maxLines: 3, overflow: TextOverflow.ellipsis, style: tema.bodySmall),
                   const SizedBox(height: 12),
+                  if (g.tipo == 'saida' && g.linhas.any((l) => l.$1 == 'lancamentos')) ...[
+                    Text('Esse gasto é:', style: tema.titleMedium),
+                    Wrap(spacing: 8, runSpacing: 4, children: [
+                      for (final (valor, nome) in const [
+                        (null, 'O app decide'),
+                        (1, 'Todo mês'),
+                        (0, 'Dia a dia'),
+                        (excecao, 'Só desta vez'),
+                      ])
+                        ChoiceChip(
+                          label: Text(nome),
+                          selected: _fixa == valor,
+                          onSelected: _ocupado ? null : (_) => setState(() => _fixa = valor),
+                        ),
+                    ]),
+                    const SizedBox(height: 12),
+                  ],
                   if (sugerida != null)
                     FilledButton(
                       onPressed: _ocupado ? null : () => _guardar(e, g, sugerida.id),
@@ -130,6 +150,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                           ? null
                           : () {
                               setState(() => _ocupado = true);
+                              _fixa = null;
                               _pulados
                                 ..remove((g.tipo, g.chave))
                                 ..add((g.tipo, g.chave));
@@ -146,6 +167,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                       ? null
                       : (v) {
                           setState(() {
+                            _fixa = null;
                             _pix = v;
                             _ocupado = true;
                           });

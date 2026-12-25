@@ -4235,6 +4235,9 @@ def pagina_sincronizar():
                 st.rerun()
 
 
+FREQUENCIAS = {"Deixar o app decidir": None, "Todo mês": 1, "Dia a dia": 0, "Só desta vez": calendario.EXCECAO}
+
+
 def pagina_categorizar():
     b = banco()
     cabecalho("categorizar", "Categorizar pendentes")
@@ -4261,8 +4264,14 @@ def pagina_categorizar():
     st.progress(max(0.0, min(1.0, 1 - falta / total)) if total else 1.0,
                 text=f"Faltam {falta} lançamentos em {len(grupos)} grupos")
 
+    # frequência: só para saídas do extrato (compra de fatura não guarda essa marca)
+    com_frequencia = g["tipo"] == "saida" and any(t == "lancamentos" for t, _ in g["linhas"])
+    chave_freq = f"pend_freq_{g['chave']}"
+
     def guardar(categoria_id, nome_cat):
-        feitos.append((g["nome"], nome_cat, b.categorizar_pendente(g, categoria_id)))
+        fixa = FREQUENCIAS.get(st.session_state.get(chave_freq)) if com_frequencia else None
+        st.session_state.pop(chave_freq, None)
+        feitos.append((g["nome"], nome_cat, b.categorizar_pendente(g, categoria_id, fixa)))
         del feitos[:-20]
         _limpar_caches()
 
@@ -4277,6 +4286,10 @@ def pagina_categorizar():
         palpite = g["palpite"] or dicas.pistas(g["descricao"], g["total"] / g["vezes"], None,
                                                {c["nome"] for c in opcoes})[0]
         sugerida = next((c for c in opcoes if c["nome"] == palpite), None)
+        if com_frequencia:
+            st.radio("**Esse gasto é:**", list(FREQUENCIAS), horizontal=True, key=chave_freq,
+                     help="Todo mês: conta fixa, a previsão espera que venha de novo. Dia a dia: compra fora da "
+                          "rotina. Só desta vez: fica nos totais, mas fora das previsões.")
         if sugerida:
             st.button(f"Sim, é {visual.rotulo(sugerida['nome'])}", type="primary", key="pend_sugerida",
                       on_click=guardar, args=(sugerida["id"], sugerida["nome"]))

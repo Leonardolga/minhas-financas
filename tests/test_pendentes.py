@@ -22,3 +22,17 @@ def test_pendentes_agrupa_categoriza_aprende_e_desfaz(tmp_path):
     b.desfazer_pendente(feito)
     assert [g["vezes"] for g in b.pendentes()] == [3, 1]
     assert b.sugerir_categorias([("COMPRA DEBITO QUIOSQUE INVENTADO", "saida")]) != [lazer]
+
+
+def test_pendentes_guarda_a_frequencia_e_desfaz(tmp_path):
+    b = Banco(tmp_path / "f.db")
+    for dia in (1, 2):
+        _lanc(b, dia, "COMPRA DEBITO QUIOSQUE INVENTADO", 10)
+    lazer = next(c["id"] for c in b.listar_categorias("saida") if c["nome"] == "Lazer")
+    marcas = lambda: [l["fixa"] for l in b.listar_lancamentos()]
+    feito = b.categorizar_pendente(b.pendentes()[0], lazer, 0)
+    assert marcas() == [0, 0]
+    b.desfazer_pendente(feito)
+    assert marcas() == [None, None]
+    b.categorizar_pendente(b.pendentes()[0], lazer)
+    assert marcas() == [None, None]

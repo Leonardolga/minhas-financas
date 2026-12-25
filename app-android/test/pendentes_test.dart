@@ -19,5 +19,12 @@ void main() {
     expect(await b.categoriaPara('QUIOSQUE INVENTADO', 'saida'), cats['Lazer']);
     await b.desfazerPendente(feito);
     expect((await b.pendentes()).map((x) => x.vezes).toList(), [2, 1]);
+
+    // a frequência escolhida vai para os lançamentos e o desfazer volta
+    Future<List<Object?>> marcas() async => [for (final r in await b.db.query('lancamentos', orderBy: 'id')) r['fixa']];
+    final marcado = await b.categorizarPendente((await b.pendentes()).first, cats['Lazer']!, fixa: 0);
+    expect(await marcas(), [0, 0, null]);
+    await b.desfazerPendente(marcado);
+    expect(await marcas(), [null, null, null]);
   });
 }

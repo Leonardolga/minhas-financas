@@ -176,6 +176,7 @@ class GrupoPendente {
 class FeitoPendente {
   final linhas = <(String, int, int)>[]; // (tabela, id, categoria de antes)
   final regras = <String, List<Map<String, Object?>>>{};
+  final fixas = <(int, int?)>[]; // (id, marca de antes)
 }
 
 class Iguais {
@@ -587,13 +588,20 @@ class Banco {
   }
 
   /// Põe o grupo na categoria e aprende para as próximas importações.
-  Future<FeitoPendente> categorizarPendente(GrupoPendente g, int categoria) async {
+  /// [fixa]: a frequência que a pessoa disse (1 todo mês, 0 dia a dia, 2 só desta vez; null não mexe).
+  /// Vale para as saídas do extrato; item de fatura não guarda essa marca.
+  Future<FeitoPendente> categorizarPendente(GrupoPendente g, int categoria, {int? fixa}) async {
     final feito = FeitoPendente();
     for (final (tabela, id) in g.linhas) {
       final r = await db.query(tabela, columns: ['categoria_id'], where: 'id = ?', whereArgs: [id]);
       if (r.isEmpty) continue;
       feito.linhas.add((tabela, id, r.first['categoria_id'] as int));
       await db.update(tabela, {'categoria_id': categoria}, where: 'id = ?', whereArgs: [id]);
+      if (fixa != null && tabela == 'lancamentos' && g.tipo == 'saida') {
+        final antes = await db.query(tabela, columns: ['fixa'], where: 'id = ?', whereArgs: [id]);
+        feito.fixas.add((id, antes.first['fixa'] as int?));
+        await db.update(tabela, {'fixa': fixa}, where: 'id = ?', whereArgs: [id]);
+      }
     }
     for (final d in g.descricoes) {
       final padrao = normalizar(d.replaceAll(RegExp(r'\d+'), ' '));
@@ -604,6 +612,9 @@ class Banco {
   }
 
   Future<void> desfazerPendente(FeitoPendente feito) async {
+    for (final (id, antes) in feito.fixas) {
+      await db.update('lancamentos', {'fixa': antes}, where: 'id = ?', whereArgs: [id]);
+    }
     for (final (tabela, id, cat) in feito.linhas) {
       await db.update(tabela, {'categoria_id': cat}, where: 'id = ?', whereArgs: [id]);
     }

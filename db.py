@@ -1614,20 +1614,26 @@ class Banco:
         saida.sort(key=lambda g: (-g["vezes"], -g["total"], g["nome"]))
         return saida
 
-    def categorizar_pendente(self, grupo, categoria_id):
-        """Põe o grupo na categoria e aprende para as próximas importações. Devolve o que dá para desfazer."""
+    def categorizar_pendente(self, grupo, categoria_id, fixa=None):
+        """Põe o grupo na categoria e aprende para as próximas importações. Devolve o que dá para desfazer.
+        fixa: a frequência que a pessoa disse (1 todo mês, 0 dia a dia, 2 só desta vez; None não mexe).
+        Vale para as saídas do extrato; item de fatura não guarda essa marca."""
         from importador import normalizar
 
         with self._conexao() as con:
             r = con.execute("SELECT tipo FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
             if not r or r[0] != grupo["tipo"]:
                 raise ValueError("Escolha uma categoria do mesmo tipo.")
-            feito = {"linhas": [], "regras": []}
+            feito = {"linhas": [], "regras": [], "fixas": []}
             for tabela, i in grupo["linhas"]:
                 antiga = con.execute(f"SELECT categoria_id FROM {tabela} WHERE id = ?", (i,)).fetchone()
                 if antiga:
                     feito["linhas"].append((tabela, i, antiga[0]))
                     con.execute(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?", (categoria_id, i))
+                    if fixa is not None and tabela == "lancamentos" and grupo["tipo"] == "saida":
+                        antes = con.execute("SELECT fixa FROM lancamentos WHERE id = ?", (i,)).fetchone()[0]
+                        feito["fixas"].append((i, antes))
+                        con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (fixa, i))
             for padrao in {normalizar(d) for d in grupo["descricoes"]} - {""}:
                 antes = con.execute("SELECT categoria_id, automatica FROM regras WHERE padrao = ?", (padrao,)).fetchone()
                 feito["regras"].append((padrao, tuple(antes) if antes else None))
@@ -1637,6 +1643,8 @@ class Banco:
 
     def desfazer_pendente(self, feito):
         with self._conexao() as con:
+            for i, antes in feito.get("fixas", []):
+                con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (antes, i))
             for tabela, i, cat in feito["linhas"]:
                 con.execute(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?", (cat, i))
             for padrao, antes in feito["regras"]:

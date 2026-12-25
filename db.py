@@ -1546,6 +1546,11 @@ class Banco:
                 con.execute("UPDATE lancamentos SET pessoa = ? WHERE id = ?",
                             (pessoa.strip() or None, lancamento_id))
 
+    def definir_fixa_lancamentos(self, ids, fixa):
+        """A resposta de "Esse gasto é" para vários de uma vez (vazio = o app decide)."""
+        with self._conexao() as con:
+            con.executemany("UPDATE lancamentos SET fixa = ? WHERE id = ?", [(fixa, int(i)) for i in ids])
+
     def marcar_excecao(self, ids, excecao):
         """Foi exceção: continua nos totais, mas não entra nas projeções dos próximos meses."""
         with self._conexao() as con:

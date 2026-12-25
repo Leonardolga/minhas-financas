@@ -4,8 +4,9 @@ import '../banco.dart';
 import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
+import '../insights.dart' show frequencias;
 import '../regras.dart';
-import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
+import 'categorias.dart' show criarNaHora, novaCategoria;
 import 'comum.dart';
 import 'pendentes.dart';
 import 'editar.dart';
@@ -168,67 +169,101 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
             }));
   }
 
-  Future<void> _trocarCategoria(Estado e, List<Lancamento> lista) async {
+  /// O lápis com lançamentos marcados: um abre a edição dele; vários mudam juntos numa janela.
+  Future<void> _editarMarcados(Estado e, List<Lancamento> lista) async {
     final sel = lista.where((l) => _marcados.contains(l.id)).toList();
-    final tipos = sel.map((l) => l.tipo).toSet();
-    if (tipos.length > 1) {
-      return avisar(context, 'Marque só saídas ou só entradas para trocar a categoria juntas.');
+    if (sel.isEmpty) return;
+    if (sel.length == 1) {
+      setState(_marcados.clear);
+      return abrirEditor(context, e, sel.single);
     }
-    final cats = await e.banco.categorias(tipos.single);
+    // com entradas e saídas marcadas, só as saídas mudam de categoria (como no PC)
+    final tipo = sel.any((l) => l.tipo == 'saida') ? 'saida' : 'entrada';
+    final doTipo = sel.where((l) => l.tipo == tipo).toList();
+    var cats = await e.banco.categorias(tipo);
     if (!mounted) return;
+    int? categoria;
+    var freq = -1; // posição em [frequencias]; -1 = não mudar
     var lembrar = false;
-    var escolhida = await showModalBottomSheet<Categoria>(
+    final ok = await showDialog<bool>(
         context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
         builder: (c) => StatefulBuilder(
-              builder: (c, set) => DraggableScrollableSheet(
-                expand: false,
-                initialChildSize: 0.75,
-                builder: (c, sc) => ListView(controller: sc, children: [
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text('Nova categoria para ${qtd(sel.length, 'lançamento')}',
-                        style: Theme.of(c).textTheme.titleMedium),
+              builder: (c, set) => AlertDialog(
+                scrollable: true,
+                title: Text('Editar ${qtd(sel.length, 'lançamento')}'),
+                content: Column(mainAxisSize: MainAxisSize.min, children: [
+                  DropdownButtonFormField<int?>(
+                    key: ValueKey('$categoria-${cats.length}'),
+                    initialValue: categoria,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Categoria', border: OutlineInputBorder()),
+                    items: [
+                      const DropdownMenuItem<int?>(value: null, child: Text('Não mudar')),
+                      const DropdownMenuItem<int?>(value: novaCategoria, child: Text('➕  Criar categoria nova')),
+                      for (final x in cats) DropdownMenuItem<int?>(value: x.id, child: Text('${x.icone}  ${x.nome}')),
+                    ],
+                    onChanged: (v) async {
+                      if (v != novaCategoria) return set(() => categoria = v);
+                      final id = await criarNaHora(c, e.banco, tipo);
+                      final novas = await e.banco.categorias(tipo);
+                      if (c.mounted) {
+                        set(() {
+                          cats = novas;
+                          categoria = id ?? categoria;
+                        });
+                      }
+                    },
+                  ),
+                  if (doTipo.length < sel.length)
+                    Text('A categoria muda só nas ${qtd(doTipo.length, 'saída')}.',
+                        style: Theme.of(c).textTheme.bodySmall),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<int>(
+                    initialValue: freq,
+                    isExpanded: true,
+                    decoration: InputDecoration(
+                        labelText: tipo == 'entrada' ? 'Essa entrada é' : 'Esse gasto é',
+                        border: const OutlineInputBorder()),
+                    items: [
+                      const DropdownMenuItem(value: -1, child: Text('Não mudar')),
+                      for (final (i, (_, nome)) in frequencias.indexed) DropdownMenuItem(value: i, child: Text(nome)),
+                    ],
+                    onChanged: (v) => set(() => freq = v!),
                   ),
                   SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
                     value: lembrar,
                     onChanged: (v) => set(() => lembrar = v),
-                    title: const Text('Lembrar para as próximas importações'),
-                    subtitle: const Text('As mesmas descrições já vêm nesta categoria.'),
+                    title: const Text('Lembrar a categoria nas próximas importações'),
                   ),
-                  const Divider(),
-                  criarNaLista(c, const Categoria(novaCategoria, '', '')),
-                  for (final cat in cats)
-                    ListTile(
-                      leading: Text(cat.icone, style: const TextStyle(fontSize: 22)),
-                      title: Text(cat.nome),
-                      onTap: () => Navigator.pop(c, cat),
-                    ),
                 ]),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+                  FilledButton(
+                      onPressed: categoria == null && freq < 0 ? null : () => Navigator.pop(c, true),
+                      child: const Text('Salvar')),
+                ],
               ),
             ));
-    if (escolhida == null || !mounted) return;
-    if (escolhida.id == novaCategoria) {
-      final tipo = sel.first.tipo;
-      final id = await criarNaHora(context, e.banco, tipo);
-      if (id == null) return;
-      escolhida = (await e.banco.categorias(tipo)).firstWhere((c) => c.id == id);
-    }
-    await e.banco.mudarCategoria(sel.map((l) => l.id!).toList(), escolhida.id);
-    if (lembrar) {
-      for (final d in sel.map((l) => l.descricao).toSet()) {
-        await e.banco.aprenderRegra(d, escolhida.id);
+    if (ok != true || !mounted) return;
+    if (freq >= 0) await e.banco.definirFixa([for (final l in sel) l.id!], frequencias[freq].$1);
+    final nova = categoria;
+    if (nova != null) {
+      await e.banco.mudarCategoria([for (final l in doTipo) l.id!], nova);
+      if (lembrar) {
+        for (final d in doTipo.map((l) => l.descricao).toSet()) {
+          await e.banco.aprenderRegra(d, nova);
+        }
       }
-    }
-    for (final (d, t, de) in {for (final l in sel) (l.descricao, l.tipo, l.categoriaId)}) {
-      await e.banco.mudarIguais(d, t, de, escolhida.id, aprender: lembrar);
+      for (final (d, t, de) in {for (final l in doTipo) (l.descricao, l.tipo, l.categoriaId)}) {
+        await e.banco.mudarIguais(d, t, de, nova, aprender: lembrar);
+      }
     }
     setState(_marcados.clear);
     e.mudou();
     if (!mounted) return;
-    if (e.banco.iguaisFeitos.isEmpty) {
-      avisar(context, '${qtd(sel.length, 'lançamento')} agora em ${escolhida.nome}.');
+    if (nova == null || e.banco.iguaisFeitos.isEmpty) {
+      avisar(context, '${qtd(sel.length, 'lançamento')} atualizados.');
     } else {
       avisarIguais(ScaffoldMessenger.of(context), e.banco, e.mudou);
     }
@@ -285,9 +320,9 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                       icon: const Icon(Icons.select_all),
                       onPressed: () => setState(() => _marcados.addAll(lista.map((l) => l.id!)))),
                   TextButton.icon(
-                      onPressed: () => _trocarCategoria(e, lista),
-                      icon: const Icon(Icons.label_outline),
-                      label: const Text('Categoria')),
+                      onPressed: () => _editarMarcados(e, lista),
+                      icon: const Icon(Icons.edit_outlined),
+                      label: const Text('Editar')),
                   IconButton(
                       tooltip: 'Excluir', icon: const Icon(Icons.delete_outline), onPressed: () => _excluirMarcados(e)),
                 ]),

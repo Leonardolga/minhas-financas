@@ -1024,6 +1024,10 @@ class Banco {
       'UPDATE lancamentos SET categoria_id = ? WHERE id IN (${List.filled(ids.length, '?').join(',')})',
       [categoriaId, ...ids]);
 
+  /// A resposta de "Esse gasto é" para vários de uma vez (null = o app decide).
+  Future<void> definirFixa(List<int> ids, int? fixa) =>
+      db.update('lancamentos', {'fixa': fixa}, where: 'id IN (${ids.join(',')})');
+
   Future<void> excluirLancamentos(List<int> ids) =>
       db.rawDelete('DELETE FROM lancamentos WHERE id IN (${List.filled(ids.length, '?').join(',')})', ids);
 

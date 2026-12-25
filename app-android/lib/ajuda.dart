@@ -77,7 +77,7 @@ const perguntas = [
       'Nenhuma regra nem a lista de empresas reconheceu a descrição. Toque nele, escolha a categoria e ligue "Lembrar": da próxima vez '
           'já vem certo. Na importação, mudar um muda todos com a mesma descrição.'),
   ('Como mudo a categoria de vários de uma vez?',
-      'Em Lançamentos, segure o dedo num lançamento para marcar, toque nos outros e use "Categoria" no topo. '
+      'Em Lançamentos, segure o dedo num lançamento para marcar, toque nos outros e use "Editar" (o lápis) no topo para trocar a categoria ou dizer como é o gasto. '
           'Também dá para excluir vários juntos.'),
   ('Como vejo só uma categoria ou o ano todo?',
       'Em Lançamentos, toque em "Filtros", abaixo da busca: dá para ver só entradas ou saídas, o ano inteiro, uma categoria ou uma conta.'),

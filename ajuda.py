@@ -138,8 +138,7 @@ PAGINAS = {
     ]),
     "lancamentos": ("Todos os seus gastos e recebimentos. Aqui você busca, corrige e cadastra à mão.", [
         "**Clique na categoria** de uma linha para trocar na hora, ou criar uma nova na própria lista.",
-        "Marque o **✏️** da linha para editar ou excluir o lançamento.",
-        "**Marque várias linhas** (coluna ✔) para trocar a categoria de todas de uma vez.",
+        "**Marque na coluna ✔** e clique em **✏️ Editar**: com um abre o lançamento, com vários muda todos juntos.",
         "Use a **busca** para achar um gasto pelo nome, pessoa ou categoria.",
         "Em **⚙️ Mais filtros** dá para ver o **ano inteiro** ou buscar em todos os meses.",
         "Itens em **Outras** são os que o app não soube classificar: vale revisar.",
@@ -437,8 +436,8 @@ FAQ = [
      "ou **System** (segue o Windows). O app lembra a escolha neste navegador."),
     ("Categorias", "Dá para trocar a categoria de vários lançamentos de uma vez?",
      "Sim. Em **📒 Lançamentos**, marque os quadradinhos da coluna ✔ nas linhas que quer mudar (use a busca para "
-     "juntar parecidos, como \"99 RIDE\"). Embaixo da tabela, escolha a **nova categoria** e clique em **Aplicar**. "
-     "Marque **Lembrar nas próximas importações** para o app já acertar sozinho da próxima vez."),
+     "juntar parecidos, como \"99 RIDE\"). Clique em **✏️ Editar**, escolha a **categoria** e clique em **Salvar**. "
+     "O app lembra a escolha nas próximas importações."),
 ]
 
 

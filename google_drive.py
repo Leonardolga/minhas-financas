@@ -159,17 +159,18 @@ class Drive:
 def sincronizar_perfil(banco, perfil, senha, drive):
     """Baixa, junta e envia. Se o arquivo mudar no meio (o outro aparelho gravou), junta de novo."""
     nome = banco.obter_config("sinc_arquivo") or sincronia.nome_arquivo(perfil)
-    total = None
+    total = antes = None
     for _ in range(3):
         meta = drive.achar(nome)
         antigo = drive.baixar(meta["id"]) if meta else None
-        atual, copia = sincronia._copias(banco)
-        if antigo and atual.exists():
-            copia.write_bytes(atual.read_bytes())  # cópia de antes, para o caso de algo sair errado
+        atual = sincronia._copias(banco)[0]
+        if antigo and antes is None and atual.exists():
+            antes = atual.read_bytes()  # como estava, para poder desfazer
         with banco._conexao() as con:
             marca = sincronia.esquecer_se_restaurado(banco, con)
             novo, resumo = sincronia.sincronizar(con, antigo, senha)
         marca.unlink(missing_ok=True)
+        sincronia.guardar_antes(banco, antes, total or resumo)
         total = total or resumo
         agora = drive.achar(nome)
         if (agora or {}).get("version") != (meta or {}).get("version"):

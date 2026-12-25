@@ -227,3 +227,43 @@ def test_restaurar_backup_nao_e_desfeito_pela_sincronizacao(tmp_path):
     sincronia.no_computador(b, nuvem, "senha123")
     assert [l["descricao"] for l in b.listar_lancamentos()] == ["Mercado Teste"]
     assert not (caminho.parent / sincronia.MARCA_RESTAURADO).exists()
+
+
+def test_mesma_conta_com_nomes_diferentes_nao_duplica(tmp_path):
+    def aparelho(pasta, conta, banco, numero=None):
+        b = Banco(tmp_path / pasta / "f.db")
+        with b._conexao() as con:
+            cid = con.execute("INSERT INTO contas (nome, banco, numero) VALUES (?, ?, ?)",
+                              (conta, banco, numero or "")).lastrowid
+            cat = con.execute("SELECT id FROM categorias WHERE tipo = 'saida' LIMIT 1").fetchone()[0]
+        b.criar_lancamento(date(2026, 12, 1), "Mercado Teste", 50, "saida", cat, origem="ofx", conta_id=cid)
+        return b
+
+    pc, celular = aparelho("pc", "Itaú Ana", "Itaú", "111"), aparelho("cel", "Itau", "Itaú")
+    nuvem = tmp_path / "n.mfsync"
+    for b in (pc, celular, pc):
+        sincronia.no_computador(b, nuvem, "senha123")
+    for b in (pc, celular):
+        assert len(b.listar_lancamentos()) == 1
+        assert [c["nome"] for c in b.listar_contas()] == ["Itaú Ana"]
+
+    # números diferentes são contas diferentes, mesmo com um lançamento igual
+    um, outro = aparelho("um", "Conta A", "Itaú", "1"), aparelho("outro", "Conta B", "Itaú", "2")
+    nuvem2 = tmp_path / "n2.mfsync"
+    for b in (um, outro, um):
+        sincronia.no_computador(b, nuvem2, "senha123")
+    assert len(um.listar_lancamentos()) == 2
+
+
+def test_rodada_sem_novidade_nao_apaga_a_copia_de_desfazer(tmp_path):
+    pc, outro = Banco(tmp_path / "pc" / "f.db"), Banco(tmp_path / "cel" / "f.db")
+    nuvem = tmp_path / "n.mfsync"
+    sincronia.no_computador(pc, nuvem, "senha123")
+    sincronia.no_computador(outro, nuvem, "senha123")
+    cat = outro.listar_categorias("saida")[0]["id"]
+    outro.criar_lancamento(date(2026, 12, 1), "Do celular", 5, "saida", cat)
+    sincronia.no_computador(outro, nuvem, "senha123")
+    for _ in range(2):  # a segunda não traz nada
+        sincronia.no_computador(pc, nuvem, "senha123")
+    sincronia.desfazer(pc)
+    assert Banco(tmp_path / "pc" / "f.db").listar_lancamentos() == []

@@ -51,6 +51,30 @@ void main() {
     expect((await tudo(b)).length, 1);
   });
 
+  test('a mesma conta com nomes diferentes não duplica', () async {
+    Future<Banco> aparelho(String conta, String? numero) async {
+      final b = await novo();
+      final id = await b.salvarConta(Conta(nome: conta, banco: 'Itaú', numero: numero ?? ''));
+      await b.salvarLancamento(Lancamento(
+          data: DateTime(2026, 5, 2),
+          descricao: 'CINEMA',
+          valor: 10,
+          tipo: 'saida',
+          contaId: id,
+          categoriaId: (await b.categorias('saida')).first.id));
+      return b;
+    }
+
+    final a = await aparelho('Itaú Ana', '111'), b = await aparelho('Itau', null);
+    var (arq, _) = await sincronizar(a.db, null, senha);
+    (arq, _) = await sincronizar(b.db, arq, senha);
+    (arq, _) = await sincronizar(a.db, arq, senha);
+    for (final x in [a, b]) {
+      expect((await tudo(x)).length, 1);
+      expect([for (final c in await x.contas()) c.nome], ['Itaú Ana']);
+    }
+  });
+
   test('novidades, mudanças e exclusões passam de um para o outro', () async {
     final a = await novo(), b = await novo();
     Future<void> lancar(Banco x, String desc) async => x.salvarLancamento(Lancamento(

@@ -306,6 +306,50 @@ Future<Horas> _horas(DatabaseExecutor db, _Local s) async {
   return (doc, quando);
 }
 
+/// A mesma conta com nomes diferentes em cada aparelho ("Itaú" e "Itau 1234") duplicaria os lançamentos: a
+/// daqui passa a ter o nome que está no arquivo (= unir_contas do PC).
+Future<void> _unirContas(DatabaseExecutor db, Doc base, Doc remoto) async {
+  String nomeDe(String chave) => (jsonDecode(chave) as List).first as String;
+  final daqui = {for (final c in await db.query('contas')) c['nome'] as String: c};
+  final la = {for (final e in (remoto['contas'] ?? {}).entries) nomeDe(e.key): e.value};
+  final ja = {for (final c in (base['contas'] ?? {}).keys) nomeDe(c)};
+  final minhas = [for (final n in daqui.keys) if (!ja.contains(n) && !la.containsKey(n)) n];
+  final deles = [for (final n in la.keys) if (!ja.contains(n) && !daqui.containsKey(n)) n];
+  if (minhas.isEmpty || deles.isEmpty) return;
+  String marca(Object? data, Object? descricao, Object? valor, Object? tipo) =>
+      '$data|${normalizar(descricao as String)}|${(valor as num).toDouble().toStringAsFixed(2)}|$tipo';
+
+  Future<bool> mesma(String a, String b) async {
+    if (normalizar(a) == normalizar(b)) return true;
+    final x = daqui[a]!, y = la[b]!;
+    final bancoX = normalizar(x['banco'] as String? ?? ''), bancoY = normalizar(y['banco'] as String? ?? '');
+    final numX = x['numero'] as String? ?? '', numY = y['numero'] as String? ?? '';
+    if (bancoX.isEmpty || bancoX != bancoY || (numX.isNotEmpty && numY.isNotEmpty && numX != numY)) return false;
+    if (numX.isNotEmpty && numY.isNotEmpty) return true;
+    final meus = {
+      for (final l in await db.query('lancamentos', where: 'conta_id = ?', whereArgs: [x['id']]))
+        marca(l['data'], l['descricao'], l['valor'], l['tipo'])
+    };
+    final seus = {
+      for (final l in (remoto['lancamentos'] ?? {}).values)
+        if (l['conta'] == b) marca(l['data'], l['descricao'], l['valor'], l['tipo'])
+    };
+    final iguais = meus.intersection(seus).length;
+    return iguais > 0 && iguais * 2 >= (meus.length < seus.length ? meus.length : seus.length);
+  }
+
+  final pares = <(String, String)>[
+    for (final a in minhas)
+      for (final b in deles)
+        if (await mesma(a, b)) (a, b)
+  ];
+  for (final (a, b) in pares) {
+    if (pares.where((p) => p.$1 == a).length == 1 && pares.where((p) => p.$2 == b).length == 1) {
+      await db.update('contas', {'nome': b}, where: 'id = ?', whereArgs: [daqui[a]!['id']]);
+    }
+  }
+}
+
 /// Leva o banco de `antes` para `depois`, mexendo só no que mudou.
 Future<void> _aplicar(DatabaseExecutor db, _Local antes, Doc depois) async {
   final linhas = antes.linhas;
@@ -554,6 +598,7 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
       rev
     ];
     if (linhagem.length > 300) linhagem = linhagem.sublist(linhagem.length - 300);
+    if (remoto != null) await _unirContas(tx, _doc(base['dados']), dadosRemotos);
     final local = await _lerLocal(tx);
     final (doc, q) = juntar(_doc(base['dados']), local.doc, dadosRemotos, await _horas(tx, local),
         _quando(remoto?['quando']));

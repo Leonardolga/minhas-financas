@@ -3661,6 +3661,33 @@ def ler_extratos(b, arquivos):
     return sorted(lidos, key=lambda x: max(t.data for t in x[2].transacoes))
 
 
+def perguntar_manuais(b, itens_lidos, posicoes, conta_de, chave):
+    """Mostra o que parece já ter sido lançado à mão. Devolve {posição: id do lançamento a juntar}."""
+    por_conta = {}
+    for i in posicoes:
+        por_conta.setdefault(conta_de[itens_lidos[i]["grupo"]], []).append((i, itens_lidos[i]["t"]))
+    achados, usados = {}, set()
+    for conta_id, transacoes in por_conta.items():
+        for i, m in b.parecidos_manuais(transacoes, conta_id).items():
+            if m["id"] not in usados:
+                achados[i] = m
+                usados.add(m["id"])
+    if not achados:
+        return {}
+    juntar = {}
+    with st.container(border=True):
+        st.markdown(f"**👯 {len(achados)} parece(m) já lançado(s) à mão**")
+        st.caption("Marcado: fica um lançamento só, com a data e o nome do banco e a sua categoria. "
+                   "Desmarque se forem duas coisas diferentes.")
+        for i, m in sorted(achados.items()):
+            t = itens_lidos[i]["t"]
+            texto = (f"{brl(abs(t.valor))} · à mão em {date.fromisoformat(m['data']):%d/%m}: {m['descricao']} "
+                     f"· no banco em {t.data:%d/%m}: {t.descricao}")
+            if st.checkbox(texto.replace("$", "\\$").replace("*", "\\*"), value=True, key=f"manual_{chave}_{i}_{m['id']}"):
+                juntar[i] = m["id"]
+    return juntar
+
+
 def revisar_extratos(b, arquivos, pasta_extratos):
     lidos = ler_extratos(b, arquivos)
     if not lidos:
@@ -3771,6 +3798,7 @@ def revisar_extratos(b, arquivos, pasta_extratos):
     editado = revisar_lancamentos(df, f"rev_{hash_arq}", sorted({c["nome"] for c in cats}),
                                   repr(sorted(respostas.items())))
     selecionados = editado[editado["Importar"] & ~editado["Já importado"]]
+    juntar = perguntar_manuais(b, itens_lidos, list(selecionados.index), conta_de, hash_arq)
     if st.button(f"Importar {len(selecionados)} lançamento(s)", type="primary",
                  disabled=selecionados.empty):
         itens, erros = {}, []
@@ -3808,13 +3836,21 @@ def revisar_extratos(b, arquivos, pasta_extratos):
             for troca, _ in trocas.most_common():
                 por_descricao.setdefault((importador.normalizar(troca[0]), troca[1]), troca)
             mudar_iguais(por_descricao.values())
-            total, inicio, guardados = 0, 0, []
+            total, juntados, inicio, guardados = 0, 0, 0, []
             for n, (nome, conteudo, extrato) in enumerate(lidos):
                 conta_id = conta_de[(extrato.banco, extrato.numero or "")]
                 finais = importador.chave_importacao(extrato.transacoes, conta_id)
-                do_arquivo = [{**itens[inicio + k], "chave": ch} for k, ch in enumerate(finais) if inicio + k in itens]
+                do_arquivo = [{**itens[inicio + k], "chave": ch, "pos": inicio + k}
+                              for k, ch in enumerate(finais) if inicio + k in itens]
                 inicio += len(extrato.transacoes)
-                total += b.importar(do_arquivo, origem=extrato.banco, conta_id=conta_id)
+                for k, ch in enumerate(finais):
+                    pos = inicio - len(finais) + k
+                    if pos in juntar and pos in itens:  # já estava lançado à mão: não entra um segundo
+                        it = itens[pos]
+                        b.juntar_manual(juntar[pos], it["data_"], it["descricao"], ch, extrato.banco, conta_id)
+                        juntados += 1
+                total += b.importar([x for x in do_arquivo if x["pos"] not in juntar], origem=extrato.banco,
+                                    conta_id=conta_id)
                 b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
                                  extrato.saldo_data.isoformat() if extrato.saldo_data else None)
                 ano, mes = extrato.mes_referencia()
@@ -3825,7 +3861,8 @@ def revisar_extratos(b, arquivos, pasta_extratos):
         quando = (f"de {importador.MESES[mes - 1].lower()}/{ano}. O arquivo ficou guardado em {destino}."
                   if len(lidos) == 1 else f"de {len(lidos)} extratos, guardados na pasta extratos por mês.")
         st.success(f"**{total} lançamento(s) importado(s)** {quando}"
-                   + ("" if total else " Nada novo: esses lançamentos já estavam no app."), icon="✅")
+                   + (f" {juntados} já estava(m) lançado(s) à mão e não entrou(aram) em dobro." if juntados else "")
+                   + ("" if total or juntados else " Nada novo: esses lançamentos já estavam no app."), icon="✅")
         aviso_iguais("importado")
         for c in b.listar_contas():
             if c["id"] in conta_de.values() and b.conferir_saldo(c["id"]):
@@ -4196,6 +4233,26 @@ def _ligar_sinc(token, senha, arquivo):
         auto.agora()
 
 
+def secao_desfazer_sinc():
+    b = banco()
+    quando = sincronia.quando_desfazer(b)
+    if not quando:
+        return
+    with st.expander("↩️ Desfazer a última sincronização"):
+        st.write(f"Volta este computador a como estava em **{quando:%d/%m às %H:%M}**, antes de receber as "
+                 "mudanças. O que você mudou aqui depois disso se perde. A sincronização fica desligada; "
+                 "quando ligar de novo, os dois lados são somados e nada é apagado.")
+        certeza = st.checkbox("Entendi, quero voltar", key="sinc_desfazer_ok")
+        if st.button("Desfazer", disabled=not certeza):
+            google_drive.parar_todos()
+            _auto_sinc.clear()
+            sincronia.desfazer(b)
+            _limpar_caches()
+            banco().definir_config("sinc_google", "")
+            st.session_state["sinc_desfeito"] = True
+            st.rerun()
+
+
 def pagina_sincronizar():
     b = banco()
     auto = auto_sinc()
@@ -4203,6 +4260,8 @@ def pagina_sincronizar():
     st.caption("Entre com o Google uma vez. Depois o computador e o celular se atualizam sozinhos, ao abrir e "
                "depois de cada mudança. Os dados vão num arquivo trancado com a sua senha, numa pasta "
                "\"Minhas Finanças\" do seu Drive, e o app não enxerga os seus outros arquivos.")
+    if st.session_state.pop("sinc_desfeito", False):
+        st.success("Pronto: voltou a como estava antes. A sincronização está desligada.", icon="✅")
     escolha = st.session_state.get("sinc_escolha")
     if escolha:
         token, senha, outros = escolha
@@ -4237,6 +4296,7 @@ def pagina_sincronizar():
             else:
                 _ligar_sinc(token, senha, meu)
             st.rerun()
+        secao_desfazer_sinc()
         return
     if auto.erro:
         st.error(auto.erro)
@@ -4252,6 +4312,7 @@ def pagina_sincronizar():
     if c2.button("Desligar neste computador", width="stretch"):
         b.definir_config("sinc_google", "")
         st.rerun()
+    secao_desfazer_sinc()
     with st.expander("Trocar a senha digitada"):
         with st.form("sinc_senha_nova"):
             senha = st.text_input("Senha do arquivo", type="password", help="A mesma que abre o arquivo no celular.")

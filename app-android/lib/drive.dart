@@ -174,6 +174,27 @@ class SincroniaAutomatica extends ChangeNotifier {
     }
   }
 
+  File get _copiaDeAntes => File('${estado.banco.db.path}.antes-sinc');
+
+  /// De quando é a cópia de antes da última sincronização que trouxe mudanças (null se não há).
+  Future<DateTime?> quandoDesfazer() async =>
+      await _copiaDeAntes.exists() ? await _copiaDeAntes.lastModified() : null;
+
+  /// Volta a como estava antes e desliga a sincronização (senão as mudanças voltariam em seguida).
+  Future<void> desfazer() async {
+    if (ocupada) throw const FalhaSinc('Espere a sincronização terminar.');
+    final b = estado.banco;
+    final senha = (await b.config('sinc_senha')) ?? '';
+    parar();
+    final dados = await decifrar(await _copiaDeAntes.readAsBytes(), senha);
+    await restaurar(b.db, dados);
+    await b.definirConfig('sinc_google', '');
+    await _copiaDeAntes.delete();
+    await b.carregarIcones();
+    estado.mudou();
+    notifyListeners();
+  }
+
   /// Uma rodada. Erros ficam em [erro]: sem internet não pode travar o app.
   Future<void> agora() async {
     if (ocupada || !await ligada()) return;
@@ -209,14 +230,17 @@ class SincroniaAutomatica extends ChangeNotifier {
     final nome = (await b.config('sinc_arquivo'))!;
     final drive = await _nuvem();
     var recebeu = false;
+    Map<String, dynamic>? antes; // como estava, para poder desfazer
     for (var i = 0; i < 3; i++) {
       final meta = (await drive.listar(nome)).firstOrNull;
       final antigo = meta == null ? null : await drive.baixar(meta.id);
-      if (antigo != null) {
-        // cópia de antes, para o caso de algo sair errado
-        await File('${b.db.path}.antes-sinc').writeAsBytes(await cifrar(await exportar(b.db), senha), flush: true);
-      }
+      if (antigo != null) antes ??= await exportar(b.db);
       final (novo, r) = await sincronizar(b.db, antigo, senha);
+      final c = r.recebido;
+      // rodada que não trouxe nada não apaga a cópia anterior
+      if (antes != null && !recebeu && c.texto != 'nada') {
+        await _copiaDeAntes.writeAsBytes(await cifrar(antes, senha), flush: true);
+      }
       recebeu = recebeu || r.recebido.novos + r.recebido.mudados + r.recebido.apagados > 0;
       final depois = (await drive.listar(nome)).firstOrNull;
       if (depois?.versao != meta?.versao) continue;

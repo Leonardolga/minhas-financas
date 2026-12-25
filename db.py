@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 import conferencia
+import segredo
 
 DB_PADRAO = Path(__file__).parent / "dados" / "financas.db"
 
@@ -145,6 +146,7 @@ class Banco:
         import sincronia
         with self._conexao() as con:
             sincronia.consertar_gatilhos(con)
+        self.proteger_segredos()
         if chave:
             self._salvar_cifrado()
 
@@ -739,12 +741,29 @@ class Banco:
                 "INSERT INTO config (chave, valor) VALUES ('orcamento_visto', '1')"
                 " ON CONFLICT(chave) DO UPDATE SET valor = '1'")
 
+    SEGREDOS = ("sinc_senha", "sinc_google")  # ficam trancados com o usuário do Windows (segredo.py)
+
     def obter_config(self, chave, padrao=None):
         with self._conexao() as con:
             r = con.execute("SELECT valor FROM config WHERE chave = ?", (chave,)).fetchone()
+        if r and chave in self.SEGREDOS:
+            return segredo.abrir(r[0])
         return r[0] if r else padrao
 
+    def proteger_segredos(self):
+        """Tranca o que as versões até 1.64 gravaram legível."""
+        if not segredo.disponivel():
+            return
+        with self._conexao() as con:
+            linhas = [(r[0], r[1]) for r in con.execute(
+                "SELECT chave, valor FROM config WHERE chave IN (?, ?)", self.SEGREDOS)]
+        for chave, valor in linhas:
+            if valor and not valor.startswith(segredo.PREFIXO):
+                self.definir_config(chave, valor)
+
     def definir_config(self, chave, valor):
+        if chave in self.SEGREDOS:
+            valor = segredo.fechar(str(valor))
         with self._conexao() as con:
             con.execute("INSERT INTO config (chave, valor) VALUES (?, ?)"
                         " ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor", (chave, str(valor)))
@@ -1297,6 +1316,40 @@ class Banco:
                     list(chaves),
                 )
             }
+
+    def parecidos_manuais(self, transacoes, conta_id=None, dias=3):
+        """{posição na lista: lançamento feito à mão que parece ser o mesmo}: mesmo tipo e valor, até `dias` de
+        diferença, sem conta ou na mesma conta. Cada lançamento à mão casa com uma transação só (a mais perto)."""
+        with self._conexao() as con:
+            manuais = [dict(r) for r in con.execute(
+                "SELECT id, data, descricao, valor, tipo, conta_id FROM lancamentos"
+                " WHERE chave_importacao IS NULL AND origem = 'manual'")]
+        pares = []
+        for i, t in transacoes:
+            tipo = "entrada" if t.valor > 0 else "saida"
+            for m in manuais:
+                longe = abs((t.data - date.fromisoformat(m["data"])).days)
+                if m["tipo"] == tipo and abs(m["valor"] - abs(t.valor)) < 0.005 and longe <= dias \
+                        and m["conta_id"] in (None, conta_id):
+                    pares.append((longe, i, m["id"], m))
+        out, usados = {}, set()
+        for _, i, mid, m in sorted(pares, key=lambda p: p[:3]):
+            if i not in out and mid not in usados:
+                out[i] = m
+                usados.add(mid)
+        return out
+
+    def juntar_manual(self, lancamento_id, data_, descricao, chave, origem, conta_id=None):
+        """O lançamento feito à mão passa a ser o do extrato (data, nome e conta do banco), mantendo a
+        categoria e a frequência que a pessoa escolheu. Não entra um segundo."""
+        from importador import classificar_forma
+
+        forma, pessoa = classificar_forma(descricao)
+        with self._conexao() as con:
+            con.execute("UPDATE lancamentos SET data = ?, descricao = ?, chave_importacao = ?, origem = ?,"
+                        " conta_id = ?, forma = ?, pessoa = COALESCE(?, pessoa) WHERE id = ?",
+                        (data_.isoformat(), descricao.strip(), chave, origem, conta_id, forma, pessoa or None,
+                         lancamento_id))
 
     def importar(self, itens, origem, conta_id=None):
         """itens: dicts com data_, descricao, valor (>0), tipo, categoria_id, chave.

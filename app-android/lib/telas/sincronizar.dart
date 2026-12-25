@@ -17,11 +17,13 @@ class _TelaSincronizarState extends State<TelaSincronizar> {
   final _senha = TextEditingController();
   String? _aviso;
   bool _ligada = false, _ocupado = false, _carregado = false;
+  DateTime? _antes; // dá para desfazer a última sincronização
 
   Future<void> _carregar(Estado e) async {
     _carregado = true;
     _senha.text = await e.banco.config('sinc_senha') ?? '';
     _ligada = await e.sinc.ligada();
+    _antes = await e.sinc.quandoDesfazer();
     if (mounted) setState(() {});
   }
 
@@ -73,6 +75,37 @@ class _TelaSincronizarState extends State<TelaSincronizar> {
     e.sinc.parar();
     await e.banco.definirConfig('sinc_google', '');
     if (mounted) setState(() => _ligada = false);
+  }
+
+  Future<void> _desfazer(Estado e) async {
+    final q = _antes!;
+    String dois(int n) => n.toString().padLeft(2, '0');
+    final ok = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+              scrollable: true,
+              title: const Text('Desfazer a última sincronização?'),
+              content: Text('Este celular volta a como estava em ${dois(q.day)}/${dois(q.month)} às '
+                  '${dois(q.hour)}:${dois(q.minute)}, antes de receber as mudanças. O que você mudou aqui depois '
+                  'disso se perde. A sincronização fica desligada; quando ligar de novo, os dois lados são somados '
+                  'e nada é apagado.'),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Desfazer')),
+              ],
+            ));
+    if (ok != true) return;
+    try {
+      await e.sinc.desfazer();
+      _ligada = false;
+      _antes = null;
+      _aviso = null;
+    } on FalhaSinc catch (x) {
+      _aviso = x.texto;
+    } catch (x) {
+      _aviso = 'Não deu para desfazer: a senha mudou ou a cópia está incompleta.';
+    }
+    if (mounted) setState(() {});
   }
 
   Future<void> _trocarSenha(Estado e) async {
@@ -134,6 +167,12 @@ class _TelaSincronizarState extends State<TelaSincronizar> {
                 onPressed: _ocupado ? null : () => _entrar(e),
                 icon: _ocupado ? rodando : const Icon(Icons.login),
                 label: const Text('Entrar com o Google'),
+              ),
+            if (_antes != null)
+              TextButton.icon(
+                onPressed: e.sinc.ocupada ? null : () => _desfazer(e),
+                icon: const Icon(Icons.undo),
+                label: const Text('Desfazer a última sincronização'),
               ),
             if (_aviso != null) ...[
               const SizedBox(height: 16),

@@ -71,5 +71,12 @@ void main() {
     await c.agora();
     await a.agora();
     expect(await quantos(a), 0);
+    // rodada sem novidade não apaga a cópia; desfazer traz de volta e desliga
+    await a.agora();
+    expect(await a.quandoDesfazer(), isNotNull);
+    await a.desfazer();
+    expect(await quantos(a), 1);
+    expect(await a.ligada(), false);
+    expect(await a.quandoDesfazer(), isNull);
   });
 }

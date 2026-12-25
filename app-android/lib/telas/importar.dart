@@ -251,6 +251,8 @@ class TelaConferirExtrato extends StatefulWidget {
 class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   List<String> _chaves = [];
   Set<String> _ja = {};
+  Map<int, ({int id, DateTime data, String descricao})> _manuais = {}; // parecem já lançados à mão
+  final Set<int> _naoJuntar = {}; // a pessoa disse que são duas coisas diferentes
   int _consertados = 0; // lançamentos antigos com palavras coladas que ganharam o texto certo
   List<int> _cats = [];
   List<int> _sugeridas = []; // como o app sugeriu, antes de a pessoa trocar
@@ -300,6 +302,8 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     final semConta = chavesImportacao(ts);
     final ja = await widget.banco.chavesExistentes([..._chaves, ...semConta]);
     _ja = {for (var i = 0; i < ts.length; i++) if (ja.contains(_chaves[i]) || ja.contains(semConta[i])) _chaves[i]};
+    _manuais = await widget.banco.parecidosManuais(
+        [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) (i, ts[i])], _conta);
   }
 
   String get _nomeContaNova {
@@ -415,11 +419,14 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
               ));
       if (!mounted) return;
     }
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(n == 1 ? '1 lançamento importado.' : '$n lançamentos importados.')));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${n == 1 ? '1 lançamento importado.' : '$n lançamentos importados.'}'
+            '${_juntados == 0 ? '' : ' $_juntados já lançado${_juntados == 1 ? '' : 's'} à mão, sem repetir.'}')));
     Navigator.pop(context, true);
   }
 
   int? _contaGravada;
+  int _juntados = 0;
 
   Future<int> _gravar() async {
     final ext = widget.extrato;
@@ -429,7 +436,13 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         await widget.banco.salvarConta(Conta(nome: _nomeContaNova, banco: ext.banco, numero: ext.numero));
     _contaGravada = contaId;
     final chaves = chavesImportacao(ts, contaId);
-    final n = await widget.banco.importar([for (final i in novos) (ts[i], chaves[i], _cats[i])], ext.banco,
+    final juntar = [for (final i in novos) if (_manuais.containsKey(i) && !_naoJuntar.contains(i)) i];
+    for (final i in juntar) {
+      await widget.banco.juntarManual(_manuais[i]!.id, ts[i], chaves[i], ext.banco, contaId);
+    }
+    _juntados = juntar.length;
+    final n = await widget.banco.importar(
+        [for (final i in novos) if (!juntar.contains(i)) (ts[i], chaves[i], _cats[i])], ext.banco,
         contaId: contaId);
     if (ext.saldo != null) {
       final c = (await widget.banco.contas()).firstWhere((c) => c.id == contaId);
@@ -511,6 +524,26 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
               child: Text('Ajude a categorizar: ${emOutras == 1 ? '1 lançamento ficaria' : '$emOutras lançamentos ficariam'} em "Outras". Toque num deles para '
                   'escolher a categoria; os de mesma descrição mudam juntos.'),
             ),
+          ),
+        if (_manuais.isNotEmpty)
+          Card(
+            margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Column(children: [
+              ListTile(
+                title: Text('👯 ${_manuais.length == 1 ? '1 parece já lançado' : '${_manuais.length} parecem já lançados'} à mão'),
+                subtitle: const Text('Marcado: fica um lançamento só, com a data e o nome do banco e a sua categoria. '
+                    'Desmarque se forem duas coisas diferentes.'),
+              ),
+              for (final e in _manuais.entries)
+                CheckboxListTile(
+                  value: !_naoJuntar.contains(e.key),
+                  onChanged: (v) => setState(() => v == true ? _naoJuntar.remove(e.key) : _naoJuntar.add(e.key)),
+                  title: Text('${brl(ts[e.key].valor.abs())} · ${ts[e.key].descricao}',
+                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                  subtitle: Text('À mão em ${dataCurta(e.value.data)}: ${e.value.descricao} · '
+                      'no banco em ${dataCurta(ts[e.key].data)}'),
+                ),
+            ]),
           ),
         SwitchListTile(
           value: _lembrar,

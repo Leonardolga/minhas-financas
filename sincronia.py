@@ -96,7 +96,7 @@ def no_computador(banco, arquivo, senha):
     arquivo = Path(arquivo)
     atual, copia = _copias(banco)
     antigo = arquivo.read_bytes() if arquivo.exists() else None
-    shutil.copy2(atual, copia)
+    antes = atual.read_bytes()
     anterior = copia.with_name("antes-de-sincronizar.mfsync")
     anterior.unlink(missing_ok=True)
     if antigo:
@@ -105,10 +105,23 @@ def no_computador(banco, arquivo, senha):
         marca = esquecer_se_restaurado(banco, con)
         novo, resumo = sincronizar(con, antigo, senha)
     marca.unlink(missing_ok=True)
+    guardar_antes(banco, antes, resumo)
     temporario = arquivo.with_name(arquivo.name + ".novo")
     temporario.write_bytes(novo)
     temporario.replace(arquivo)
     return resumo
+
+
+def guardar_antes(banco, antes, resumo):
+    """Guarda como estava o banco antes de receber mudanças (rodada que não trouxe nada não apaga a cópia)."""
+    if antes is not None and any(resumo["recebido"].values()):
+        _copias(banco)[1].write_bytes(antes)
+
+
+def quando_desfazer(banco):
+    """De quando é a cópia de antes da última sincronização que trouxe mudanças (None se não há)."""
+    copia = _copias(banco)[1]
+    return dt.datetime.fromtimestamp(copia.stat().st_mtime) if copia.exists() else None
 
 
 def pode_desfazer(banco):
@@ -116,8 +129,10 @@ def pode_desfazer(banco):
 
 
 def desfazer(banco, arquivo=None):
-    """Volta o perfil (e o arquivo do Drive) a como estavam antes da última sincronização."""
+    """Volta o perfil a como estava antes da última sincronização que trouxe mudanças. Quem chama reabre o
+    banco e desliga a sincronização automática, senão as mudanças voltam em seguida."""
     atual, copia = _copias(banco)
+    (atual.parent / MARCA_RESTAURADO).touch()
     shutil.copy2(copia, atual)
     copia.unlink()
     anterior = copia.with_name("antes-de-sincronizar.mfsync")
@@ -236,6 +251,47 @@ def ler_local(con):
     quando = {t: {c: horas[(sql.get(t, t), lin)] for c, lin in linhas[t].items() if (sql.get(t, t), lin) in horas}
               for t in ORDEM}
     return doc, linhas, quando
+
+
+def unir_contas(con, base, remoto):
+    """A mesma conta com nomes diferentes em cada aparelho ("Itaú" e "Itau 1234") duplicaria os lançamentos: a
+    daqui passa a ter o nome que está no arquivo. Só vale para contas que nunca foram sincronizadas (renomear
+    depois continua sendo uma mudança normal) e quando não há dúvida: mesmo nome sem acento, mesmo banco e
+    número, ou mesmo banco com pelo menos metade dos lançamentos iguais."""
+    daqui = {r["nome"]: r for r in _linhas(con, "SELECT id, nome, banco, numero FROM contas")}
+    la = {json.loads(c)[0]: v for c, v in remoto.get("contas", {}).items()}
+    ja = {json.loads(c)[0] for c in base.get("contas", {})}
+    minhas = [n for n in daqui if n not in ja and n not in la]
+    deles = [n for n in la if n not in ja and n not in daqui]
+    if not minhas or not deles:
+        return
+
+    def lancs_daqui(cid):
+        return {(r["data"], normalizar(r["descricao"]), _n(r["valor"]), r["tipo"]) for r in _linhas(
+            con, "SELECT data, descricao, valor, tipo FROM lancamentos WHERE conta_id = ?", (cid,))}
+
+    def lancs_la(nome):
+        return {(v["data"], normalizar(v["descricao"]), v["valor"], v["tipo"])
+                for v in remoto.get("lancamentos", {}).values() if v["conta"] == nome}
+
+    def mesma(a, b):
+        if normalizar(a) == normalizar(b):
+            return True
+        x, y = daqui[a], la[b]
+        banco_x, banco_y = normalizar(x["banco"] or ""), normalizar(y["banco"] or "")
+        num_x, num_y = x["numero"] or "", y["numero"] or ""
+        if not banco_x or banco_x != banco_y or (num_x and num_y and num_x != num_y):
+            return False
+        if num_x and num_y:
+            return True
+        meus, seus = lancs_daqui(x["id"]), lancs_la(b)
+        iguais = len(meus & seus)
+        return iguais > 0 and iguais * 2 >= min(len(meus), len(seus))
+
+    pares = [(a, b) for a in minhas for b in deles if mesma(a, b)]
+    for a, b in pares:
+        if sum(p[0] == a for p in pares) == 1 and sum(p[1] == b for p in pares) == 1:
+            con.execute("UPDATE contas SET nome = ? WHERE id = ?", (b, daqui[a]["id"]))
 
 
 def juntar(base, local, remoto, q_local, q_remoto):
@@ -425,6 +481,8 @@ def sincronizar(con, arquivo, senha):
     if remoto and salvo.get("id") == remoto["id"]:
         linhagem = remoto.get("linhagem")
         base = next((x for x in reversed(bases) if linhagem is None or x["rev"] in linhagem), {})
+    if remoto:
+        unir_contas(con, base.get("dados", {}), remoto["dados"])
     local, linhas, q_local = ler_local(con)
     remoto = remoto or {"id": uuid.uuid4().hex, "dados": {}, "quando": {}}
     rev = uuid.uuid4().hex

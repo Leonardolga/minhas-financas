@@ -23,6 +23,10 @@ jobs:
           if errorlevel 1 (type preparar.log & exit /b 1)
           .venv\Scripts\python -c "import streamlit, pandas, altair, struct; print('ok', streamlit.__version__, struct.calcsize('P') * 8, 'bits')"
           type preparar.log
+      - name: Senha do Drive trancada pelo Windows
+        shell: cmd
+        run: |
+          .venv\Scripts\python -c "import segredo; v = segredo.fechar('abc-teste'); assert v.startswith(segredo.PREFIXO), v; assert segredo.abrir(v) == 'abc-teste'; assert segredo.abrir('dpapi:eA==') == ''; print('ok')"
       - name: Segunda vez nao reinstala nada (abre rapido)
         shell: cmd
         run: |

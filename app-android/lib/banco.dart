@@ -1454,6 +1454,56 @@ class Banco {
   }
 
   /// Grava os lançamentos importados (os que já existem são pulados). Devolve quantos entraram.
+  /// {posição: lançamento feito à mão que parece ser o mesmo}: mesmo tipo e valor, até 3 dias de diferença, sem
+  /// conta ou na mesma conta. Cada lançamento à mão casa com uma transação só (a mais perto).
+  Future<Map<int, ({int id, DateTime data, String descricao})>> parecidosManuais(
+      List<(int, Transacao)> transacoes, int? contaId) async {
+    final manuais = await db.query('lancamentos', where: "chave IS NULL AND (origem IS NULL OR origem = 'manual')");
+    final pares = <(int, int, int, Map<String, Object?>)>[];
+    for (final (i, t) in transacoes) {
+      for (final m in manuais) {
+        final d = DateTime.parse(m['data'] as String);
+        final longe = DateTime.utc(t.data.year, t.data.month, t.data.day)
+            .difference(DateTime.utc(d.year, d.month, d.day))
+            .inDays
+            .abs();
+        if (m['tipo'] == t.tipo &&
+            ((m['valor'] as num).toDouble() - t.valor.abs()).abs() < 0.005 &&
+            longe <= 3 &&
+            (m['conta_id'] == null || m['conta_id'] == contaId)) {
+          pares.add((longe, i, m['id'] as int, m));
+        }
+      }
+    }
+    pares.sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : (a.$2 != b.$2 ? a.$2 - b.$2 : a.$3 - b.$3));
+    final out = <int, ({int id, DateTime data, String descricao})>{};
+    final usados = <int>{};
+    for (final (_, i, id, m) in pares) {
+      if (!out.containsKey(i) && usados.add(id)) {
+        out[i] = (id: id, data: DateTime.parse(m['data'] as String), descricao: m['descricao'] as String);
+      }
+    }
+    return out;
+  }
+
+  /// O lançamento feito à mão passa a ser o do extrato, mantendo a categoria e a frequência escolhidas.
+  Future<void> juntarManual(int id, Transacao t, String chave, String origem, int? contaId) async {
+    final (forma, pessoa) = classificarForma(t.descricao);
+    await db.update(
+        'lancamentos',
+        {
+          'data': _iso(t.data),
+          'descricao': t.descricao.trim(),
+          'chave': chave,
+          'origem': origem,
+          'conta_id': contaId,
+          'forma': forma,
+          if (pessoa != null && pessoa.isNotEmpty) 'pessoa': pessoa,
+        },
+        where: 'id = ?',
+        whereArgs: [id]);
+  }
+
   Future<int> importar(List<(Transacao, String chave, int categoriaId)> itens, String origem, {int? contaId}) async {
     var n = 0;
     await db.transaction((tx) async {

@@ -13,7 +13,7 @@ void main() {
     expect(pagamentoCoberto('PAGTO FATURA', 40, itau), isTrue);
   });
 
-  test('paga antes: as compras contam no vencimento e o pagamento não conta em dobro', () async {
+  test('paga no mês anterior: conta no mês do pagamento, sem dobrar', () async {
     final b = await novoBanco();
     final s = {for (final c in await b.categorias('saida')) c.nome: c.id};
     final f = Fatura('Itaú', '1111', DateTime(2026, 12, 1), DateTime(2026, 11, 24), 150, 150, itens: [
@@ -23,10 +23,20 @@ void main() {
     await b.salvarFatura(f, [s['Mercado']!, s['Assinaturas']!]);
     await b.salvarLancamento(Lancamento(data: DateTime(2026, 11, 25), descricao: 'FATURA PAGA ITAU', valor: 150,
         tipo: 'saida', categoriaId: s['Cartão de crédito']!));
-    expect((await b.resumo(2026, 11)).saidas, 0);
-    expect((await b.resumo(2026, 12)).saidas, 150);
-    expect(await gastosDoMes(b, 2026, 11), isEmpty);
-    expect((await gastosDoMes(b, 2026, 12)).length, 2);
+    expect((await b.resumo(2026, 11)).saidas, 150);
+    expect((await b.resumo(2026, 12)).saidas, 0);
+    expect((await gastosDoMes(b, 2026, 11)).length, 2);
+    expect(await gastosDoMes(b, 2026, 12), isEmpty);
+    expect((await b.faturas(ano: 2026, mes: 12)).length, 1); // a aba do cartão continua pelo vencimento
+    expect(await b.pagasAntes(2026, 12), {1: DateTime(2026, 11, 25)});
+    expect((await b.faturasPrevistas(2026, 12)).single.$3, 0);
+  });
+
+  test('paga no mês do vencimento ou depois: conta no vencimento', () {
+    expect(contaEm(DateTime(2026, 12, 10), DateTime(2026, 12, 3)), DateTime(2026, 12, 10));
+    expect(contaEm(DateTime(2026, 12, 28), DateTime(2027, 1, 4)), DateTime(2026, 12, 28));
+    expect(contaEm(DateTime(2026, 12, 1), null), DateTime(2026, 12, 1));
+    expect(contaEm(DateTime(2027, 1, 1), DateTime(2026, 12, 30)), DateTime(2026, 12, 30));
   });
 
   test('o pagamento é reconhecido pelo dia', () {

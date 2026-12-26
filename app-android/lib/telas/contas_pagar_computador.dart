@@ -367,11 +367,8 @@ class ContasPagarComputador extends StatelessWidget {
           final vem = e.contaId != null
               ? const <cp.AVir>[]
               : await cp.aVir(e.banco, e.ano, e.mes, hoje,
-                  await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200)), faturas: [
-                  for (final f in await e.banco.faturas(ano: e.ano, mes: e.mes))
-                    ('Fatura ${f.nome}', f.vencimento,
-                        (await e.banco.itensFatura(f.id)).fold<double>(0, (a, i) => a + i.valor))
-                ]);
+                  await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200)),
+                  faturas: await e.banco.faturasPrevistas(e.ano, e.mes));
           return (await cp.doMes(e.banco, e.ano, e.mes, hoje), (await cp.listar(e.banco)).isNotEmpty, vem);
         }(),
         builder: (context, s) {

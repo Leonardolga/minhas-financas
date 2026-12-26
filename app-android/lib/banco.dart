@@ -120,6 +120,10 @@ bool pagamentoCoberto(String descricao, double valor, List<FaturaSalva> faturas)
   return citados.isEmpty || faturas.any((f) => citados.contains(f.banco));
 }
 
+/// Dia em que as compras da fatura entram nas contas: o do vencimento; paga num mês anterior, o do pagamento.
+DateTime contaEm(DateTime vencimento, DateTime? pago) =>
+    pago != null && pago.year * 12 + pago.month < vencimento.year * 12 + vencimento.month ? pago : vencimento;
+
 /// Dia do pagamento de cada fatura no extrato, até [folga] dias do vencimento: primeiro o de mesmo valor,
 /// depois o mais perto. Cada pagamento vale para uma fatura só (igual ao analise.py do computador).
 Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, double, String)> pagos,
@@ -1792,28 +1796,66 @@ class Banco {
 
   Future<List<ItemSalvo>> itensFatura(int faturaId) => _itens('i.fatura_id = ?', [faturaId]);
 
-  /// Faturas cujas compras entram neste mês: as que vencem nele, como no app do banco.
-  Future<List<FaturaSalva>> faturasQueContam(int ano, int mes) async =>
-      [for (final f in await faturas()) if (f.vencimento.year == ano && f.vencimento.month == mes) f];
+  /// Faturas cujas compras entram neste mês (contaEm): as que vencem nele, como no app do banco, e as pagas nele
+  /// antes do mês do vencimento.
+  Future<List<FaturaSalva>> faturasQueContam(int ano, int mes) async {
+    final (todas, datas) = await _faturasEPagamentos();
+    return [
+      for (final f in todas)
+        if (contaEm(f.vencimento, datas[f.id]) case final d when d.year == ano && d.month == mes) f
+    ];
+  }
+
+  /// Faturas que vencem neste mês mas já contaram num mês anterior: {id: dia do pagamento}.
+  Future<Map<int, DateTime>> pagasAntes(int ano, int mes) async {
+    final (todas, datas) = await _faturasEPagamentos();
+    return {
+      for (final f in todas)
+        if (f.vencimento.year == ano && f.vencimento.month == mes && contaEm(f.vencimento, datas[f.id]) != f.vencimento)
+          f.id: datas[f.id]!
+    };
+  }
+
+  /// As faturas do mês como o mês futuro as recebe (nome, vencimento, valor). A já paga num mês anterior entra
+  /// zerada: não vira linha, mas segura o pagamento de costume.
+  Future<List<(String, DateTime, double)>> faturasPrevistas(int ano, int mes) async {
+    final antes = await pagasAntes(ano, mes);
+    return [
+      for (final f in await faturas(ano: ano, mes: mes))
+        (
+          'Fatura ${f.nome}',
+          f.vencimento,
+          antes.containsKey(f.id) ? 0.0 : (await itensFatura(f.id)).fold<double>(0, (a, i) => a + i.valor)
+        )
+    ];
+  }
 
   /// Faturas cujo pagamento está no extrato deste mês (sem pagamento ainda, as que vencem nele): é daqui que o
   /// lançamento "Cartão de crédito" sai, para não contar em dobro com as compras.
   Future<List<FaturaSalva>> faturasPagas(int ano, int mes) async {
+    final (todas, datas) = await _faturasEPagamentos();
+    return [
+      for (final f in todas)
+        if ((datas[f.id] ?? f.vencimento) case final d when d.year == ano && d.month == mes) f
+    ];
+  }
+
+  Future<(List<FaturaSalva>, Map<int, DateTime>)> _faturasEPagamentos() async {
     final todas = await faturas();
-    if (todas.isEmpty) return todas;
+    if (todas.isEmpty) return (todas, <int, DateTime>{});
     final pagos = await db.rawQuery('SELECT l.data, l.valor, l.descricao FROM lancamentos l '
         "JOIN categorias c ON c.id = l.categoria_id WHERE l.tipo = 'saida' AND c.nome = 'Cartão de crédito'");
     final somas = {
       for (final r in await db.rawQuery('SELECT fatura_id, SUM(valor) AS s FROM fatura_itens GROUP BY fatura_id'))
         r['fatura_id'] as int: (r['s'] as num).toDouble()
     };
-    final datas = datasDePagamento(todas, somas: somas, [
-      for (final r in pagos) (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble(), r['descricao'] as String)
-    ]);
-    return [
-      for (final f in todas)
-        if ((datas[f.id] ?? f.vencimento) case final d when d.year == ano && d.month == mes) f
-    ];
+    return (
+      todas,
+      datasDePagamento(todas, somas: somas, [
+        for (final r in pagos)
+          (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble(), r['descricao'] as String)
+      ])
+    );
   }
 
   Future<List<ItemSalvo>> itensFaturasDoMes(int ano, int mes) async {

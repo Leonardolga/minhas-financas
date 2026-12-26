@@ -45,7 +45,7 @@ class TelaImportar extends StatelessWidget {
         _Opcao(
             icone: Icons.credit_card,
             titulo: 'Fatura do cartão',
-            texto: 'PDF de qualquer banco ou CSV (Nubank, Inter, C6, XP). Os gastos aparecem por categoria no mês em que a fatura vence, '
+            texto: 'PDF de qualquer banco ou CSV (Nubank, Inter, C6, XP). Os gastos aparecem por categoria no mês em que a fatura vence (ou no do pagamento, se paga antes), '
                 'no lugar do pagamento da fatura.',
             aoTocar: () async {
               if (await importarFatura(context, estado) != null && context.mounted && Navigator.canPop(context)) {
@@ -1225,7 +1225,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
                   if (d != null) setState(() => f.vencimento = d);
                 }),
             const Interrogacao(
-                'Nos totais, a fatura entra no mês do vencimento e é referente ao mês anterior.'),
+                'Nos totais, a fatura entra no mês do vencimento (paga num mês anterior, no do pagamento) e é referente ao mês anterior.'),
             Text(
                 '${qtd(f.itens.length, 'item', 'itens')} · soma ${brl(f.somaItens)} · total da fatura '
                 '${brl(f.totalFatura)} ${bate ? '✅ bate' : '⚠️ não bate (pode ser saldo anterior, juros ou linha faltando)'}'),

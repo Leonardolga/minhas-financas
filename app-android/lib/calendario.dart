@@ -887,7 +887,7 @@ MesFuturo? mesFuturo(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     por(l.tipo, l.data.day, nomeCurto(l.descricao), l.valor, l.categoria, 'lançado');
   }
   for (final (nome, venc, valor) in fats) {
-    por('saida', venc.day, nome, valor, 'Cartão de crédito', 'fatura');
+    if (valor != 0) por('saida', venc.day, nome, valor, 'Cartão de crédito', 'fatura');
   }
   int ordem(ItemFuturo a, ItemFuturo b) => a.dia != b.dia ? a.dia - b.dia : b.valor.compareTo(a.valor);
   entradas.sort(ordem);

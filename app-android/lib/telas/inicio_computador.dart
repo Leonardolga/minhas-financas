@@ -30,6 +30,7 @@ class _Dados {
   late List<LinhaOrcamento> orcamento;
   late List<Cobranca> cobrancas;
   late List<FaturaSalva> faturas;
+  Map<int, DateTime> pagasAntes = {};
   late List<Meta> metas;
   late Map<String, (double, double)> porConta;
   (double, double, double)? investimentos;
@@ -57,6 +58,7 @@ Future<_Dados> _carregar(Estado e) async {
   d.saldo = saldoDoMes(tudo, e.ano, e.mes, contasBanco);
   d.guardado = guardado(tudo, e.ano, e.mes);
   d.faturas = await b.faturas(ano: e.ano, mes: e.mes);
+  d.pagasAntes = await b.pagasAntes(e.ano, e.mes);
   d.metas = await b.metas();
   d.porConta = await b.porConta(e.ano, e.mes);
   d.investimentos = await b.resumoInvestimentos(e.ano, e.mes);
@@ -356,6 +358,8 @@ class InicioComputador extends StatelessWidget {
       if (d.faturas.isNotEmpty || r.cartao != 0)
         quadro('💳 Fatura do cartão', [
           for (final x in d.faturas) linha('${x.nome} · vence ${dataCurta(x.vencimento)} · ${referenteA(x.vencimento)}', brl(x.total)),
+          for (final dia in d.pagasAntes.values)
+            linha('Paga em ${dataCurta(dia)}: contada em ${meses[dia.month - 1].toLowerCase()}, não neste mês', ''),
           if (d.faturas.isEmpty) linha('Já somada nas categorias', brl(r.cartao)),
         ], botao: 'Ver a fatura', destino: 'cartao'),
       if (d.investimentos case (final aplicado, final resgatado, final liquido))
@@ -590,10 +594,7 @@ Future<MesFuturo?> _carregarFuturo(Estado e) async {
   final conta = e.contaId;
   final faturas = conta != null
       ? const <(String, DateTime, double)>[]
-      : [
-          for (final f in await b.faturas(ano: e.ano, mes: e.mes))
-            ('Fatura ${f.nome}', f.vencimento, (await b.itensFatura(f.id)).fold<double>(0, (a, i) => a + i.valor))
-        ];
+      : await b.faturasPrevistas(e.ano, e.mes);
   return mesFuturo(await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: conta), e.ano, e.mes,
       DateTime.now(),
       categoriasFixas: await b.categoriasFixas(),

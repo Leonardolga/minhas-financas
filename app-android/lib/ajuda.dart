@@ -9,7 +9,7 @@ const passosTour = [
       'Toque em "+ Adicionar" › Importar extrato e escolha o arquivo OFX, CSV ou PDF que o app do seu '
           'banco gera. O app separa tudo por categoria sozinho e não importa nada duas vezes.'),
   ('💳', 'Fatura do cartão',
-      'Importe também o PDF da fatura: cada compra entra na categoria certa, no mês em que a fatura vence, sem contar '
+      'Importe também o PDF da fatura: cada compra entra na categoria certa, no mês em que a fatura vence (ou no do pagamento, se paga num mês anterior), sem contar '
           'em dobro com o pagamento da fatura.'),
   ('🏠', 'Início: o mês',
       'Mostra quanto entrou, saiu e sobrou, para onde foi o dinheiro e avisos (orçamento estourando, cobrança '

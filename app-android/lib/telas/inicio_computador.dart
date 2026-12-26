@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
+import '../calendario.dart';
 import '../contas_pagar.dart' as cp;
 import 'contas_pagar_computador.dart' show situacaoDaConta;
 import '../cores.dart';
@@ -14,6 +15,8 @@ import 'como_usar.dart';
 import 'comum.dart';
 
 class _Dados {
+  late SaldoDoMes saldo;
+  late ({double investido, double poupanca, double total}) guardado;
   List<cp.Ocorrencia> contas = const [];
   late ResumoMes mes, anterior;
   late Insights ins;
@@ -41,6 +44,11 @@ Future<_Dados> _carregar(Estado e) async {
   d.orcamento = await b.orcamento(e.ano, e.mes);
   d.cobrancas = await cobrancasParaConferir(b, e.ano, e.mes);
   d.contas = await cp.avisos(b, DateTime.now());
+  final tudo = await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: e.contaId);
+  var contasBanco = await b.contas();
+  if (e.contaId != null) contasBanco = contasBanco.where((c) => c.id == e.contaId).toList();
+  d.saldo = saldoDoMes(tudo, e.ano, e.mes, contasBanco);
+  d.guardado = guardado(tudo, e.ano, e.mes);
   d.faturas = await b.faturas(ano: e.ano, mes: e.mes);
   d.metas = await b.metas();
   d.porConta = await b.porConta(e.ano, e.mes);
@@ -189,10 +197,11 @@ class InicioComputador extends StatelessWidget {
       (sobra >= 0 ? 'Sobrou' : 'Faltou', sobra.abs(), sobra >= 0 ? const Color(0xFF9AA5B4) : const Color(0xFFEC4647)),
     ];
     final falta = prev?.falta;
+    final curta = MediaQuery.sizeOf(context).height < 860;
     final destino = Card(
       margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+        padding: EdgeInsets.fromLTRB(14, curta ? 4 : 8, 14, curta ? 6 : 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
             Text('🧾 Do que entrou, para onde foi', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
@@ -216,12 +225,12 @@ class InicioComputador extends StatelessWidget {
                   label: Text('Ver as ${f.itens.length} contas fixas')),
             ],
           ]),
-          const SizedBox(height: 8),
+          SizedBox(height: curta ? 4 : 8),
       if (base > 0)
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: SizedBox(
-            height: 22,
+            height: curta ? 14 : 22,
             child: Row(children: [
               for (final (i, (_, v, cor)) in partes.indexed)
                 if (v > 0 && (i < 3 || sobra > 0))
@@ -230,17 +239,24 @@ class InicioComputador extends StatelessWidget {
             ]),
           ),
         ),
-      const SizedBox(height: 8),
+      SizedBox(height: curta ? 4 : 8),
       Row(children: [
         for (final (nome, v, cor) in partes)
           Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text.rich(TextSpan(children: [
+            child: Builder(builder: (context) {
+              final rotulo = Text.rich(TextSpan(children: [
                 TextSpan(text: '● ', style: TextStyle(color: cor)),
                 TextSpan(text: '$nome${r.entradas > 0 ? ' · ${(v / r.entradas * 100).round()}%' : ''}'),
-              ])),
-              Text(brl(v), style: const TextStyle(fontWeight: FontWeight.w700)),
-            ]),
+              ]));
+              final valor = Text(brl(v), style: const TextStyle(fontWeight: FontWeight.w700));
+              // em janela baixa, nome e valor vão na mesma linha
+              return curta
+                  ? FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Row(children: [rotulo, const SizedBox(width: 8), valor]))
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [rotulo, valor]);
+            }),
           ),
       ]),
         ]),
@@ -374,7 +390,7 @@ class InicioComputador extends StatelessWidget {
         ], botao: 'Ver as contas', destino: 'bancarias'),
     ];
 
-    Widget aviso(String texto, String botao, String para) => AvisoTopo(texto, botao, () => irPara(para));
+    Widget aviso(String texto, String botao, String para) => AvisoTopo(texto, botao, () => irPara(para), baixo: curta);
     final avisosDoTopo = <Widget>[
       if (d.semCategoria > 0)
         aviso('🏷️ ${qtd(d.semCategoria, 'lançamento')} sem categoria.', 'Categorizar agora', 'categorizar'),
@@ -448,6 +464,8 @@ class InicioComputador extends StatelessWidget {
                 ]),
               ),
               const SizedBox(height: 8),
+              _faixaSaldo(context, e, d, lim.maxWidth < 1300, curta),
+              const SizedBox(height: 8),
               if (r.quantidade == 0)
                 Expanded(
                     child: Vazio('📝', 'Nenhum lançamento em ${meses[e.mes - 1].toLowerCase()}/${e.ano}',
@@ -462,6 +480,63 @@ class InicioComputador extends StatelessWidget {
         ),
       );
     });
+  }
+
+  /// De quanto o mês partiu, onde chegou e o total guardado e investido até ele.
+  Widget _faixaSaldo(BuildContext context, Estado e, _Dados d, bool estreita, bool baixa) {
+    final s = d.saldo, g = d.guardado;
+    final nome = meses[e.mes - 1].toLowerCase(), anterior = meses[(e.mes + 10) % 12].toLowerCase();
+    final hoje = DateTime.now();
+    final chegada = !s.daConta
+        ? 'Sobra acumulada até $nome'
+        : e.ano == hoje.year && e.mes == hoje.month
+            ? 'Saldo das contas hoje'
+            : 'Saldo das contas no fim de $nome';
+    const forte = TextStyle(fontWeight: FontWeight.w700);
+    TextSpan parte(String rotulo, double v) => TextSpan(children: [
+          TextSpan(text: rotulo),
+          TextSpan(text: brl(v), style: forte),
+        ]);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: EdgeInsets.symmetric(horizontal: 14, vertical: baixa ? 5 : 10),
+        child: Row(children: [
+          Expanded(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text.rich(TextSpan(children: [
+                parte('Veio de $anterior ', s.veio),
+                // em janela estreita, entrou e saiu já estão nos números de cima
+                if (!estreita) ...[parte('  + entrou ', s.entrou), parte('  − saiu ', s.saiu)],
+                if (s.aplicado != 0) parte('  − aplicado ', s.aplicado),
+                if (s.resgatado != 0) parte('  + resgatado ', s.resgatado),
+                if (s.outros != 0) parte('  · outros ', s.outros),
+                TextSpan(
+                    text: '   = $chegada: ${brl(s.saldo)}',
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+              ])),
+            ),
+          ),
+          const SizedBox(width: 6),
+          const Interrogacao('O que sobra num mês passa para o seguinte. Com o saldo do banco (OFX ou PDF do Banco do '
+              'Brasil, ou o que você informar no Calendário), é o saldo das contas; sem ele, é tudo o que entrou menos '
+              'tudo o que saiu desde o primeiro lançamento. “Outros” é o que não passou pelas contas, como dinheiro '
+              'vivo, ou só passou entre elas.'),
+          const SizedBox(width: 24),
+          Text.rich(TextSpan(children: [
+            const TextSpan(text: '🐷 Guardado e investido: '),
+            TextSpan(
+                text: brl(g.total),
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          ])),
+          const SizedBox(width: 6),
+          Interrogacao('Somando todos os meses até $nome: investimentos (aplicações menos resgates) '
+              '${brl(g.investido)} e poupança ${brl(g.poupanca)}. Só conta o que está nos lançamentos.'),
+        ]),
+      ),
+    );
   }
 
   void _abrir(BuildContext context, String titulo, List<Widget> filhos) => showDialog<void>(
@@ -495,7 +570,8 @@ class InicioComputador extends StatelessWidget {
 
 /// Aviso do topo das páginas: o texto e um botão grande. Vão lado a lado numa linha.
 class AvisoTopo extends StatelessWidget {
-  const AvisoTopo(this.texto, this.botao, this.aoTocar, {super.key});
+  const AvisoTopo(this.texto, this.botao, this.aoTocar, {super.key, this.baixo = false});
+  final bool baixo;
   final String texto, botao;
   final VoidCallback aoTocar;
 
@@ -504,7 +580,7 @@ class AvisoTopo extends StatelessWidget {
         child: Card(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(10),
+            padding: EdgeInsets.all(baixo ? 4 : 10),
             child: Row(children: [
               const SizedBox(width: 4),
               Expanded(child: Text(texto, maxLines: 3, overflow: TextOverflow.ellipsis)),
@@ -512,7 +588,7 @@ class AvisoTopo extends StatelessWidget {
               FilledButton(
                   style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.standard,
-                      minimumSize: const Size(180, 48),
+                      minimumSize: Size(180, baixo ? 36 : 48),
                       textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
                   onPressed: aoTocar,
                   child: Text(botao)),

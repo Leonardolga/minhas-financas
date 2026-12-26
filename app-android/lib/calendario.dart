@@ -62,6 +62,52 @@ class MesCalendario {
       this.menor, this.saldoPrevistoFim);
 }
 
+/// De onde o mês partiu e onde chegou: veio + entrou − saiu − aplicado + resgatado + outros = saldo.
+class SaldoDoMes {
+  final bool daConta; // false = sobra acumulada (sem saldo do banco)
+  final double veio, entrou, saiu, aplicado, resgatado, saldo, outros;
+  const SaldoDoMes(this.daConta, this.veio, this.entrou, this.saiu, this.aplicado, this.resgatado, this.saldo, this.outros);
+}
+
+SaldoDoMes saldoDoMes(List<Lancamento> lancs, int ano, int mes, [List<Conta> contas = const []]) {
+  final inicio = DateTime(ano, mes, 1), depois = DateTime(ano, mes + 1, 1);
+  var (veio, _) = saldoNoDia(contas, lancs, DateTime(ano, mes, 0));
+  final daConta = veio != null;
+  final double saldo;
+  if (daConta) {
+    saldo = saldoNoDia(contas, lancs, DateTime(ano, mes + 1, 0)).$1!;
+  } else {
+    double ate(DateTime d) =>
+        _r(lancs.where((l) => l.data.isBefore(d) && _mexeNoSaldo(l)).fold(0.0, (a, l) => a + l.comSinal));
+    veio = ate(inicio);
+    saldo = ate(depois);
+  }
+  final doMes = lancs.where((l) => !l.data.isBefore(inicio) && l.data.isBefore(depois)).toList();
+  double soma(bool Function(Lancamento) serve) => _r(doMes.where(serve).fold(0.0, (a, l) => a + l.valor));
+  bool comum(Lancamento l) => !l.interna && l.categoria != aplicacao && l.categoria != resgate;
+  final entrou = soma((l) => l.tipo == 'entrada' && comum(l));
+  final saiu = soma((l) => l.tipo == 'saida' && comum(l));
+  final aplicado = soma((l) => l.categoria == aplicacao);
+  final resgatado = soma((l) => l.categoria == resgate);
+  final outros = _r(saldo - (veio + entrou - saiu - aplicado + resgatado));
+  return SaldoDoMes(daConta, _r(veio), entrou, saiu, aplicado, resgatado, _r(saldo), outros == 0 ? 0 : outros);
+}
+
+/// Total investido (aplicações menos resgates) e na poupança, somando todos os meses até (ano, mes).
+({double investido, double poupanca, double total}) guardado(List<Lancamento> lancs, int ano, int mes) {
+  final depois = DateTime(ano, mes + 1, 1);
+  var investido = 0.0, poupanca = 0.0;
+  for (final l in lancs) {
+    if (!l.data.isBefore(depois)) continue;
+    if (l.categoria == aplicacao || l.categoria == resgate) {
+      investido -= l.comSinal;
+    } else if (categoriasPoupanca.contains(l.categoria)) {
+      poupanca -= l.comSinal;
+    }
+  }
+  return (investido: _r(investido), poupanca: _r(poupanca), total: _r(investido + poupanca));
+}
+
 /// Transferência entre as próprias contas não muda o total; aplicar e resgatar muda o que está na conta.
 bool _mexeNoSaldo(Lancamento l) => !l.interna || l.categoria == aplicacao || l.categoria == resgate;
 

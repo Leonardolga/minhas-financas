@@ -2177,7 +2177,7 @@ def pagina_calendario():
         ano, mes = hoje.year, hoje.month
     previstos = b.listar_previstos(conta) + contas_no_calendario(b, ano, mes)
     esperados = calendario.ajustar_esperados(
-        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas()), b.ajustes_falta(ano, mes))
+        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas(), mudancas=contas_pagar.mudancas(b)), b.ajustes_falta(ano, mes))
     cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
     prox_a, prox_m = insights.somar_meses(ano, mes, 1)
     nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
@@ -2186,11 +2186,13 @@ def pagina_calendario():
         while (prox_a, prox_m) < (escolhido_a, escolhido_m):
             meio = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                        previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
-                                       so_recentes=True)
+                                       so_recentes=True, mudancas=contas_pagar.mudancas(b))
             inicio = meio["saldo_fim"] if meio else inicio
             prox_a, prox_m = insights.somar_meses(prox_a, prox_m, 1)
         nome_prox = f"{MESES[prox_m - 1]}/{prox_a}"
-        st.caption(f"🔮 {nome_prox} ainda não chegou: veja o que se espera dele.")
+        c1, c2 = st.columns([3, 1], vertical_alignment="center")
+        c1.caption(f"🔮 {nome_prox} ainda não chegou: veja o que se espera dele.")
+        c2.page_link(PAGINAS["resumo"], label="Mudar ou adicionar", icon="✏️")
         aba_mes, aba_prox = None, st.container()
     else:
         aba_mes, aba_prox = st.tabs([f"📅 {nome_mes}", f"🔮 Projeção de {nome_prox}"])
@@ -2235,7 +2237,7 @@ def pagina_calendario():
     with aba_prox:
         p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                 previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
-                                so_recentes=True)
+                                so_recentes=True, mudancas=contas_pagar.mudancas(b))
         if p is None:
             st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
                     "antes dele.", icon="🔮")
@@ -2338,7 +2340,8 @@ def pagina_fechamento():
     r = None
     if (ano, mes) <= (hoje.year, hoje.month):
         r = calendario.fechamento(b.listar_lancamentos(conta_id=conta_filtro()), ano, mes, hoje,
-                                  b.categorias_fixas(), previstos=b.listar_previstos(conta_id=conta_filtro()))
+                                  b.categorias_fixas(), previstos=b.listar_previstos(conta_id=conta_filtro()),
+                                  mudancas=contas_pagar.mudancas(b))
     if r is None:
         vazio("Ainda não há o que comparar", "Escolha um mês que já começou e que tenha meses anteriores importados.")
         return
@@ -2720,6 +2723,66 @@ def faixa_saldo(b, lancs, ano, mes):
                        "o saldo (Calendário › Informar o saldo de hoje) e os lançamentos repetidos.", icon="⚠️")
 
 
+VALE_PARA = ["Só neste mês", "Deste mês em diante"]
+
+
+@st.dialog("Previsto para o mês")
+def janela_item_futuro(x, ano, mes):
+    b = banco()
+    if x["ref"] is None:
+        st.markdown(f"**{x['nome']}** · dia {x['dia']} · {brl(x['valor'])}".replace("$", "\\$"))
+        st.write("A fatura vem do arquivo do cartão: para mudar, importe de novo ou mude os itens em "
+                 "Gráficos e avisos › Cartão." if x["origem"] == "fatura" else
+                 "Já está lançado neste mês: para mudar, abra Lançamentos.")
+        return
+    k = f"{ano}_{mes}_{x['tipo']}_{x['dia']}_{x['nome']}_{x['valor']}"
+    nome = st.text_input("Nome", x["nome"], key=f"fut_nome_{k}")
+    c1, c2 = st.columns(2)
+    dia = c1.number_input("Dia", 1, calendar.monthrange(ano, mes)[1], x["dia"], key=f"fut_dia_{k}")
+    valor = c2.number_input("Valor (R$)", min_value=0.0, value=x["valor"], step=10.0, format="%.2f",
+                            key=f"fut_valor_{k}")
+    uma_vez = x["origem"] == "anotado"
+    vale = st.radio("Vale para", VALE_PARA, index=0, horizontal=True, key=f"fut_vale_{k}",
+                    help="Só neste mês: os outros meses continuam como estavam.")
+    c1, c2 = st.columns(2)
+    if c1.button("Salvar", type="primary", width="stretch", key=f"fut_salvar_{k}"):
+        try:
+            contas_pagar.mudar_item(b, x, ano, mes, nome, valor, dia, vale == VALE_PARA[1])
+        except ValueError as e:
+            st.error(str(e))
+        else:
+            st.rerun()
+    if c2.button("🗑️ Tirar", width="stretch", key=f"fut_tirar_{k}",
+                 help="Sai da previsão, conforme o 'Vale para'." if not uma_vez else "Apaga o que foi anotado."):
+        contas_pagar.tirar_item(b, x, ano, mes, vale == VALE_PARA[1])
+        st.rerun()
+
+
+@st.dialog("Adicionar ao mês")
+def janela_novo_futuro(tipo, ano, mes):
+    b = banco()
+    st.markdown("**Nova entrada**" if tipo == "entrada" else "**Nova conta**")
+    k = f"{tipo}_{ano}_{mes}"
+    nome = st.text_input("Nome", key=f"fut_n_nome_{k}",
+                         placeholder="Ex.: 13º salário" if tipo == "entrada" else "Ex.: Seguro do carro")
+    c1, c2 = st.columns(2)
+    dia = c1.number_input("Dia", 1, calendar.monthrange(ano, mes)[1], 5, key=f"fut_n_dia_{k}")
+    valor = c2.number_input("Valor (R$)", min_value=0.0, value=None, step=10.0, format="%.2f", key=f"fut_n_valor_{k}")
+    categoria = ""
+    if tipo == "saida":
+        cats = [c["nome"] for c in b.listar_categorias("saida")]
+        categoria = st.selectbox("Categoria", cats, format_func=visual.rotulo, key=f"fut_n_cat_{k}",
+                                 index=cats.index("Outras despesas") if "Outras despesas" in cats else 0)
+    repete = st.radio("Repete", ["Só neste mês", "Todo mês"], horizontal=True, key=f"fut_n_rep_{k}")
+    if st.button("Adicionar", type="primary", width="stretch", key=f"fut_n_ok_{k}"):
+        try:
+            contas_pagar.adicionar_item(b, tipo, ano, mes, nome, valor, dia, repete == "Todo mês", categoria)
+        except ValueError as e:
+            st.error(str(e))
+        else:
+            st.rerun()
+
+
 def inicio_futuro(b, lancs, fats, ano, mes):
     """O Início de um mês que ainda não chegou: o que deve entrar e o que já se sabe que vai sair."""
     conta = conta_filtro()
@@ -2730,12 +2793,23 @@ def inicio_futuro(b, lancs, fats, ano, mes):
                     "vencimento": date.fromisoformat(str(f["vencimento"])[:10]),
                     "valor": sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
     r = calendario.mes_futuro(lancs, ano, mes, date.today(), b.categorias_fixas(),
-                              b.listar_previstos(conta) + contas_no_calendario(b, ano, mes), faturas_mes)
+                              b.listar_previstos(conta) + contas_no_calendario(b, ano, mes), faturas_mes,
+                              contas_pagar.mudancas(b))
     cabecalho("resumo", f"{MESES[mes - 1]} de {ano} · previsto")
     if r is None:
-        st.info("Ainda não dá para prever este mês: importe um extrato ou cadastre as contas em Planejar › "
-                "Contas a pagar.", icon="🔮")
+        st.info("Ainda não dá para prever este mês: importe um extrato ou adicione as contas.", icon="🔮")
+        c1, c2 = st.columns(2)
+        if c1.button("➕ Nova entrada", width="stretch", key="fut_vazio_entrada"):
+            janela_novo_futuro("entrada", ano, mes)
+        if c2.button("➕ Nova conta", width="stretch", key="fut_vazio_conta"):
+            janela_novo_futuro("saida", ano, mes)
         return
+    c1, c2, c3 = st.columns([1, 1, 2], vertical_alignment="center")
+    if c1.button("➕ Nova entrada", type="primary", width="stretch", key="fut_nova_entrada"):
+        janela_novo_futuro("entrada", ano, mes)
+    if c2.button("➕ Nova conta", type="primary", width="stretch", key="fut_nova_conta"):
+        janela_novo_futuro("saida", ano, mes)
+    c3.caption("Clique numa linha para mudar ou tirar. Vale no Calendário, e as contas vão para Contas a pagar.")
     c1, c2, c3 = st.columns(3)
     c1.metric("Deve entrar", brl(r["total_entradas"]), border=True,
               help="Entradas que costumam vir todo mês (como o salário) e as que você anotou.")
@@ -2760,7 +2834,13 @@ def inicio_futuro(b, lancs, fats, ano, mes):
             tab = pd.DataFrame({"Dia": [x["dia"] for x in itens_t], "Nome": [x["nome"] for x in itens_t],
                                 "Valor": [x["valor"] for x in itens_t],
                                 "De onde": [como[x["origem"]] for x in itens_t]})
-            st.dataframe(em_reais(tab, ["Valor"]), hide_index=True, width="stretch", height=300)
+            vez = st.session_state.get("fut_vez", 0)  # muda para a linha não ficar marcada depois da janela
+            sel = st.dataframe(em_reais(tab, ["Valor"]), hide_index=True, width="stretch", height=260,
+                               on_select="rerun", selection_mode="single-row",
+                               key=f"fut_{titulo}_{ano}_{mes}_{vez}")
+            if sel.selection.rows:
+                st.session_state["fut_vez"] = vez + 1
+                janela_item_futuro(itens_t[sel.selection.rows[0]], ano, mes)
 
 
 
@@ -2955,7 +3035,7 @@ def previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat):
         return previsao, None
     falta = calendario.falta_pagar(lancs, ano, mes, date.today(), fixas_cat,
                                    b.listar_previstos(conta_filtro()) + contas_no_calendario(b, ano, mes),
-                                   b.ajustes_falta(ano, mes))
+                                   b.ajustes_falta(ano, mes), contas_pagar.mudancas(b))
     if falta:
         previsao["previsto"] = previsao["ate_agora"] + falta["total"]
         previsao["dia"] = falta["ultimo"]

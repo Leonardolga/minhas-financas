@@ -4,6 +4,9 @@ Fica tudo na tabela config, uma linha por coisa, e assim viaja na sincronizaçã
   pagar_<id>            a conta (nome, valor, primeiro vencimento, quantas vezes)
   pago_<id>_<AAAA-MM>   o pagamento de um mês
   pagnao_<id>_...       "esse lançamento do extrato não é essa conta"
+  pagmes_<id>_<AAAA-MM>   mudança só daquele mês (valor, dia, nome ou fora)
+  pagdaqui_<id>_<AAAA-MM> mudança daquele mês em diante
+  prevmud_<id>            mudança no que "costuma vir" nos meses futuros
 O programa do app novo faz o mesmo em lib/contas_pagar.dart."""
 import calendar
 import json
@@ -34,7 +37,7 @@ def _apagar(b, padrao):
 
 # ---------- as contas ----------
 
-def salvar(b, nome, valor, vencimento, vezes=None, primeira=1, categoria="", conta_id=None):
+def salvar(b, nome, valor, vencimento, vezes=None, primeira=1, categoria="", conta_id=None, substitui=False):
     """vezes: None = todo mês sem fim; 1 = só uma vez; N = faltam N meses, a partir de `vencimento`."""
     nome = (nome or "").strip()
     if not nome:
@@ -46,7 +49,8 @@ def salvar(b, nome, valor, vencimento, vezes=None, primeira=1, categoria="", con
     conta_id = conta_id or uuid.uuid4().hex[:12]
     _gravar(b, f"pagar_{conta_id}", {"nome": nome, "valor": round(float(valor), 2),
                                      "vencimento": vencimento.isoformat(), "vezes": int(vezes) if vezes else None,
-                                     "primeira": max(1, int(primeira or 1)), "categoria": categoria or ""})
+                                     "primeira": max(1, int(primeira or 1)), "categoria": categoria or "",
+                                     **({"substitui": True} if substitui else {})})
     return conta_id
 
 
@@ -58,7 +62,8 @@ def listar(b):
 
 def excluir(b, conta_id):
     """Tira a conta e o que se sabia dos pagamentos. Os gastos lançados continuam."""
-    for padrao in (f"pagar_{conta_id}", f"pago_{conta_id}_*", f"pagnao_{conta_id}_*"):
+    for padrao in (f"pagar_{conta_id}", f"pago_{conta_id}_*", f"pagnao_{conta_id}_*", f"pagmes_{conta_id}_*",
+                   f"pagdaqui_{conta_id}_*"):
         _apagar(b, padrao)
 
 
@@ -68,15 +73,29 @@ def _mes(ano, mes):
     return f"{ano:04d}-{mes:02d}"
 
 
-def _ocorrencia(conta, ano, mes, pagos, hoje):
+def _ajustes(b):
+    return {**_ler(b, "pagmes_*"), **_ler(b, "pagdaqui_*")}
+
+
+def _ajuste(ajustes, conta_id, ano, mes):
+    m = _mes(ano, mes)
+    daqui = [(k[-7:], v) for k, v in ajustes.items() if k.startswith(f"pagdaqui_{conta_id}_") and k[-7:] <= m]
+    return {**(max(daqui, key=lambda x: x[0])[1] if daqui else {}), **ajustes.get(f"pagmes_{conta_id}_{m}", {})}
+
+
+def _ocorrencia(conta, ano, mes, pagos, hoje, ajustes=None):
     """A conta naquele mês, ou None se ela não vence nele."""
     v = conta["vencimento"]
     n = (ano - v.year) * 12 + mes - v.month
     vezes = conta["vezes"]
     if n < 0 or (vezes and n >= vezes):
         return None
-    venc = date(ano, mes, min(v.day, calendar.monthrange(ano, mes)[1]))
     paga = pagos.get(f"pago_{conta['id']}_{_mes(ano, mes)}")
+    a = _ajuste(ajustes or {}, conta["id"], ano, mes)
+    if a.get("fora") and not paga:
+        return None
+    conta = {**conta, **{k: a[k] for k in ("nome", "valor") if k in a}}
+    venc = date(ano, mes, min(a.get("dia", v.day), calendar.monthrange(ano, mes)[1]))
     dias = (venc - hoje).days
     situacao = "paga" if paga else "atrasada" if dias < 0 else "vence" if dias <= PERTO_DIAS else "a_vencer"
     if vezes == 1:
@@ -91,21 +110,21 @@ def _ocorrencia(conta, ano, mes, pagos, hoje):
 
 def do_mes(b, ano, mes, hoje):
     """As contas do mês. No mês de hoje vêm junto as que ficaram para trás sem pagar."""
-    contas, pagos = listar(b), _ler(b, "pago_*")
+    contas, pagos, aj = listar(b), _ler(b, "pago_*"), _ajustes(b)
     atrasadas = []
     if (ano, mes) == (hoje.year, hoje.month):
         for k in range(ATRASO_MAXIMO, 0, -1):
             a, m = divmod(ano * 12 + mes - 1 - k, 12)
-            atrasadas += [o for c in contas if (o := _ocorrencia(c, a, m + 1, pagos, hoje)) and not o["paga"]]
-    deste = [o for c in contas if (o := _ocorrencia(c, ano, mes, pagos, hoje))]
+            atrasadas += [o for c in contas if (o := _ocorrencia(c, a, m + 1, pagos, hoje, aj)) and not o["paga"]]
+    deste = [o for c in contas if (o := _ocorrencia(c, ano, mes, pagos, hoje, aj))]
     return atrasadas + sorted(deste, key=lambda o: (o["vencimento"], o["nome"].casefold()))
 
 
 def avisos(b, hoje):
     """Atrasadas e as que vencem nos próximos dias (inclusive as do comecinho do mês que vem)."""
-    contas, pagos = listar(b), _ler(b, "pago_*")
+    contas, pagos, aj = listar(b), _ler(b, "pago_*"), _ajustes(b)
     a, m = divmod(hoje.year * 12 + hoje.month, 12)
-    proximo = [o for c in contas if (o := _ocorrencia(c, a, m + 1, pagos, hoje))]
+    proximo = [o for c in contas if (o := _ocorrencia(c, a, m + 1, pagos, hoje, aj))]
     return [o for o in do_mes(b, hoje.year, hoje.month, hoje) + proximo if o["situacao"] in ("atrasada", "vence")]
 
 
@@ -171,11 +190,11 @@ def sugestoes(b, hoje):
     contas, pagos, recusados = listar(b), _ler(b, "pago_*"), _ler(b, "pagnao_*")
     if not contas:
         return []
-    abertas = []
+    abertas, aj = [], _ajustes(b)
     for k in range(ATRASO_MAXIMO, -2, -1):
         a, m = divmod(hoje.year * 12 + hoje.month - 1 - k, 12)
         for c in contas:
-            o = _ocorrencia(c, a, m + 1, pagos, hoje)
+            o = _ocorrencia(c, a, m + 1, pagos, hoje, aj)
             if o and (not o["paga"] or o["paga"]["manual"] or not o["paga"]["lanc"]):
                 abertas.append(o)
     ligados = [p["lanc"] for p in pagos.values() if p["lanc"] and not p["manual"]]
@@ -236,5 +255,91 @@ def previstos(b, ano, mes, hoje):
             dia = min(hoje + timedelta(days=1), date(ano, mes, calendar.monthrange(ano, mes)[1]))
         saida.append({"data": dia, "descricao": o["nome"], "valor": o["valor"], "tipo": "saida",
                       "categoria": o["categoria"], "conta_id": None, "id": f"pagar:{o['id']}:{o['mes']}",
-                      "conta_pagar": True, "paga": bool(o["paga"])})
+                      "conta_pagar": True, "paga": bool(o["paga"]), "substitui": bool(o.get("substitui"))})
     return saida
+
+
+# ---------- editar o mês que ainda não chegou ----------
+
+def mudancas(b):
+    return [{**v, "id": k[len("prevmud_"):]} for k, v in _ler(b, "prevmud_*").items()]
+
+
+def _mudar_costume(b, ref, mes, todo_mes, campos):
+    """Guarda o que a pessoa mudou num item "de costume". Vale só no mês ou dali em diante."""
+    quando = {"desde": mes} if todo_mes else {"mes": mes}
+    mesmo = f"{ref['tipo']}|{ref['chave']}|{ref['dia_meio']}|{'desde' if todo_mes else 'mes'}|{mes}"
+    _gravar(b, "prevmud_" + uuid.uuid5(uuid.NAMESPACE_OID, mesmo).hex[:12], {**ref, **quando, **campos})
+    if todo_mes:  # a decisão nova vale mais que as antigas dali em diante
+        for m in mudancas(b):
+            if (m["tipo"], m["chave"], m["dia_meio"]) == (ref["tipo"], ref["chave"], ref["dia_meio"]) \
+                    and not m.get("novo") and (m.get("mes", "") >= mes or m.get("desde", "") > mes):
+                _apagar(b, f"prevmud_{m['id']}")
+
+
+def _mudar_conta(b, conta_id, mes, todo_mes, campos):
+    if todo_mes:
+        for padrao in (f"pagmes_{conta_id}_", f"pagdaqui_{conta_id}_"):
+            for chave in _ler(b, padrao + "*"):
+                if chave[-7:] >= mes:
+                    _apagar(b, chave)
+        _gravar(b, f"pagdaqui_{conta_id}_{mes}", campos)
+    else:
+        chave = f"pagmes_{conta_id}_{mes}"
+        _gravar(b, chave, {**_ler(b, chave).get(chave, {}), **campos})
+
+
+def _conferir(nome, valor):
+    if not (nome or "").strip():
+        raise ValueError("Diga o nome.")
+    if valor is None or float(valor) <= 0:
+        raise ValueError("O valor precisa ser maior que zero.")
+
+
+def adicionar_item(b, tipo, ano, mes, nome, valor, dia, repete, categoria=""):
+    """Uma conta vai para as Contas a pagar; uma entrada fica no calendário (ou vem todo mês)."""
+    _conferir(nome, valor)
+    nome, valor = nome.strip(), round(float(valor), 2)
+    data_ = date(ano, mes, min(int(dia), calendar.monthrange(ano, mes)[1]))
+    if tipo == "saida":
+        salvar(b, nome, valor, data_, None if repete else 1, categoria=categoria)
+    elif repete:
+        novo = uuid.uuid4().hex[:12]
+        _gravar(b, f"prevmud_{novo}", {"novo": True, "tipo": tipo, "chave": "novo:" + novo, "dia_meio": data_.day,
+                                       "desde": _mes(ano, mes), "nome": nome, "valor": valor, "dia": data_.day})
+    else:
+        b.salvar_previsto(data_, nome, valor, tipo, categoria)
+
+
+def mudar_item(b, item, ano, mes, nome, valor, dia, todo_mes):
+    """`item` é uma linha de calendario.mes_futuro."""
+    _conferir(nome, valor)
+    nome, valor, m = nome.strip(), round(float(valor), 2), _mes(ano, mes)
+    dia = min(int(dia), calendar.monthrange(ano, mes)[1])
+    ref = item["ref"]
+    if "conta" in ref:
+        _mudar_conta(b, ref["conta"], m, todo_mes, {"nome": nome, "valor": valor, "dia": dia})
+    elif "previsto" in ref:
+        p = next(x for x in b.listar_previstos() if x["id"] == ref["previsto"])
+        if todo_mes:
+            b.excluir_previsto(p["id"])
+            adicionar_item(b, p["tipo"], ano, mes, nome, valor, dia, True, p["categoria"])
+        else:
+            b.salvar_previsto(date(ano, mes, dia), nome, valor, p["tipo"], p["categoria"], p["conta_id"],
+                              previsto_id=p["id"])
+    elif ref["tipo"] == "saida":  # conta de costume que a pessoa mexeu passa a ser uma conta a pagar
+        _mudar_costume(b, ref, m, todo_mes, {"fora": True})
+        salvar(b, nome, valor, date(ano, mes, dia), None if todo_mes else 1, categoria=item["categoria"],
+               substitui=True)
+    else:
+        _mudar_costume(b, ref, m, todo_mes, {"nome": nome, "valor": valor, "dia": dia})
+
+
+def tirar_item(b, item, ano, mes, todo_mes):
+    ref, m = item["ref"], _mes(ano, mes)
+    if "conta" in ref:
+        _mudar_conta(b, ref["conta"], m, todo_mes, {"fora": True})
+    elif "previsto" in ref:
+        b.excluir_previsto(ref["previsto"])
+    else:
+        _mudar_costume(b, ref, m, todo_mes, {"fora": True})

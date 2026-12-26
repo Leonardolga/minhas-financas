@@ -64,12 +64,42 @@ EXCECAO = 2  # lancamentos.fixa: a pessoa disse que foi exceção (não entra na
 FOLGA = 4  # dias: conta que era para ter vindo antes disso provavelmente não vem (ou mudou de nome)
 
 
+def _aplicar_mudancas(itens, mudancas, ano, mes):
+    """O que a pessoa mudou no que "costuma vir" (contas_pagar.mudancas). Devolve (o que fica, o que saiu)."""
+    m, n_dias = f"{ano:04d}-{mes:02d}", calendar.monthrange(ano, mes)[1]
+    fica, saiu = [], []
+    for r in itens:
+        valem = [x for x in mudancas if not x.get("novo") and x["tipo"] == r["tipo"] and x["chave"] == r["chave"]
+                 and abs(x["dia_meio"] - r["dia_meio"]) <= 5
+                 and (x.get("mes") == m or ("desde" in x and x["desde"] <= m))]
+        if not valem:
+            fica.append(r)
+            continue
+        x = max(valem, key=lambda x: (x.get("mes") == m, x.get("desde", "")))
+        if x.get("fora"):
+            saiu.append(r)
+            continue
+        fica.append({**r, "nome": x["nome"], "valor": x["valor"], "dia": min(x["dia"], n_dias), "quando": ""})
+    return fica, saiu
+
+
+def _novos(mudancas, ano, mes):
+    """Entradas que a pessoa disse que vêm todo mês."""
+    m, n_dias = f"{ano:04d}-{mes:02d}", calendar.monthrange(ano, mes)[1]
+    return [{"dia": min(x["dia"], n_dias), "dia_meio": x["dia_meio"], "quando": "", "nome": x["nome"],
+             "categoria": "", "valor": x["valor"], "tipo": x["tipo"], "chave": x["chave"], "grupo": "entrada",
+             "estavel": True, "meses": 1, "de_meses": 1, "minimo": x["valor"], "maximo": x["valor"]}
+            for x in mudancas if x.get("novo") and x["desde"] <= m]
+
+
 def sem_repetidas(itens, contas, campo="nome"):
     """Tira do que "costuma se repetir" o que já está em Contas a pagar (um por conta), para não contar duas
     vezes. Devolve (o que sobrou, o que saiu)."""
     from contas_pagar import parecida
     resto, fora = list(itens), []
     for c in contas:
+        if c.get("substitui"):  # já entrou no lugar de um item que foi tirado pelo nome
+            continue
         iguais = [i for i, r in enumerate(resto) if r["tipo"] == "saida" and parecida(
             c["valor"], c["descricao"], c["categoria"], r["valor"], r[campo], r["categoria"])]
         if iguais:
@@ -77,14 +107,14 @@ def sem_repetidas(itens, contas, campo="nome"):
     return resto, fora
 
 
-def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), ajustes=None):
+def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), ajustes=None, mudancas=()):
     """O que ainda falta sair no mês corrente, uma conta por linha, para a pessoa conferir: o que se repete e
     ainda não veio (inclusive o cartão) e o que ela mesma anotou. `ajustes` = {"tirados": [chave],
     "valores": {chave: valor}} guarda o que ela desmarcou ou corrigiu.
     Devolve None se não há histórico para saber o que se repete."""
     if (ano, mes) != (hoje.year, hoje.month):
         return None
-    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas)
+    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, mudancas=mudancas)
     if not p or len(p["base"]) < 2:
         return None
     ajustes = ajustes or {}
@@ -182,9 +212,10 @@ def dia_para_incluir(dia_costume, ano, mes, hoje):
     return dia_costume if dia_costume and hoje.day + 2 < dia_costume <= fim else fim
 
 
-def fechamento(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=()):
+def fechamento(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), mudancas=()):
     """O que o app teria previsto no dia 1º do mês x o que aconteceu, conta por conta. None sem histórico."""
-    p = projecao(lancamentos, ano, mes, date(ano, mes, 1), categorias_fixas, so_recentes=True, previstos=previstos)
+    p = projecao(lancamentos, ano, mes, date(ano, mes, 1), categorias_fixas, so_recentes=True, previstos=previstos,
+                 mudancas=mudancas)
     if p is None:
         return None
     reais = [l for l in lancamentos if (_data(l).year, _data(l).month) == (ano, mes) and l["tipo"] == "saida"
@@ -240,7 +271,7 @@ def ajustar_esperados(esperados, ajustes):
     return out
 
 
-def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, n=MESES_BASE):
+def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, n=MESES_BASE, mudancas=()):
     """No mês de hoje: o que costuma entrar ou sair todo mês (pelos `n` meses anteriores) e ainda não veio.
     Só os que costumam cair depois de hoje (o que era para ter vindo e não veio pode ter mudado de nome
     ou não vir mais). Cada um cai no dia de costume e conta no saldo previsto. Ex.: o PIX que a pessoa faz
@@ -250,7 +281,7 @@ def esperados_do_mes(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO,
     n_dias = calendar.monthrange(ano, mes)[1]
     if hoje.day >= n_dias:
         return []
-    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, n=n)
+    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, n=n, mudancas=mudancas)
     if not p:
         return []
     feitos = {}
@@ -461,7 +492,7 @@ def _rotina(lancamentos):
 
 
 def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=MESES_BASE, previstos=(),
-             so_recentes=False):
+             so_recentes=False, mudancas=()):
     """Projeção de (ano, mes) pelos `n` meses anteriores completos.
 
     - O que se repete (mesmo nome em pelo menos 2 dos meses, uma vez por mês) cai no dia de costume,
@@ -578,13 +609,15 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
             if tipo == "saida":
                 conta["grupo"] = "fixa"
             recorrentes.append(conta)
+    recorrentes, tiradas = _aplicar_mudancas(recorrentes + _novos(mudancas, ano, mes), mudancas, ano, mes)
+    sugestoes, tiradas_sug = _aplicar_mudancas(sugestoes, mudancas, ano, mes)
     recorrentes.sort(key=lambda r: (r["dia"], r["tipo"] != "entrada", -r["valor"]))
 
     do_mes_contas = [p for p in previstos
                      if p.get("conta_pagar") and (_data(p).year, _data(p).month) == (ano, mes)]
     recorrentes, repetidas = sem_repetidas(recorrentes, do_mes_contas)
     sugestoes, repetidas_sug = sem_repetidas(sugestoes, do_mes_contas)
-    ja_contadas = sum(r["valor"] for r in repetidas + repetidas_sug)
+    ja_contadas = sum(r["valor"] for r in repetidas + repetidas_sug + tiradas + tiradas_sug if r["tipo"] == "saida")
 
     # compra grande que não se repete (um conserto, uma entrada de algo) não é "dia a dia": fica de fora
     valores = [float(l["valor"]) for l in soltas_saida]
@@ -651,10 +684,10 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     }
 
 
-def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), faturas=()):
+def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), faturas=(), mudancas=()):
     """O que se espera de um mês que ainda não chegou: entradas de costume, contas fixas, boletos, o que a pessoa
     anotou e a fatura do cartão. `faturas`: [{nome, vencimento, valor}] já importadas. None se não há nada."""
-    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, previstos=previstos, so_recentes=True)
+    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, previstos=previstos, so_recentes=True, mudancas=mudancas)
     lancados = [l for l in lancamentos if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna")]
     ja = {(l["tipo"], _chave(l)) for l in lancados}
     anotados = [x for x in previstos if (_data(x).year, _data(x).month) == (ano, mes) and not x.get("paga")]
@@ -663,19 +696,22 @@ def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
         return None
     entradas, contas = [], []
 
-    def por(tipo, dia, nome, valor, categoria, origem):
+    def por(tipo, dia, nome, valor, categoria, origem, ref=None):
         (entradas if tipo == "entrada" else contas).append(
-            {"dia": dia, "nome": nome, "valor": round(float(valor), 2), "categoria": categoria, "origem": origem})
+            {"dia": dia, "nome": nome, "valor": round(float(valor), 2), "categoria": categoria, "origem": origem,
+             "tipo": tipo, "ref": ref})  # ref: o que dá para editar (fatura e lançado não)
 
     for r in (p or {}).get("recorrentes", []):
         if (r["tipo"], r["chave"]) in ja:
             continue
         if do_mes and r["tipo"] == "saida" and r["categoria"] == "Cartão de crédito":
             continue  # a fatura de verdade vale no lugar do pagamento de costume
-        por(r["tipo"], r["dia"], r["nome"], r["valor"], r["categoria"], "todo mês")
+        por(r["tipo"], r["dia"], r["nome"], r["valor"], r["categoria"], "todo mês",
+            {"tipo": r["tipo"], "chave": r["chave"], "dia_meio": r["dia_meio"]})
     for x in anotados:
         por(x["tipo"], _data(x).day, x["descricao"], x["valor"], x.get("categoria") or "",
-            "boleto" if x.get("conta_pagar") else "anotado")
+            "boleto" if x.get("conta_pagar") else "anotado",
+            {"conta": x["id"].split(":")[1]} if x.get("conta_pagar") else {"previsto": x.get("id")})
     for l in lancados:  # já está no app com data desse mês
         por(l["tipo"], _data(l).day, nome_exibicao(l["descricao"]), l["valor"], l.get("categoria") or "", "lançado")
     for f in do_mes:

@@ -107,3 +107,13 @@ def test_quando_o_mes_chega_o_que_foi_tirado_nao_volta(b):
     assert "Aluguel Exemplo" not in nomes
     falta = calendario.falta_pagar(lancs, 2027, 2, chegou, mudancas=cp.mudancas(b))
     assert falta is None or "Aluguel Exemplo" not in str(falta)
+
+
+def test_mudar_so_este_mes_e_depois_dali_em_diante_nao_duplica(b):
+    cp.mudar_item(b, futuro(b)["contas"][0], 2027, 2, "Aluguel Exemplo", 1300.0, 10, todo_mes=False)
+    cp.mudar_item(b, futuro(b)["contas"][0], 2027, 2, "Aluguel Exemplo", 1400.0, 10, todo_mes=True)
+    for mes in (2, 3, 4):
+        assert linhas(futuro(b, mes))[1:] == [("Aluguel Exemplo", 1400.0, "boleto")]
+    c = cp.listar(b)[0]
+    cp.salvar(b, c["nome"], c["valor"], c["vencimento"], c["vezes"], conta_id=c["id"])
+    assert cp.listar(b)[0]["substitui"]

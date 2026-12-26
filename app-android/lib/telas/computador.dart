@@ -1,5 +1,7 @@
 // Tela de computador, como no programa do PC: cinco lugares no menu lateral e as páginas de cada um
 // em abas no topo.
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../estado.dart';
@@ -79,6 +81,32 @@ final _botaoLateral = ButtonStyle(
   visualDensity: VisualDensity.standard,
   minimumSize: const WidgetStatePropertyAll(Size.fromHeight(52)),
 );
+
+/// Em tela grande a página cresce inteira (letras, botões e espaços juntos), na proporção do espaço que
+/// sobra. Em tela menor fica do tamanho normal.
+class _Proporcional extends StatelessWidget {
+  const _Proporcional({required this.ligado, required this.child});
+  final bool ligado;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, lim) {
+        // sempre a mesma árvore, para a página não recomeçar quando a janela muda de tamanho
+        final sobra = math.min(lim.maxHeight / 780, lim.maxWidth / 1150);
+        final vezes = ligado ? sobra.clamp(1.0, 1.25) : 1.0;
+        final tamanho = Size(lim.maxWidth / vezes, lim.maxHeight / vezes);
+        final dados = MediaQuery.of(context);
+        return FittedBox(
+          fit: BoxFit.fill,
+          child: SizedBox.fromSize(
+            size: tamanho,
+            child: MediaQuery(
+                data: dados.copyWith(size: dados.size / vezes, devicePixelRatio: dados.devicePixelRatio * vezes),
+                child: child),
+          ),
+        );
+      });
+}
 
 class CasaComputador extends StatefulWidget {
   const CasaComputador({super.key, required this.estado, this.inicial = 'resumo'});
@@ -207,10 +235,14 @@ class _CasaComputadorState extends State<CasaComputador> {
               ),
             Expanded(
               // cada página tem a sua própria pilha: o que abrir por cima fica ao lado do menu
-              child: Navigator(
-                key: ValueKey(_atual),
-                onGenerateRoute: (_) => MaterialPageRoute(
-                    builder: (_) => Scaffold(body: Legivel(largura: pagina.largura, child: tela))),
+              child: _Proporcional(
+                // por enquanto só as telas já refeitas a partir do programa
+                ligado: pagina.largura == 2400,
+                child: Navigator(
+                  key: ValueKey(_atual),
+                  onGenerateRoute: (_) => MaterialPageRoute(
+                      builder: (_) => Scaffold(body: Legivel(largura: pagina.largura, child: tela))),
+                ),
               ),
             ),
           ]),

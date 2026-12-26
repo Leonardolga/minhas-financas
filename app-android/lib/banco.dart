@@ -310,6 +310,25 @@ class Banco {
     }
   }
 
+  /// "Fazer backup agora": refaz a cópia de hoje com o que está no app neste momento.
+  Future<bool> backupAgora(String arquivo) async {
+    final pasta = pastaBackups;
+    if (pasta == null) return false;
+    Directory(pasta).createSync(recursive: true);
+    final h = DateTime.now();
+    String dois(int n) => n.toString().padLeft(2, '0');
+    final destino = File(p.join(pasta, '${p.basenameWithoutExtension(arquivo)}_${h.year}-${dois(h.month)}-${dois(h.day)}.db'));
+    await File(db.path).copy(destino.path);
+    return true;
+  }
+
+  /// Quantos lançamentos cada conta tem.
+  Future<Map<int, int>> lancamentosPorConta() async => {
+        for (final r in await db.rawQuery(
+            'SELECT conta_id, COUNT(*) AS n FROM lancamentos WHERE conta_id IS NOT NULL GROUP BY conta_id'))
+          r['conta_id'] as int: r['n'] as int
+      };
+
   /// Cópias automáticas de um perfil, da mais nova para a mais antiga.
   static List<(DateTime, File)> backups(String arquivo) {
     final pasta = pastaBackups;
@@ -874,11 +893,43 @@ class Banco {
   }
 
   Future<void> criarRegra(String padrao, int categoriaId) async {
-    final p = normalizar(padrao);
-    if (p.replaceAll('*', '').length < 2) throw ArgumentError('Escreva pelo menos 2 letras.');
-    await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId},
-        conflictAlgorithm: ConflictAlgorithm.ignore);
+    final p = normalizar(padrao).replaceAll(RegExp(r'\d+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (p.replaceAll('*', '').length < 2) throw ArgumentError('Informe uma palavra com pelo menos 2 letras.');
+    // a regra escrita pela pessoa troca a antiga do mesmo texto e as aprendidas que ela cobre, como no computador
+    await db.delete('regras', where: 'padrao = ?', whereArgs: [p]);
+    for (final r in await db.query('regras', where: 'automatica = 1')) {
+      if (regraCasa(p, r['padrao'] as String)) await db.delete('regras', where: 'id = ?', whereArgs: [r['id']]);
+    }
+    await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId, 'automatica': 0});
   }
+
+  /// Recategoriza os lançamentos importados que casam com uma regra escrita pela pessoa. Devolve quantos mudaram.
+  Future<int> aplicarRegrasFixas() async {
+    final regras = await db.rawQuery('SELECT r.padrao, r.categoria_id, c.tipo FROM regras r '
+        'JOIN categorias c ON c.id = r.categoria_id WHERE r.automatica = 0 ORDER BY LENGTH(r.padrao) DESC');
+    var mudou = 0;
+    for (final l in await db.query('lancamentos', where: "origem IS NOT NULL AND origem != 'manual' AND par_id IS NULL")) {
+      final desc = normalizar(l['descricao'] as String);
+      for (final r in regras) {
+        if (r['tipo'] == l['tipo'] && regraCasa(r['padrao'] as String, desc)) {
+          if (r['categoria_id'] != l['categoria_id']) {
+            await db.update('lancamentos', {'categoria_id': r['categoria_id']}, where: 'id = ?', whereArgs: [l['id']]);
+            mudou++;
+          }
+          break;
+        }
+      }
+    }
+    return mudou;
+  }
+
+  /// Nomes de pessoas dos PIX, para escolher quem também é o titular.
+  Future<List<String>> pessoasDosPix() async => [
+        for (final r in await db.rawQuery(
+            'SELECT DISTINCT pessoa FROM lancamentos WHERE pessoa IS NOT NULL AND pessoa != \'\' ORDER BY pessoa'))
+          if (r['pessoa'] != desconhecido && r['pessoa'] != poupanca && r['pessoa'] != provavelPoupanca)
+            r['pessoa'] as String
+      ];
 
   /// Traz regras de um arquivo (o "Compartilhar" do app, do computador ou preparado para a pessoa):
   /// {"regras": [{padrao, categoria, tipo}], "nomes_internos": [...]}. Cria as categorias que faltam, grava as

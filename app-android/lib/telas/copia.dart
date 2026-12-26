@@ -103,6 +103,57 @@ Future<bool> fazerCopia(BuildContext context, Banco b) async {
   return true;
 }
 
+/// Escolhe um arquivo .mfbk, pede a senha, confirma e troca os dados do perfil aberto.
+Future<void> restaurarDeArquivo(BuildContext context, Estado e) async {
+  final r = await FilePicker.pickFiles(type: FileType.any);
+  if (r.isEmpty || !context.mounted) return;
+  final bytes = Uint8List.fromList(await r.single.xFile.readAsBytes());
+  if (!context.mounted) return;
+  final senha = await _pedirSenha(context, nova: false);
+  if (senha == null || !context.mounted) return;
+  Map<String, dynamic>? dados;
+  try {
+    dados = await _esperando(context, 'Abrindo a cópia...', () => decifrar(bytes, senha));
+  } catch (erro) {
+    if (context.mounted) avisar(context, erro is FormatException ? erro.message : erro);
+    return;
+  }
+  if (dados == null || !context.mounted) return;
+  if ((dados['versao'] as int? ?? 0) > Banco.versaoBanco) {
+    avisar(context, 'Esta cópia é de uma versão mais nova do app. Atualize o app primeiro.');
+    return;
+  }
+  final n = (dados['lancamentos'] as List).length;
+  final criada = DateTime.tryParse(dados['criada'] as String? ?? '');
+  final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(scrollable: true, 
+            title: Text('Trocar os dados deste $aparelho pela cópia?'),
+            content: Text('${dados!['origem'] == 'computador' ? 'O arquivo do computador' : 'A cópia'}'
+                '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem ${qtd(n, 'lançamento')}. '
+                'Tudo o que está no app agora será substituído.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Restaurar')),
+            ],
+          ));
+  if (ok != true) return;
+  await restaurar(e.banco.db, dados);
+  await e.banco.carregarIcones();
+  await _cofre.write(key: 'senha_copia', value: senha);
+  final u = await e.banco.ultimoMesComDados();
+  if (u != null) e.irPara(u.$1, u.$2);
+  e.mudou();
+  if (context.mounted) avisar(context, 'Pronto: dados restaurados.');
+}
+
+Future<void> trocarSenhaCopia(BuildContext context) async {
+  final nova = await _pedirSenha(context, nova: true);
+  if (nova == null) return;
+  await _cofre.write(key: 'senha_copia', value: nova);
+  if (context.mounted) avisar(context, 'Senha trocada. As próximas cópias usam a senha nova.');
+}
+
 class TelaCopia extends StatefulWidget {
   const TelaCopia({super.key});
   @override
@@ -110,49 +161,6 @@ class TelaCopia extends StatefulWidget {
 }
 
 class _TelaCopiaState extends State<TelaCopia> {
-  Future<void> _restaurar(Estado e) async {
-    final r = await FilePicker.pickFiles(type: FileType.any);
-    if (r.isEmpty || !mounted) return;
-    final bytes = Uint8List.fromList(await r.single.xFile.readAsBytes());
-    if (!mounted) return;
-    final senha = await _pedirSenha(context, nova: false);
-    if (senha == null || !mounted) return;
-    Map<String, dynamic>? dados;
-    try {
-      dados = await _esperando(context, 'Abrindo a cópia...', () => decifrar(bytes, senha));
-    } catch (erro) {
-      if (mounted) avisar(context, erro is FormatException ? erro.message : erro);
-      return;
-    }
-    if (dados == null || !mounted) return;
-    if ((dados['versao'] as int? ?? 0) > Banco.versaoBanco) {
-      avisar(context, 'Esta cópia é de uma versão mais nova do app. Atualize o app primeiro.');
-      return;
-    }
-    final n = (dados['lancamentos'] as List).length;
-    final criada = DateTime.tryParse(dados['criada'] as String? ?? '');
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(scrollable: true, 
-              title: Text('Trocar os dados deste $aparelho pela cópia?'),
-              content: Text('${dados!['origem'] == 'computador' ? 'O arquivo do computador' : 'A cópia'}'
-                  '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem ${qtd(n, 'lançamento')}. '
-                  'Tudo o que está no app agora será substituído.'),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Restaurar')),
-              ],
-            ));
-    if (ok != true) return;
-    await restaurar(e.banco.db, dados);
-    await e.banco.carregarIcones();
-    await _cofre.write(key: 'senha_copia', value: senha);
-    final u = await e.banco.ultimoMesComDados();
-    if (u != null) e.irPara(u.$1, u.$2);
-    e.mudou();
-    if (mounted) avisar(context, 'Pronto: dados restaurados.');
-  }
-
   /// Computador: as cópias que o app faz sozinho, uma por dia.
   List<Widget> _automaticos(BuildContext context, Estado e) {
     final lista = Banco.backups(perfilAtual.value.arquivo);
@@ -241,7 +249,7 @@ class _TelaCopiaState extends State<TelaCopia> {
             if (Banco.pastaBackups != null) ..._automaticos(context, e),
             const SizedBox(height: 20),
             OutlinedButton.icon(
-              onPressed: () => _restaurar(e),
+              onPressed: () => restaurarDeArquivo(context, e),
               icon: const Icon(Icons.restore),
               label: const Text('Restaurar de uma cópia'),
             ),
@@ -250,12 +258,7 @@ class _TelaCopiaState extends State<TelaCopia> {
                 '(lá: Backup e atualizações › Levar para o celular).'),
             const SizedBox(height: 20),
             TextButton.icon(
-              onPressed: () async {
-                final nova = await _pedirSenha(context, nova: true);
-                if (nova == null) return;
-                await _cofre.write(key: 'senha_copia', value: nova);
-                if (context.mounted) avisar(context, 'Senha trocada. As próximas cópias usam a senha nova.');
-              },
+              onPressed: () => trocarSenhaCopia(context),
               icon: const Icon(Icons.key),
               label: const Text('Trocar a senha da cópia'),
             ),

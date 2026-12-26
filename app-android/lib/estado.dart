@@ -21,6 +21,7 @@ class Estado extends ChangeNotifier {
 
   /// Aba que a página Gráficos do computador deve abrir (o "Ver a fatura" e o "Ver as contas" do Início).
   int? abaGraficos;
+  int? abaCategorias; // sub-aba a abrir em Ajustes › Categorias
 
   /// Lançamentos mostrando só os que ficaram em "Outras" (sem categoria).
   final soSemCategoria = ValueNotifier<bool>(false);

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import '../plataforma.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
@@ -133,6 +134,75 @@ class _TelaPerfisState extends State<TelaPerfis> {
   }
 }
 
+/// Lê um arquivo de regras (de outra pessoa, do computador ou preparado para este perfil) e aplica.
+Future<void> trazerRegras(BuildContext context) async {
+  final e = EstadoScope.of(context);
+  final r = await FilePicker.pickFiles(type: FileType.any);
+  if (r.isEmpty || !context.mounted) return;
+  Map<String, dynamic> dados;
+  try {
+    dados = jsonDecode(utf8.decode(await r.single.xFile.readAsBytes())) as Map<String, dynamic>;
+  } catch (_) {
+    if (context.mounted) avisar(context, 'Este arquivo não é um arquivo de regras do app.');
+    return;
+  }
+  final regras = [
+    for (final x in (dados['regras'] as List? ?? const []))
+      if (x is Map && x['padrao'] != null && x['categoria'] != null) x
+  ];
+  final nomes = [for (final n in (dados['nomes_internos'] as List? ?? const [])) if (n is String) n];
+  if (!context.mounted) return;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (c) => AlertDialog(
+      scrollable: true,
+      title: Text('Usar ${qtd(regras.length, 'regra')}?'),
+      content: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+        for (final x in regras)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text('${x['padrao']} → ${x['categoria']}'),
+          ),
+        if (nomes.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text('Não contam como gasto nem entrada: ${nomes.join(', ')}'),
+        ],
+        const SizedBox(height: 8),
+        const Text('O que estiver em "Outras" ou "PIX" e combinar com estas regras muda de categoria.'),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+        FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Usar')),
+      ],
+    ),
+  );
+  if (ok != true) return;
+  final (n, nn, mudou) = await e.banco.importarRegras(dados);
+  e.mudou();
+  if (context.mounted) {
+    avisar(context, '${qtd(n, 'regra')} e ${qtd(nn, 'nome')} gravados; ${qtd(mudou, 'lançamento')} mudou de categoria.');
+  }
+}
+
+/// O conteúdo do arquivo "exportar categorias": só loja e categoria.
+String conteudoRegras(List<Map<String, String>> escolhidas) => const JsonEncoder.withIndent(' ').convert({
+      'app': 'Minhas Finanças',
+      'arquivo': 'regras-compartilhadas',
+      'versao': noComputador ? 'windows' : 'android',
+      'gerado_em': DateTime.now().toIso8601String().substring(0, 10),
+      'regras': escolhidas,
+    });
+
+Future<void> salvarRegras(BuildContext context, List<Map<String, String>> escolhidas) async {
+  final hoje = DateTime.now().toIso8601String().substring(0, 10);
+  final uri = await FilePicker.saveFile(
+      fileName: 'regras-compartilhadas-$hoje.json',
+      bytes: utf8.encode(conteudoRegras(escolhidas)),
+      mimeType: 'application/json',
+      dialogTitle: 'Onde salvar o arquivo de regras');
+  if (uri != null && context.mounted) avisar(context, 'Arquivo salvo com ${qtd(escolhidas.length, 'regra')}.');
+}
+
 /// Gera o arquivo com as regras loja → categoria que a pessoa ensinou, para mandar a quem cuida
 /// do app (vira regra para todo mundo na versão seguinte). Sem valores, datas nem nomes de pessoas.
 class TelaCompartilharRegras extends StatefulWidget {
@@ -153,74 +223,6 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
     }
   }
 
-  /// Lê um arquivo de regras (de outra pessoa, do computador ou preparado para este perfil) e aplica.
-  Future<void> _trazer() async {
-    final e = EstadoScope.of(context);
-    final r = await FilePicker.pickFiles(type: FileType.any);
-    if (r.isEmpty || !mounted) return;
-    Map<String, dynamic> dados;
-    try {
-      dados = jsonDecode(utf8.decode(await r.single.xFile.readAsBytes())) as Map<String, dynamic>;
-    } catch (_) {
-      if (mounted) avisar(context, 'Este arquivo não é um arquivo de regras do app.');
-      return;
-    }
-    final regras = [
-      for (final x in (dados['regras'] as List? ?? const []))
-        if (x is Map && x['padrao'] != null && x['categoria'] != null) x
-    ];
-    final nomes = [for (final n in (dados['nomes_internos'] as List? ?? const [])) if (n is String) n];
-    if (!mounted) return;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        scrollable: true,
-        title: Text('Usar ${qtd(regras.length, 'regra')}?'),
-        content: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-          for (final x in regras)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text('${x['padrao']} → ${x['categoria']}'),
-            ),
-          if (nomes.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text('Não contam como gasto nem entrada: ${nomes.join(', ')}'),
-          ],
-          const SizedBox(height: 8),
-          const Text('O que estiver em "Outras" ou "PIX" e combinar com estas regras muda de categoria.'),
-        ]),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-          FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Usar')),
-        ],
-      ),
-    );
-    if (ok != true) return;
-    final (n, nn, mudou) = await e.banco.importarRegras(dados);
-    e.mudou();
-    if (mounted) {
-      avisar(context, '${qtd(n, 'regra')} e ${qtd(nn, 'nome')} gravados; ${qtd(mudou, 'lançamento')} mudou de categoria.');
-    }
-  }
-
-  Future<void> _salvar() async {
-    final escolhidas = [for (var i = 0; i < _regras!.length; i++) if (!_fora.contains(i)) _regras![i]];
-    final hoje = DateTime.now().toIso8601String().substring(0, 10);
-    final conteudo = const JsonEncoder.withIndent(' ').convert({
-      'app': 'Minhas Finanças',
-      'arquivo': 'regras-compartilhadas',
-      'versao': 'android',
-      'gerado_em': hoje,
-      'regras': escolhidas,
-    });
-    final uri = await FilePicker.saveFile(
-        fileName: 'regras-compartilhadas-$hoje.json',
-        bytes: utf8.encode(conteudo),
-        mimeType: 'application/json',
-        dialogTitle: 'Onde salvar o arquivo de regras');
-    if (uri != null && mounted) avisar(context, 'Arquivo salvo com ${qtd(escolhidas.length, 'regra')}.');
-  }
-
   @override
   Widget build(BuildContext context) {
     final r = _regras;
@@ -229,7 +231,8 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
       floatingActionButton: r == null || r.length == _fora.length
           ? null
           : FloatingActionButton.extended(
-              onPressed: _salvar,
+              onPressed: () => salvarRegras(context,
+                  [for (var i = 0; i < r.length; i++) if (!_fora.contains(i)) r[i]]),
               icon: const Icon(Icons.save_alt),
               label: Text('Exportar ${qtd(r.length - _fora.length, 'regra')}')),
       body: Legivel(child: r == null
@@ -238,7 +241,7 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                 child: OutlinedButton.icon(
-                  onPressed: _trazer,
+                  onPressed: () => trazerRegras(context),
                   icon: const Icon(Icons.file_download_outlined),
                   label: const Text('Importar categorias de um arquivo'),
                 ),

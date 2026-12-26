@@ -7,15 +7,15 @@ import 'package:material_ui/material_ui.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../perfis.dart';
-import 'ajuda.dart';
+import 'ajuda_computador.dart';
 import 'ajustes.dart';
+import 'backup_computador.dart';
 import 'calculadora.dart';
 import 'calendario.dart';
-import 'categorias.dart';
+import 'categorias_computador.dart';
 import 'como_usar.dart';
 import 'comum.dart';
-import 'contas.dart';
-import 'copia.dart';
+import 'contas_computador.dart';
 import 'editar.dart';
 import 'fechamento.dart';
 import 'graficos_computador.dart';
@@ -25,7 +25,6 @@ import 'inicio_computador.dart';
 import 'lancamentos.dart';
 import 'lancamentos_computador.dart';
 import 'metas.dart';
-import 'nomes.dart';
 import 'orcamento.dart';
 import 'pendentes.dart';
 import 'perfis.dart';
@@ -56,14 +55,12 @@ final _secoes = <(String, List<_Pagina>)>[
     _Pagina('avisos', '💡', 'Avisos', (_) => const SizedBox.shrink(), largura: 2400),
   ]),
   ('⚙️ Ajustes e ajuda', [
-    _Pagina('categorias', '🏷️', 'Categorias e regras', (_) => const TelaCategorias(), largura: 900),
-    _Pagina('contas', '🏛️', 'Contas', (_) => const TelaContas(), largura: 900),
-    _Pagina('nomes', '🏪', 'Nomes parecidos', (_) => const TelaNomes(), largura: 900),
-    _Pagina('regras', '📤', 'Exportar categorias', (_) => const TelaCompartilharRegras(), largura: 900),
-    _Pagina('copia', '💾', 'Cópia de segurança', (_) => const TelaCopia(), largura: 900),
+    _Pagina('categorias', '🏷️', 'Categorias', (_) => const CategoriasComputador(), largura: 2400),
+    _Pagina('contas', '🏛️', 'Contas', (_) => const ContasComputador(), largura: 2400),
+    _Pagina('copia', '💾', 'Backup', (_) => const BackupComputador(), largura: 2400),
     _Pagina('perfis', '👤', 'Perfis', (_) => const TelaPerfis(), largura: 900),
     _Pagina('aparencia', '🔒', 'Aparência e PIN', (_) => const TelaAjustes(), largura: 900),
-    _Pagina('ajuda', '❓', 'Ajuda', (_) => const TelaAjuda(), largura: 900),
+    _Pagina('ajuda', '❓', 'Ajuda', (_) => const AjudaComputador(), largura: 2400),
   ]),
 ];
 
@@ -137,7 +134,10 @@ class _CasaComputadorState extends State<CasaComputador> {
       // as contas e o cartão são abas da página Gráficos
       final aba = const {'bancarias': 1, 'cartao': 2}[c];
       if (aba != null) widget.estado.abaGraficos = aba;
-      setState(() => _atual = aba != null ? 'graficos' : c);
+      // nomes e regras são abas da página Categorias
+      final sub = const {'nomes': 1, 'regras': 2}[c];
+      if (sub != null) widget.estado.abaCategorias = sub;
+      setState(() => _atual = aba != null ? 'graficos' : (sub != null ? 'categorias' : c));
     }
     final tela = switch (_atual) {
       'resumo' => InicioComputador(irPara: irPara),

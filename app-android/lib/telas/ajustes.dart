@@ -91,10 +91,10 @@ class _TelaAjustesState extends State<TelaAjustes> {
             : null,
       ),
       const Divider(),
-      const ListTile(
-        leading: Icon(Icons.info_outline),
-        title: Text('Minhas Finanças para Android'),
-        subtitle: Text('Versão $versaoApp. Seus dados ficam só neste celular, criptografados. '
+      ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text('Minhas Finanças para ${noComputador ? 'Windows' : 'Android'}'),
+        subtitle: Text('Versão $versaoApp. Seus dados ficam só neste $aparelho, criptografados. '
             'Para guardar uma cópia no seu Google Drive, use Ajustes › Cópia de segurança.'),
       ),
     ]);

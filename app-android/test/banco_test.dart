@@ -321,6 +321,21 @@ void main() {
     expect(ls['PIX RECEBIDO CICLANA PARENTE TESTE'], 'Transferência entre contas');
   });
 
+  test('regra nova troca a antiga e recategoriza o que veio de extrato', () async {
+    final b = await novoBanco();
+    final cats = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    for (final origem in ['Banco X', null]) {
+      await b.db.insert('lancamentos', {
+        'data': '2026-10-05', 'descricao': 'LOJA ZEBRA 123', 'valor': 10, 'tipo': 'saida',
+        'categoria_id': cats['Outras despesas'], 'origem': origem,
+      });
+    }
+    await b.criarRegra('zebra 9', cats['Lazer']!);
+    await b.criarRegra('ZEBRA', cats['Compras']!);
+    expect([for (final r in await b.regras()) if (r.padrao == 'ZEBRA') r.categoria], ['Compras']);
+    expect(await b.aplicarRegrasFixas(), 1); // o anotado à mão fica
+  });
+
   test('nome do titular sem "de/da/do" (Banco do Brasil tira no Pix)', () {
     expect(nomeComparavel('Fulano Tal Teste'), nomeComparavel('Fulano de Tal Teste'));
     expect(nomeComparavel('Fulano Tal Teste') == nomeComparavel('Fulano Tal'), isFalse);

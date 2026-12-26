@@ -364,26 +364,7 @@ class InicioComputador extends StatelessWidget {
         ], botao: 'Ver as contas', destino: 'bancarias'),
     ];
 
-    Widget aviso(String texto, String botao, String para) => Expanded(
-          child: Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.all(10),
-              child: Row(children: [
-                const SizedBox(width: 4),
-                Expanded(child: Text(texto, maxLines: 3, overflow: TextOverflow.ellipsis)),
-                const SizedBox(width: 10),
-                FilledButton(
-                    style: FilledButton.styleFrom(
-                        visualDensity: VisualDensity.standard,
-                        minimumSize: const Size(180, 48),
-                        textStyle: t.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                    onPressed: () => irPara(para),
-                    child: Text(botao)),
-              ]),
-            ),
-          ),
-        );
+    Widget aviso(String texto, String botao, String para) => AvisoTopo(texto, botao, () => irPara(para));
     final avisosDoTopo = <Widget>[
       if (d.semCategoria > 0)
         aviso('🏷️ ${qtd(d.semCategoria, 'lançamento')} sem categoria.', 'Categorizar agora', 'categorizar'),
@@ -494,6 +475,35 @@ class InicioComputador extends StatelessWidget {
           ),
         ),
       ]);
+}
+
+/// Aviso do topo das páginas: o texto e um botão grande. Vão lado a lado numa linha.
+class AvisoTopo extends StatelessWidget {
+  const AvisoTopo(this.texto, this.botao, this.aoTocar, {super.key});
+  final String texto, botao;
+  final VoidCallback aoTocar;
+
+  @override
+  Widget build(BuildContext context) => Expanded(
+        child: Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(children: [
+              const SizedBox(width: 4),
+              Expanded(child: Text(texto, maxLines: 3, overflow: TextOverflow.ellipsis)),
+              const SizedBox(width: 10),
+              FilledButton(
+                  style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.standard,
+                      minimumSize: const Size(180, 48),
+                      textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  onPressed: aoTocar,
+                  child: Text(botao)),
+            ]),
+          ),
+        ),
+      );
 }
 
 class _Quadro {

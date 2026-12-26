@@ -11,6 +11,8 @@ import '../cores.dart';
 import '../banco.dart';
 import '../estado.dart';
 import '../faturas.dart';
+import '../formas.dart';
+import 'tabela.dart';
 import '../formato.dart';
 import '../importador.dart';
 import '../regras.dart';
@@ -20,66 +22,6 @@ import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
 class TelaImportar extends StatelessWidget {
   const TelaImportar({super.key, required this.estado});
   final Estado estado;
-
-  Future<(String, List<int>)?> _escolher(BuildContext context, List<String> extensoes) async {
-    final f = await FilePicker.pickFile(type: FileType.any);
-    if (f == null) return null;
-    final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
-    if (!extensoes.contains(ext)) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Escolha um arquivo ${extensoes.map((e) => e.toUpperCase()).join(', ')}.')));
-      }
-      return null;
-    }
-    return (f.name, await f.xFile.readAsBytes());
-  }
-
-  /// Um ou vários extratos (vários meses): abre a conferência de um por vez, do primeiro nome ao último.
-  Future<void> _extrato(BuildContext context) async {
-    const extensoes = ['ofx', 'csv', 'txt', 'pdf', 'xlsx', 'xls'];
-    final escolhidos = await FilePicker.pickFiles(type: FileType.any);
-    if (escolhidos.isEmpty || !context.mounted) return;
-    final bons = [for (final f in escolhidos) if (extensoes.contains(f.name.split('.').last.toLowerCase())) f]
-      ..sort((a, b) => a.name.compareTo(b.name));
-    if (bons.length < escolhidos.length) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Escolha arquivos ${extensoes.map((e) => e.toUpperCase()).join(', ')}.')));
-    }
-    var algum = false;
-    for (var i = 0; i < bons.length; i++) {
-      final bytes = await bons[i].xFile.readAsBytes();
-      if (!context.mounted) return;
-      algum = await abrirExtrato(context, estado, bons[i].name, bytes,
-              parte: bons.length > 1 ? 'Arquivo ${i + 1} de ${bons.length}' : null) ||
-          algum;
-      if (!context.mounted) return;
-    }
-    if (algum) Navigator.pop(context);
-  }
-
-  Future<void> _fatura(BuildContext context) async {
-    final a = await _escolher(context, ['pdf', 'csv']);
-    if (a == null || !context.mounted) return;
-    final sair = await _carregando(context, 'Lendo a fatura…', () => lerFatura(Uint8List.fromList(a.$2), a.$1));
-    if (sair == null || !context.mounted) return;
-    final partes = dividirPorCartao(sair);
-    final m = ScaffoldMessenger.of(context);
-    var ok = false;
-    for (final f in partes) {
-      if (!context.mounted) return;
-      final r = await Navigator.of(context).push<bool>(MaterialPageRoute(
-          builder: (_) => TelaConferirFatura(banco: estado.banco, fatura: f, parte: partes.length > 1
-              ? 'Cartão ${partes.indexOf(f) + 1} de ${partes.length}' : null)));
-      ok = ok || r == true;
-    }
-    if (ok) {
-      estado.irPara(sair.vencimento.year, sair.vencimento.month);
-      estado.mudou();
-      avisarIguais(m, estado.banco, estado.mudou);
-      if (context.mounted) Navigator.pop(context);
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -91,14 +33,22 @@ class TelaImportar extends StatelessWidget {
             titulo: 'Extrato da conta',
             texto: 'OFX ou CSV de qualquer banco (Inter, C6, Mercado Pago e PicPay são reconhecidos sozinhos), ou PDF do Itaú e do Banco do Brasil. '
                 'Dá para escolher vários meses de uma vez. O que já foi importado antes não entra de novo.',
-            aoTocar: () => _extrato(context)),
+            aoTocar: () async {
+              if (await importarExtratos(context, estado) && context.mounted && Navigator.canPop(context)) {
+                Navigator.pop(context);
+              }
+            }),
         const SizedBox(height: 8),
         _Opcao(
             icone: Icons.credit_card,
             titulo: 'Fatura do cartão',
             texto: 'PDF de qualquer banco ou CSV (Nubank, Inter, C6, XP). Os gastos aparecem por categoria no mês em que a fatura foi paga, '
                 'no lugar do pagamento da fatura.',
-            aoTocar: () => _fatura(context)),
+            aoTocar: () async {
+              if (await importarFatura(context, estado) != null && context.mounted && Navigator.canPop(context)) {
+                Navigator.pop(context);
+              }
+            }),
         const SizedBox(height: 16),
         const Text('Onde baixar: no app do banco, procure "Extrato" › "Exportar" ou "Compartilhar" e escolha OFX '
             '(ou CSV). A fatura do cartão costuma estar em "Cartão" › "Fatura" › "Baixar PDF". '
@@ -106,6 +56,68 @@ class TelaImportar extends StatelessWidget {
       ])),
     );
   }
+}
+
+Future<(String, List<int>)?> _escolher(BuildContext context, List<String> extensoes) async {
+  final f = await FilePicker.pickFile(type: FileType.any);
+  if (f == null) return null;
+  final ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : '';
+  if (!extensoes.contains(ext)) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Escolha um arquivo ${extensoes.map((e) => e.toUpperCase()).join(', ')}.')));
+    }
+    return null;
+  }
+  return (f.name, await f.xFile.readAsBytes());
+}
+
+/// Um ou vários extratos (vários meses): abre a conferência de um por vez, do primeiro nome ao último.
+/// Devolve true se a pessoa importou algum.
+Future<bool> importarExtratos(BuildContext context, Estado estado) async {
+  const extensoes = ['ofx', 'csv', 'txt', 'pdf', 'xlsx', 'xls'];
+  final escolhidos = await FilePicker.pickFiles(type: FileType.any);
+  if (escolhidos.isEmpty || !context.mounted) return false;
+  final bons = [for (final f in escolhidos) if (extensoes.contains(f.name.split('.').last.toLowerCase())) f]
+    ..sort((a, b) => a.name.compareTo(b.name));
+  if (bons.length < escolhidos.length) {
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Escolha arquivos ${extensoes.map((e) => e.toUpperCase()).join(', ')}.')));
+  }
+  var algum = false;
+  for (var i = 0; i < bons.length; i++) {
+    final bytes = await bons[i].xFile.readAsBytes();
+    if (!context.mounted) return algum;
+    algum = await abrirExtrato(context, estado, bons[i].name, bytes,
+            parte: bons.length > 1 ? 'Arquivo ${i + 1} de ${bons.length}' : null) ||
+        algum;
+    if (!context.mounted) return algum;
+  }
+  return algum;
+}
+
+/// Devolve o vencimento da fatura importada (null se desistiu).
+Future<DateTime?> importarFatura(BuildContext context, Estado estado) async {
+  final a = await _escolher(context, ['pdf', 'csv']);
+  if (a == null || !context.mounted) return null;
+  final sair = await _carregando(context, 'Lendo a fatura…', () => lerFatura(Uint8List.fromList(a.$2), a.$1));
+  if (sair == null || !context.mounted) return null;
+  final partes = dividirPorCartao(sair);
+  final m = ScaffoldMessenger.of(context);
+  var ok = false;
+  for (final f in partes) {
+    if (!context.mounted) return null;
+    final r = await Navigator.of(context).push<bool>(MaterialPageRoute(
+        builder: (_) => TelaConferirFatura(banco: estado.banco, fatura: f, parte: partes.length > 1
+            ? 'Cartão ${partes.indexOf(f) + 1} de ${partes.length}' : null)));
+    ok = ok || r == true;
+  }
+  if (ok) {
+    estado.irPara(sair.vencimento.year, sair.vencimento.month);
+    estado.mudou();
+    avisarIguais(m, estado.banco, estado.mudou);
+  }
+  return ok ? sair.vencimento : null;
 }
 
 /// Aviso que cobre a tela enquanto o app lê, separa ou grava.
@@ -377,7 +389,11 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     final ts = widget.extrato.transacoes;
     final g = <(String, bool), List<int>>{};
     for (final i in novos) {
-      final nome = _agrupar == 'categoria' ? '${_cats[i]}' : normalizar(ts[i].descricao);
+      final nome = _agrupar == 'categoria'
+          ? '${_cats[i]}'
+          : _agrupar == 'pessoa'
+              ? (classificarForma(ts[i].descricao).$2 ?? '')
+              : normalizar(ts[i].descricao);
       (g[(nome.isEmpty ? ts[i].descricao : nome, ts[i].valor > 0)] ??= []).add(i);
     }
     return g.values.toList()..sort((a, b) => b.length - a.length);
@@ -472,12 +488,303 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     return n;
   }
 
+  String _nomeGrupo(List<int> g) {
+    final t = widget.extrato.transacoes[g.first];
+    if (_agrupar == 'categoria') {
+      return '${_todas[_cats[g.first]]?.icone ?? ''} ${_todas[_cats[g.first]]?.nome ?? ''}';
+    }
+    if (_agrupar == 'pessoa') return classificarForma(t.descricao).$2 ?? '(sem nome)';
+    return t.descricao;
+  }
+
+  Widget _botaoCategoria(int i, [List<int> grupo = const []]) {
+    final cats = {for (final j in grupo.isEmpty ? [i] : grupo) _cats[j]};
+    final c = cats.length == 1 ? _todas[cats.single] : null;
+    return InkWell(
+      onTap: () => _trocar(i, grupo),
+      borderRadius: BorderRadius.circular(6),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+              child: celula(
+                  c == null ? 'Várias categorias' : '${c.icone} ${c.nome}',
+                  _outras(i)
+                      ? TextStyle(color: Theme.of(context).colorScheme.tertiary, fontWeight: FontWeight.w700)
+                      : null)),
+          const Icon(Icons.arrow_drop_down, size: 18),
+        ]),
+      ),
+    );
+  }
+
+  /// "Ajude a categorizar": os que ficariam em Outras, juntos por descrição, do maior valor ao menor.
+  Future<void> _ajudar(List<int> novos) async {
+    final ts = widget.extrato.transacoes;
+    final g = <(String, String), List<int>>{};
+    for (final i in novos.where(_outras)) {
+      (g[(normalizar(ts[i].descricao), ts[i].tipo)] ??= []).add(i);
+    }
+    double total(List<int> l) => l.fold(0, (a, i) => a + ts[i].valor.abs());
+    final grupos = g.values.toList()..sort((a, b) => total(b).compareTo(total(a)));
+    var pagina = 0;
+    await abrirPainel<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        final t = Theme.of(c).textTheme;
+        final comPalpite = grupos.where((x) => _outras(x.first) && _palpite(x.first) != null).toList();
+        final paginas = (grupos.length / 5).ceil();
+        return SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('🤔 Ajude a categorizar (${grupos.length})', style: t.titleLarge),
+            const SizedBox(height: 4),
+            Text(
+                'Não tenho certeza da categoria destes. Responda os que souber: o app lembra nas próximas '
+                'importações. Os sem resposta vão para Outras, e dá para mudar depois.',
+                style: t.bodySmall),
+            if (comPalpite.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: FilledButton.tonal(
+                    onPressed: () {
+                      setState(() {
+                        for (final x in comPalpite) {
+                          final p = _palpite(x.first)!.id;
+                          for (final i in x) {
+                            _cats[i] = p;
+                            _mudou.add(i);
+                          }
+                        }
+                      });
+                      set(() {});
+                    },
+                    child: Text('💡 Usar os ${comPalpite.length} palpite(s)')),
+              ),
+            for (final x in grupos.skip(pagina * 5).take(5)) ...[
+              const Divider(height: 12),
+              Row(children: [
+                Expanded(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    celula(ts[x.first].descricao, const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(
+                        '${x.length > 1 ? '${x.length}× · ' : ''}${brl(total(x))} · '
+                        '${ts[x.first].tipo == 'entrada' ? 'entrada' : 'saída'}'
+                        '${_outras(x.first) && _palpite(x.first) != null ? ' · 💡 palpite: ${_palpite(x.first)!.nome}' : ''}',
+                        style: t.bodySmall),
+                  ]),
+                ),
+                OutlinedButton(
+                    onPressed: () async {
+                      await _trocar(x.first, x);
+                      if (c.mounted) set(() {});
+                    },
+                    child: Text(_outras(x.first)
+                        ? 'Escolher categoria'
+                        : '${_todas[_cats[x.first]]?.icone} ${_todas[_cats[x.first]]?.nome}')),
+              ]),
+            ],
+            const SizedBox(height: 8),
+            Row(children: [
+              if (paginas > 1) ...[
+                IconButton(
+                    onPressed: pagina > 0 ? () => set(() => pagina--) : null, icon: const Icon(Icons.chevron_left)),
+                Text('${pagina + 1} de $paginas'),
+                IconButton(
+                    onPressed: pagina < paginas - 1 ? () => set(() => pagina++) : null,
+                    icon: const Icon(Icons.chevron_right)),
+              ],
+              const Spacer(),
+              FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Pronto')),
+            ]),
+          ]),
+        );
+      }),
+    );
+  }
+
+  /// Os que parecem já lançados à mão: marcado = fica um só.
+  Future<void> _verManuais() async {
+    final ts = widget.extrato.transacoes;
+    await abrirPainel<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => SingleChildScrollView(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('👯 Parecem já lançados à mão', style: Theme.of(c).textTheme.titleLarge),
+            Text('Marcado: fica um lançamento só, com a data e o nome do banco e a sua categoria. '
+                'Desmarque se forem duas coisas diferentes.', style: Theme.of(c).textTheme.bodySmall),
+            for (final e in _manuais.entries)
+              CheckboxListTile(
+                dense: true,
+                value: !_naoJuntar.contains(e.key),
+                onChanged: (v) {
+                  setState(() => v == true ? _naoJuntar.remove(e.key) : _naoJuntar.add(e.key));
+                  set(() {});
+                },
+                title: celula('${brl(ts[e.key].valor.abs())} · ${ts[e.key].descricao}'),
+                subtitle: celula('À mão em ${dataCurta(e.value.data)}: ${e.value.descricao}'),
+              ),
+            Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(onPressed: () => Navigator.pop(c), child: const Text('Pronto'))),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _computador(BuildContext context, List<int> novos, int emOutras) {
+    final ts = widget.extrato.transacoes;
+    final t = Theme.of(context).textTheme;
+    final vao = novos.where((i) => !_fora.contains(i)).length;
+    final ordem = [...novos, for (var i = 0; i < ts.length; i++) if (_ja.contains(_chaves[i])) i];
+    final apagado = TextStyle(color: Theme.of(context).disabledColor);
+    final grupos = _agrupar.isEmpty ? const <List<int>>[] : _grupos(novos);
+    String valor(double v) => '${v > 0 ? '+' : '−'} ${brl(v.abs())}';
+    TextStyle cor(double v) =>
+        TextStyle(fontWeight: FontWeight.w600, color: v > 0 ? corEntrada(context) : corSaida(context));
+    final avisos = <Widget>[
+      if (_titularNovo != null)
+        Card(
+          margin: EdgeInsets.zero,
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Text('👤 $_titularNovo é o titular: transferências para a própria conta não contam.'),
+          ),
+        ),
+      if (emOutras > 0)
+        _Chamada('🤔 $emOutras ${emOutras == 1 ? 'ficaria' : 'ficariam'} em "Outras".', 'Ajude a categorizar',
+            () => _ajudar(novos)),
+      if (_manuais.isNotEmpty)
+        _Chamada('👯 ${_manuais.length == 1 ? '1 parece já lançado' : '${_manuais.length} parecem já lançados'} à mão.',
+            'Conferir', _verManuais),
+    ];
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.parte ?? 'Conferir o extrato ${widget.extrato.banco}')),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Row(children: [
+            Expanded(
+              child: Text(
+                  '${widget.extrato.banco} · ${qtd(ts.length, 'transação', 'transações')} · ${qtd(novos.length, 'nova')}'
+                  '${_ja.isEmpty ? '' : ' · ${_ja.length} já importada(s) antes'}'
+                  '${_consertados == 0 ? '' : ' · $_consertados texto(s) antigo(s) corrigido(s)'}',
+                  style: t.titleMedium),
+            ),
+            SizedBox(
+              width: 320,
+              child: DropdownButtonFormField<int?>(
+                initialValue: _conta,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                    isDense: true, labelText: 'Conta deste extrato', border: OutlineInputBorder()),
+                items: [
+                  for (final c in _contas) DropdownMenuItem<int?>(value: c.id, child: Text(c.nome)),
+                  DropdownMenuItem<int?>(value: null, child: Text('➕ Nova conta: $_nomeContaNova')),
+                ],
+                onChanged: (v) async {
+                  _conta = v;
+                  await _calcularChaves();
+                  setState(() {});
+                },
+              ),
+            ),
+          ]),
+          if (avisos.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            IntrinsicHeight(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (final (i, a) in avisos.indexed) ...[if (i > 0) const SizedBox(width: 10), Expanded(child: a)],
+              ]),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            const Text('Agrupar por'),
+            SegmentedButton<String>(
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: '', label: Text('Não agrupar')),
+                ButtonSegment(value: 'descricao', label: Text('Descrição')),
+                ButtonSegment(value: 'pessoa', label: Text('Pessoa / empresa')),
+                ButtonSegment(value: 'categoria', label: Text('Categoria')),
+              ],
+              selected: {_agrupar},
+              onSelectionChanged: (v) => setState(() => _agrupar = v.first),
+            ),
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Switch(value: _lembrar, onChanged: (v) => setState(() => _lembrar = v)),
+              const SizedBox(width: 6),
+              const Text('Lembrar as categorias que eu trocar'),
+            ]),
+            FilledButton.icon(
+                onPressed: vao == 0 ? null : _importar,
+                icon: const Icon(Icons.download_done),
+                label: Text('Importar $vao lançamento(s)')),
+          ]),
+          const SizedBox(height: 8),
+          Expanded(
+            child: _agrupar.isEmpty
+                ? TabelaEmPaginas(
+                    key: const ValueKey('lista'),
+                    titulos: const ['Importar', 'Data', 'Descrição', 'Valor', 'Categoria', 'Tipo', 'Pessoa / empresa'],
+                    larguras: const [90, 90, -5, 140, -3, -2, -3],
+                    total: ordem.length,
+                    linha: (n) {
+                      final i = ordem[n];
+                      final ja = _ja.contains(_chaves[i]);
+                      final (forma, pessoa) = classificarForma(ts[i].descricao);
+                      return [
+                        Checkbox(
+                            value: !ja && !_fora.contains(i),
+                            onChanged: ja ? null : (v) => setState(() => v! ? _fora.remove(i) : _fora.add(i))),
+                        celula(dataCurta(ts[i].data), ja ? apagado : null),
+                        celula(ts[i].descricao, ja ? apagado : null),
+                        celula(valor(ts[i].valor), ja ? apagado : cor(ts[i].valor)),
+                        ja ? celula('já importado', apagado) : _botaoCategoria(i),
+                        celula(forma, ja ? apagado : null),
+                        celula(pessoa ?? '', ja ? apagado : null),
+                      ];
+                    })
+                : TabelaEmPaginas(
+                    key: ValueKey(_agrupar),
+                    titulos: const ['Importar', 'Grupo', 'Qtd.', 'Total', 'Categoria'],
+                    larguras: const [90, -6, 80, 160, -3],
+                    total: grupos.length,
+                    linha: (n) {
+                      final g = grupos[n];
+                      final total = g.fold<double>(0, (a, i) => a + ts[i].valor);
+                      return [
+                        Checkbox(
+                            value: !g.every(_fora.contains),
+                            onChanged: (v) => setState(() => v! ? _fora.removeAll(g) : _fora.addAll(g))),
+                        celula(_nomeGrupo(g)),
+                        celula('${g.length}'),
+                        celula(valor(total), cor(total)),
+                        _botaoCategoria(g.first, g),
+                      ];
+                    }),
+          ),
+          Text(
+              _agrupar.isEmpty
+                  ? 'Trocou a categoria de uma linha? As de mesma descrição mudam junto.'
+                  : 'Marcar ou trocar a categoria aqui vale para todos os lançamentos do grupo.',
+              style: t.bodySmall),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final ts = widget.extrato.transacoes;
     if (!_pronto) return const Scaffold(body: _Aguarde('Separando por categoria…'));
     final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) i];
     final emOutras = novos.where(_outras).length;
+    if (telaGrande(context)) return _computador(context, novos, emOutras);
     return Scaffold(
       appBar: AppBar(title: Text(widget.parte ?? 'Extrato ${widget.extrato.banco}')),
       body: Legivel(child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
@@ -676,12 +983,211 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
     return true;
   }
 
+  void _tirar(int i) => setState(() {
+        widget.fatura.itens.removeAt(i);
+        _cats.removeAt(i);
+        _sugeridas.removeAt(i);
+        _mudou.clear();
+        widget.fatura.totalLancamentos = widget.fatura.somaItens;
+      });
+
+  /// Corrigir ou acrescentar uma compra da fatura lida pelo leitor geral.
+  Future<void> _editarItem([int? i]) async {
+    final f = widget.fatura;
+    final atual = i == null ? null : f.itens[i];
+    var data = atual?.data ?? f.vencimento;
+    final desc = TextEditingController(text: atual?.descricao ?? '');
+    final parcela = TextEditingController(text: atual?.parcela ?? '');
+    final valor = TextEditingController(text: atual == null ? '' : atual.valor.toStringAsFixed(2).replaceAll('.', ','));
+    final cartao = TextEditingController(text: atual?.cartao ?? '');
+    final salvar = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => AlertDialog(
+          scrollable: true,
+          title: Text(i == null ? 'Acrescentar compra' : 'Corrigir compra'),
+          content: SizedBox(
+            width: 460,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              OutlinedButton.icon(
+                  icon: const Icon(Icons.event),
+                  label: Text(dataLonga(data)),
+                  onPressed: () async {
+                    final d = await showDatePicker(
+                        context: c, initialDate: data, firstDate: DateTime(2000), lastDate: DateTime(2100));
+                    if (d != null) set(() => data = d);
+                  }),
+              TextField(controller: desc, decoration: const InputDecoration(labelText: 'Descrição')),
+              TextField(
+                  controller: valor,
+                  decoration: const InputDecoration(labelText: 'Valor (R\$)', helperText: 'Estorno ou crédito: negativo')),
+              TextField(
+                  controller: parcela, decoration: const InputDecoration(labelText: 'Parcela (ex.: 03/10, ou vazio)')),
+              TextField(
+                  controller: cartao,
+                  decoration: const InputDecoration(labelText: 'Final do cartão desta compra (vazio = o da fatura)')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Salvar')),
+          ],
+        ),
+      ),
+    );
+    var texto = valor.text.replaceAll('R\$', '').replaceAll(' ', '');
+    if (texto.contains(',')) texto = texto.replaceAll('.', '').replaceAll(',', '.');
+    final v = double.tryParse(texto);
+    if (salvar != true || v == null || desc.text.trim().isEmpty || !mounted) return;
+    final item = ItemFatura(data, desc.text.trim(), v,
+        parcela: parcela.text.trim(), internacional: atual?.internacional ?? false, cartao: cartao.text.trim());
+    final cat = i != null && atual!.descricao == item.descricao
+        ? _cats[i]
+        : await widget.banco.categoriaPara(item.descricao, 'saida');
+    if (!mounted) return;
+    setState(() {
+      if (i == null) {
+        f.itens.add(item);
+        _cats.add(cat);
+        _sugeridas.add(cat);
+      } else {
+        f.itens[i] = item;
+        _cats[i] = cat;
+      }
+      f.totalLancamentos = f.somaItens;
+    });
+  }
+
+  Widget _computador(BuildContext context, bool podeSalvar) {
+    final f = widget.fatura;
+    final t = Theme.of(context).textTheme;
+    final cores = Theme.of(context).colorScheme;
+    final bate = (f.totalFatura - f.somaItens).abs() < 0.01;
+    Widget campo(String rotulo, String valor, int letras, void Function(String) mudar) => SizedBox(
+          width: 220,
+          child: TextFormField(
+              initialValue: valor,
+              maxLength: letras,
+              onChanged: (v) => mudar(v.trim()),
+              decoration: InputDecoration(
+                  isDense: true, counterText: '', labelText: rotulo, border: const OutlineInputBorder())),
+        );
+    return Scaffold(
+      appBar: AppBar(title: Text(widget.parte ?? 'Conferir a fatura do cartão')),
+      body: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (f.generica) ...[
+              campo('Banco', f.banco, 30, (v) => f.banco = v.isEmpty ? 'Cartão' : v),
+              campo('Final do cartão', f.cartao, 4, (v) => f.cartao = v),
+            ] else
+              Text('${f.banco}${f.cartao.isEmpty ? '' : ' · final ${f.cartao}'}', style: t.titleMedium),
+            OutlinedButton.icon(
+                icon: const Icon(Icons.edit_calendar),
+                label: Text('Vence ${dataLonga(f.vencimento)}'),
+                onPressed: () async {
+                  final d = await showDatePicker(
+                      context: context,
+                      initialDate: f.vencimento,
+                      firstDate: DateTime(2000),
+                      lastDate: DateTime(2100));
+                  if (d != null) setState(() => f.vencimento = d);
+                }),
+            Text(
+                '${qtd(f.itens.length, 'item', 'itens')} · soma ${brl(f.somaItens)} · total da fatura '
+                '${brl(f.totalFatura)} ${bate ? '✅ bate' : '⚠️ não bate (pode ser saldo anterior, juros ou linha faltando)'}'),
+          ]),
+          if (_existe)
+            const Padding(
+                padding: EdgeInsets.only(top: 6),
+                child: Text('🔄 Esta fatura já foi importada. Ao salvar, ela é substituída por esta.')),
+          for (final a in f.avisos.take(2))
+            Card(
+                margin: const EdgeInsets.only(top: 6),
+                color: cores.errorContainer,
+                child: Padding(padding: const EdgeInsets.all(8), child: Text('⚠️ $a'))),
+          const SizedBox(height: 8),
+          Wrap(spacing: 12, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+            if (f.generica) ...[
+              OutlinedButton.icon(
+                  onPressed: _editarItem, icon: const Icon(Icons.add), label: const Text('Acrescentar compra')),
+              if (f.estranhas.isNotEmpty)
+                OutlinedButton(
+                    onPressed: () => abrirPainel<void>(
+                        context: context,
+                        builder: (c) => SingleChildScrollView(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                const Text('Pareciam lançamento e ficaram de fora. Se alguma for compra, use '
+                                    '"Acrescentar compra".'),
+                                const SizedBox(height: 8),
+                                for (final l in f.estranhas) Text(l, style: t.bodySmall),
+                              ]),
+                            )),
+                    child: Text('${f.estranhas.length} linha(s) que ficaram de fora')),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                Checkbox(value: _conferi, onChanged: (v) => setState(() => _conferi = v ?? false)),
+                const Text('Conferi os itens desta fatura'),
+              ]),
+            ],
+            FilledButton.icon(
+                onPressed: podeSalvar ? _salvar : null,
+                icon: const Icon(Icons.download_done),
+                label: Text(podeSalvar ? 'Importar fatura' : 'Confira os itens primeiro')),
+          ]),
+          const SizedBox(height: 8),
+          Expanded(
+            child: TabelaEmPaginas(
+                titulos: const ['Data', 'Descrição', 'Parcela', 'Valor', 'Categoria', ''],
+                larguras: const [90, -5, 90, 130, -3, 96],
+                total: f.itens.length,
+                linha: (i) {
+                  final it = f.itens[i];
+                  final c = _todas[_cats[i]];
+                  return [
+                    celula(dataCurta(it.data)),
+                    celula(it.cartao.isEmpty ? it.descricao : '${it.descricao} (final ${it.cartao})'),
+                    celula(it.parcela),
+                    celula(brl(it.valor), const TextStyle(fontWeight: FontWeight.w600)),
+                    InkWell(
+                        onTap: () => _trocar(i),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Flexible(child: celula('${c?.icone ?? ''} ${c?.nome ?? ''}')),
+                            const Icon(Icons.arrow_drop_down, size: 18),
+                          ]),
+                        )),
+                    f.generica
+                        ? Row(children: [
+                            IconButton(
+                                tooltip: 'Corrigir',
+                                iconSize: 18,
+                                icon: const Icon(Icons.edit_outlined),
+                                onPressed: () => _editarItem(i)),
+                            IconButton(
+                                tooltip: 'Tirar',
+                                iconSize: 18,
+                                icon: const Icon(Icons.close),
+                                onPressed: () => _tirar(i)),
+                          ])
+                        : const SizedBox.shrink(),
+                  ];
+                }),
+          ),
+        ]),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final f = widget.fatura;
     final cores = Theme.of(context).colorScheme;
     if (_cats.length != f.itens.length) return const Scaffold(body: _Aguarde('Separando por categoria…'));
     final podeSalvar = !f.generica || _conferi;
+    if (telaGrande(context)) return _computador(context, podeSalvar);
     return Scaffold(
       appBar: AppBar(title: Text(widget.parte ?? 'Fatura do cartão')),
       body: Legivel(child: ListView(padding: const EdgeInsets.only(bottom: 96), children: [
@@ -754,6 +1260,25 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
   }
 }
 
+
+/// Aviso com um botão, na conferência do computador.
+class _Chamada extends StatelessWidget {
+  const _Chamada(this.texto, this.botao, this.aoTocar);
+  final String texto, botao;
+  final VoidCallback aoTocar;
+  @override
+  Widget build(BuildContext context) => Card(
+        margin: EdgeInsets.zero,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(children: [
+            Expanded(child: Text(texto)),
+            const SizedBox(width: 8),
+            FilledButton(onPressed: aoTocar, child: Text(botao)),
+          ]),
+        ),
+      );
+}
 
 /// Cartão de opção com o ícone ao lado do título (não numa coluna própria, que espremia o texto com letra grande).
 class _Opcao extends StatelessWidget {

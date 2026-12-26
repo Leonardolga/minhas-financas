@@ -1,0 +1,82 @@
+// Tabela das telas de computador: as linhas que cabem na janela, o resto em outras páginas, sem rolar.
+import 'package:material_ui/material_ui.dart';
+
+/// Largura de uma coluna: número = pontos fixos; negativo = parte do que sobra (-5 = cinco partes).
+class TabelaEmPaginas extends StatefulWidget {
+  const TabelaEmPaginas(
+      {super.key, required this.titulos, required this.larguras, required this.total, required this.linha, this.aoTocar});
+  final List<String> titulos;
+  final List<double> larguras;
+  final int total;
+  final List<Widget> Function(int) linha;
+  final void Function(int)? aoTocar;
+
+  @override
+  State<TabelaEmPaginas> createState() => _TabelaEmPaginasState();
+}
+
+class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
+  int _pagina = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    const altura = 40.0, barra = 42.0;
+    final cores = Theme.of(context).colorScheme;
+    final forte = Theme.of(context).textTheme.labelLarge;
+
+    Widget linha(List<Widget> c, {VoidCallback? aoTocar, Color? fundo}) => Material(
+          color: fundo ?? Colors.transparent,
+          child: InkWell(
+            onTap: aoTocar,
+            child: Container(
+              height: altura,
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cores.outlineVariant, width: .5))),
+              child: Row(children: [
+                for (final (i, w) in widget.larguras.indexed)
+                  if (w > 0)
+                    SizedBox(width: w, child: Align(alignment: Alignment.centerLeft, child: c[i]))
+                  else
+                    Expanded(flex: (-w).round(), child: Align(alignment: Alignment.centerLeft, child: c[i])),
+              ]),
+            ),
+          ),
+        );
+
+    return LayoutBuilder(builder: (context, lim) {
+      var cabem = ((lim.maxHeight - altura) / altura).floor();
+      if (widget.total > cabem) cabem = ((lim.maxHeight - altura - barra) / altura).floor();
+      if (cabem < 1) cabem = 1;
+      final paginas = widget.total == 0 ? 1 : (widget.total / cabem).ceil();
+      final atual = _pagina < paginas ? _pagina : paginas - 1;
+      final fim = (atual + 1) * cabem < widget.total ? (atual + 1) * cabem : widget.total;
+      return Column(children: [
+        linha([for (final n in widget.titulos) Text(n, style: forte, maxLines: 1)], fundo: cores.surfaceContainerHigh),
+        for (var i = atual * cabem; i < fim; i++)
+          linha(widget.linha(i), aoTocar: widget.aoTocar == null ? null : () => widget.aoTocar!(i)),
+        if (paginas > 1) ...[
+          const Spacer(),
+          SizedBox(
+            height: barra,
+            child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              OutlinedButton.icon(
+                  onPressed: atual > 0 ? () => setState(() => _pagina = atual - 1) : null,
+                  icon: const Icon(Icons.chevron_left),
+                  label: const Text('Anterior')),
+              Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16), child: Text('Página ${atual + 1} de $paginas')),
+              OutlinedButton.icon(
+                  onPressed: atual < paginas - 1 ? () => setState(() => _pagina = atual + 1) : null,
+                  icon: const Icon(Icons.chevron_right),
+                  iconAlignment: IconAlignment.end,
+                  label: const Text('Próxima')),
+            ]),
+          ),
+        ],
+      ]);
+    });
+  }
+}
+
+/// Texto de uma célula: uma linha só.
+Widget celula(String s, [TextStyle? estilo]) => Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);

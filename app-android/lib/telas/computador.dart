@@ -20,9 +20,10 @@ import 'copia.dart';
 import 'editar.dart';
 import 'fechamento.dart';
 import 'graficos.dart';
-import 'importar.dart';
+import 'importar_computador.dart';
 import 'inicio_computador.dart';
 import 'lancamentos.dart';
+import 'lancamentos_computador.dart';
 import 'metas.dart';
 import 'nomes.dart';
 import 'orcamento.dart';
@@ -40,9 +41,9 @@ class _Pagina {
 final _secoes = <(String, List<_Pagina>)>[
   ('🏠 Início', [_Pagina('resumo', '🏠', 'Início', (_) => const SizedBox.shrink(), largura: 2400)]),
   ('📒 Lançamentos', [
-    _Pagina('lancamentos', '📒', 'Lançamentos', (_) => const TelaLancamentos(), largura: 1500),
+    _Pagina('lancamentos', '📒', 'Lançamentos', (_) => const SizedBox.shrink(), largura: 2400),
     _Pagina('categorizar', '🏷️', 'Categorizar pendentes', (_) => const TelaPendentes(), largura: 900),
-    _Pagina('importar', '📥', 'Importar', (e) => TelaImportar(estado: e), largura: 900),
+    _Pagina('importar', '📥', 'Importar', (_) => const SizedBox.shrink(), largura: 2400),
   ]),
   ('🎯 Planejar', [
     _Pagina('calendario', '📅', 'Calendário', (_) => const TelaCalendario()),
@@ -110,9 +111,13 @@ class _CasaComputadorState extends State<CasaComputador> {
     final cores = Theme.of(context).colorScheme;
     final (_, abas) = _secoes.firstWhere((s) => s.$2.any((p) => p.chave == _atual));
     final pagina = abas.firstWhere((p) => p.chave == _atual);
-    final tela = _atual == 'resumo'
-        ? InicioComputador(irPara: (c) => setState(() => _atual = c))
-        : pagina.tela(e);
+    void irPara(String c) => setState(() => _atual = c);
+    final tela = switch (_atual) {
+      'resumo' => InicioComputador(irPara: irPara),
+      'lancamentos' => LancamentosComputador(irPara: irPara),
+      'importar' => ImportarComputador(irPara: irPara),
+      _ => pagina.tela(e),
+    };
     return Scaffold(
       body: Row(children: [
         SizedBox(

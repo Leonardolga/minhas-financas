@@ -1091,9 +1091,10 @@ class Banco:
         with self._conexao() as con:
             fats = [dict(r) for r in con.execute(sql + " ORDER BY vencimento, cartao", args)]
         pagas = self._datas_de_pagamento()
-        for f in fats:  # as compras contam no vencimento; pago_em diz de onde sai o pagamento no extrato
-            f["conta_em"] = f["vencimento"]
+        import analise
+        for f in fats:  # pago_em diz de onde sai o pagamento no extrato; conta_em, o mês em que as compras contam
             f["pago_em"] = pagas.get(f["id"])
+            f["conta_em"] = analise.conta_em(f)
         return fats
 
     def _datas_de_pagamento(self):
@@ -1125,8 +1126,11 @@ class Banco:
                 f" WHERE i.fatura_id IN ({marcas}) ORDER BY f.vencimento, i.internacional, i.data, i.id",
                 tuple(fatura_ids),
             )]
+        import analise
+        pagas = self._datas_de_pagamento()
         for i in itens:
-            i["conta_em"] = i["vencimento"]
+            i["pago_em"] = pagas.get(i["fatura_id"])
+            i["conta_em"] = analise.conta_em(i)
         return itens
 
     def mudar_categoria_item_fatura(self, item_id, categoria_id):

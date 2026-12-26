@@ -715,6 +715,8 @@ def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
     for l in lancados:  # já está no app com data desse mês
         por(l["tipo"], _data(l).day, nome_exibicao(l["descricao"]), l["valor"], l.get("categoria") or "", "lançado")
     for f in do_mes:
+        if not f["valor"]:
+            continue  # paga num mês anterior
         por("saida", f["vencimento"].day, f["nome"], f["valor"], "Cartão de crédito", "fatura")
     ordem = lambda x: (x["dia"], -x["valor"])
     entradas.sort(key=ordem)

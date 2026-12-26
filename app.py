@@ -2784,9 +2784,11 @@ def janela_novo_futuro(tipo, ano, mes):
 
 
 def faturas_para_previsao(fats, itens):
+    # paga num mês anterior, já contou lá: entra zerada (não vira linha, mas segura o pagamento de costume)
     return [{"nome": f"Fatura {f['banco']} {f['cartao'] or ''}".strip(),
              "vencimento": date.fromisoformat(str(f["vencimento"])[:10]),
-             "valor": sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
+             "valor": 0.0 if analise.conta_em(f)[:7] != str(f["vencimento"])[:7] else
+             sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
 
 
 def inicio_futuro(b, lancs, fats, ano, mes):
@@ -3465,6 +3467,10 @@ def quadro_fatura(b, ano, mes, a_ant, m_ant):
     venc = min(pd.Timestamp(f["vencimento"]) for f in do_mes)
     st.metric(f"Vence em {venc:%d/%m} · {analise.referente_a({'vencimento': venc.date()})}", brl(gasto_f), delta_kpi(gasto_f, gasto_ant) if gasto_ant else None,
               delta_color="inverse")
+    for f in do_mes:
+        if f["conta_em"][:7] != str(f["vencimento"])[:7]:
+            pago = pd.Timestamp(f["pago_em"])
+            st.caption(f"Paga em {pago:%d/%m}: contada em {MESES[pago.month - 1].lower()}, não neste mês.")
     itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
     if not itens.empty:
         top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)
@@ -3865,7 +3871,7 @@ def importar_faturas():
     b = banco()
     st.caption("Faturas do cartão em PDF, uma por mês, de **qualquer banco**, ou em CSV (Nubank, Inter, C6 e "
                "XP). Pode escolher várias de uma vez. As do Itaú e do Nubank em PDF são lidas com precisão; as "
-               "outras você confere antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento. Nos totais, as compras entram no mês em que a fatura vence, como no app do banco, mesmo que você pague antes.")
+               "outras você confere antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento. Nos totais, as compras entram no mês em que a fatura vence, como no app do banco. Só se você pagar num mês anterior, elas contam no mês do pagamento.")
     arquivos = st.file_uploader("Escolha as faturas (PDF ou CSV)", type=["pdf", "csv"], accept_multiple_files=True,
                                 key=f"up_faturas_{st.session_state.get('perfil', '')}")
     if arquivos:
@@ -3992,7 +3998,7 @@ def revisar_fatura_generica(nome, conteudo, fat):
         cartao = c2.text_input("Final do cartão", fat.cartao, max_chars=4, key=k + "_cartao",
                                placeholder="4 últimos números", help="Serve para separar um cartão do outro.")
         venc = c3.date_input("Vencimento", fat.vencimento, format="DD/MM/YYYY", key=k + "_venc",
-                             help="Nos totais, a fatura entra no mês do vencimento e é referente ao mês anterior.")
+                             help="Nos totais, a fatura entra no mês do vencimento (paga num mês anterior, no do pagamento) e é referente ao mês anterior.")
         for aviso in fat.avisos:
             st.warning(aviso, icon="⚠️")
         estranhas = fat.estranhas

@@ -84,7 +84,7 @@ def test_pagamento_de_outro_cartao_continua_nos_gastos():
     assert insights.gastos_detalhados(lancs, fats, itens)["valor"].sum() == 340.0
 
 
-def test_fatura_conta_no_vencimento_mesmo_paga_antes():
+def test_fatura_paga_no_mes_anterior_conta_no_mes_do_pagamento():
     import analise
     lanc = lambda d, desc, v: {"data": d, "descricao": desc, "valor": v, "tipo": "saida",  # noqa: E731
                                "categoria": "Cartão de crédito", "forma": "", "pessoa": "", "interna": 0}
@@ -95,13 +95,21 @@ def test_fatura_conta_no_vencimento_mesmo_paga_antes():
     assert datas == {1: "2026-11-25"}  # a de janeiro ainda não foi paga; o boleto da Porto não é dela
     fats[0]["pago_em"] = datas[1]
     itens = [{"vencimento": "2026-12-01", "descricao": "MERCADO", "valor": 300.0,
-              "categoria": "Mercado"}]
+              "categoria": "Mercado", "pago_em": datas[1]}]
     df = analise.para_dataframe(analise.com_faturas(lancs, fats[:1], itens))
-    assert analise.totais(df, 2026, 11)["saidas"] == 0.0  # o pagamento adiantado sai de novembro
-    assert analise.totais(df, 2026, 12)["saidas"] == 340.0  # as compras contam no mês do vencimento, como no banco
+    assert analise.totais(df, 2026, 11)["saidas"] == 300.0  # paga em novembro: as compras contam em novembro
+    assert analise.totais(df, 2026, 12)["saidas"] == 40.0  # e não contam de novo no mês do vencimento
     import insights
     g = insights.gastos_detalhados(lancs, fats[:1], [{**itens[0], "parcela": "", "data": "2026-11-10"}])
-    assert sorted(zip(g["mes"], g["valor"])) == [(12, 40.0), (12, 300.0)]
+    assert sorted(zip(g["mes"], g["valor"])) == [(11, 300.0), (12, 40.0)]
+
+
+def test_fatura_paga_depois_ou_em_aberto_conta_no_vencimento():
+    import analise
+    assert analise.conta_em({"vencimento": "2026-12-01"}) == "2026-12-01"
+    assert analise.conta_em({"vencimento": "2026-12-10", "pago_em": "2026-12-03"}) == "2026-12-10"
+    assert analise.conta_em({"vencimento": "2026-12-28", "pago_em": "2027-01-04"}) == "2026-12-28"
+    assert analise.conta_em({"vencimento": "2027-01-01", "pago_em": "2026-12-30"}) == "2026-12-30"
 
 
 def test_vencimento_pelo_nome_do_arquivo():
@@ -185,3 +193,21 @@ def test_aplicacao_e_resgate_ficam_fora_dos_totais_mas_mexem_no_saldo(tmp_path):
 def test_fatura_e_referente_ao_mes_anterior_ao_vencimento():
     assert A.referente_a({"vencimento": "2027-01-10"}) == "referente a dezembro"
     assert A.referente_a({"vencimento": "2026-12-05"}) == "referente a novembro"
+
+
+def test_banco_conta_a_fatura_paga_antes_no_mes_do_pagamento(tmp_path):
+    import faturas
+    from db import Banco
+    b = Banco(str(tmp_path / "f.db"))
+    ids = {c["nome"]: c["id"] for c in b.listar_categorias("saida")}
+    f = faturas.Fatura("Itaú", "1111", date(2027, 1, 1), date(2026, 12, 24), 100.0, 100.0,
+                       itens=[faturas.ItemFatura(date(2026, 12, 15), "MERCADO", 100.0)])
+    b.salvar_fatura(f, categorias=[ids["Mercado"]])
+    b.criar_lancamento(date(2026, 12, 28), "FATURA PAGA ITAU", 100.0, "saida", ids["Cartão de crédito"])
+    total = lambda a, m: sum(l["valor"] for l in b.lancamentos_com_faturas(a, m))  # noqa: E731
+    assert (total(2026, 12), total(2027, 1)) == (100.0, 0)
+    salvas = b.listar_faturas(2027, 1)  # a aba do cartão continua pelo vencimento
+    assert [(x["conta_em"], x["pago_em"]) for x in salvas] == [("2026-12-28", "2026-12-28")]
+    previstas = __import__("calendario").mes_futuro([], 2027, 1, date(2026, 12, 29), faturas=[
+        {"nome": "Fatura Itaú", "vencimento": date(2027, 1, 1), "valor": 0.0}])
+    assert not previstas or not previstas["contas"]

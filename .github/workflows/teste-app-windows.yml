@@ -58,6 +58,10 @@ jobs:
           $img = New-Object System.Drawing.Bitmap $t.Width, $t.Height
           [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($t.Location, [System.Drawing.Point]::Empty, $t.Size)
           $img.Save("$PWD/tela.png")
+          # a mesma foto, pequena, no registro (dá para conferir sem baixar o arquivo)
+          $menor = New-Object System.Drawing.Bitmap $img, ([int]($t.Width * 0.75)), ([int]($t.Height * 0.75))
+          $menor.Save("$PWD/tela.jpg", [System.Drawing.Imaging.ImageFormat]::Jpeg)
+          Write-Host ("FOTO:" + [Convert]::ToBase64String([IO.File]::ReadAllBytes("$PWD/tela.jpg")))
           if ($p.HasExited) { throw "O programa fechou sozinho (código $($p.ExitCode))" }
           Stop-Process -Id $p.Id
       - uses: actions/upload-artifact@v4

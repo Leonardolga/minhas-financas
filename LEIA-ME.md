@@ -156,3 +156,4 @@ Para desligar o acesso: `tailscale serve reset`. Nunca use `tailscale funnel`: e
 - **1.74.0:** Mês futuro (calendario.mes_futuro): o Início mostra entradas de costume, contas fixas, boletos, anotados e fatura previstos; o Calendário mostra a projeção do próprio mês escolhido.
 - **1.75.0:** A fatura aparece como "referente ao" mês anterior ao do vencimento (analise.referente_a); os totais continuam no mês do vencimento.
 - **1.76.0:** Mês futuro editável: mudar, tirar e adicionar entradas e contas no Início (contas_pagar.mudar_item/tirar_item/adicionar_item). Conta mexida vira conta a pagar; mudanças por mês em pagmes_/pagdaqui_ e no que "costuma vir" em prevmud_ (viajam na sincronização).
+- **1.77.0:** Contas a pagar mostra também o que se repete, o anotado e a fatura do mês (contas_pagar.a_vir); Paguei ou ✏️ passam a linha para as contas (assumir).

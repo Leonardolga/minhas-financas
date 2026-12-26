@@ -78,7 +78,7 @@ class _ImportarComputadorState extends State<ImportarComputador> {
                     'uma vez; o que já foi importado não entra de novo.'
                 : 'Faturas do cartão em PDF, uma por mês, de qualquer banco, ou em CSV (Nubank, Inter, C6 e XP). '
                     'As do Itaú e do Nubank em PDF são lidas com precisão; as outras você confere antes de importar. '
-                    'Nos totais, as compras entram no mês em que a fatura foi paga; sem pagamento, no mês do vencimento.',
+                    'Nos totais, as compras entram no mês em que a fatura vence, como no app do banco.',
             style: t.bodyLarge),
         const SizedBox(height: 14),
         Wrap(spacing: 14, runSpacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [

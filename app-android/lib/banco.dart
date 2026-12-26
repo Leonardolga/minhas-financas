@@ -1187,7 +1187,7 @@ class Banco {
   Future<ResumoMes> resumo(int ano, int mes, {int? contaId}) async {
     final lancs = (await lancamentos(ano, mes, contaId: contaId)).where((l) => !l.interna).toList();
     final itens = contaId != null ? <ItemSalvo>[] : await itensFaturasDoMes(ano, mes);
-    final fats = itens.isEmpty ? <FaturaSalva>[] : await faturasQueContam(ano, mes);
+    final fats = contaId != null ? <FaturaSalva>[] : await faturasPagas(ano, mes);
     var ent = 0.0, sai = 0.0;
     final porCat = <String, double>{};
     void somar(String cat, double v) {
@@ -1198,7 +1198,7 @@ class Banco {
     for (final l in lancs) {
       if (l.tipo == 'entrada') {
         ent += l.valor;
-      } else if (!(itens.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats))) {
+      } else if (!(fats.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats))) {
         somar(l.categoria, l.valor);
       }
     }
@@ -1751,8 +1751,13 @@ class Banco {
 
   Future<List<ItemSalvo>> itensFatura(int faturaId) => _itens('i.fatura_id = ?', [faturaId]);
 
-  /// Faturas que entram nas contas deste mês: as pagas nele (pelo extrato) e, sem pagamento, as que vencem nele.
-  Future<List<FaturaSalva>> faturasQueContam(int ano, int mes) async {
+  /// Faturas cujas compras entram neste mês: as que vencem nele, como no app do banco.
+  Future<List<FaturaSalva>> faturasQueContam(int ano, int mes) async =>
+      [for (final f in await faturas()) if (f.vencimento.year == ano && f.vencimento.month == mes) f];
+
+  /// Faturas cujo pagamento está no extrato deste mês (sem pagamento ainda, as que vencem nele): é daqui que o
+  /// lançamento "Cartão de crédito" sai, para não contar em dobro com as compras.
+  Future<List<FaturaSalva>> faturasPagas(int ano, int mes) async {
     final todas = await faturas();
     if (todas.isEmpty) return todas;
     final pagos = await db.rawQuery('SELECT l.data, l.valor, l.descricao FROM lancamentos l '

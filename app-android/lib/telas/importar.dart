@@ -44,7 +44,7 @@ class TelaImportar extends StatelessWidget {
         _Opcao(
             icone: Icons.credit_card,
             titulo: 'Fatura do cartão',
-            texto: 'PDF de qualquer banco ou CSV (Nubank, Inter, C6, XP). Os gastos aparecem por categoria no mês em que a fatura foi paga, '
+            texto: 'PDF de qualquer banco ou CSV (Nubank, Inter, C6, XP). Os gastos aparecem por categoria no mês em que a fatura vence, '
                 'no lugar do pagamento da fatura.',
             aoTocar: () async {
               if (await importarFatura(context, estado) != null && context.mounted && Navigator.canPop(context)) {

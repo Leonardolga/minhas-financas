@@ -256,12 +256,12 @@ List<bool?> separarRotina(List<ItemRotina> itens) {
 
 Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
   final itens = await b.itensFaturasDoMes(ano, mes);
-  final fats = itens.isEmpty ? <FaturaSalva>[] : await b.faturasQueContam(ano, mes);
+  final fats = await b.faturasPagas(ano, mes);
   return [
     for (final l in await b.lancamentos(ano, mes))
       if (l.tipo == 'saida' &&
           !l.interna &&
-          !(itens.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats)))
+          !(fats.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats)))
         Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? '', marca: l.fixa == excecao ? null : l.fixa),
     for (final i in itens) Gasto(i.data, i.descricao, i.valor, i.categoria, parcela: i.parcela),
   ];

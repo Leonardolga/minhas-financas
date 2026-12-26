@@ -2783,15 +2783,19 @@ def janela_novo_futuro(tipo, ano, mes):
             st.rerun()
 
 
+def faturas_para_previsao(fats, itens):
+    return [{"nome": f"Fatura {f['banco']} {f['cartao'] or ''}".strip(),
+             "vencimento": date.fromisoformat(str(f["vencimento"])[:10]),
+             "valor": sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
+
+
 def inicio_futuro(b, lancs, fats, ano, mes):
     """O Início de um mês que ainda não chegou: o que deve entrar e o que já se sabe que vai sair."""
     conta = conta_filtro()
     if conta:
         lancs, fats = [l for l in lancs if l.get("conta_id") == conta], []
     itens = b.itens_fatura([f["id"] for f in fats]) if fats else []
-    faturas_mes = [{"nome": f"Fatura {f['banco']} {f['cartao'] or ''}".strip(),
-                    "vencimento": date.fromisoformat(str(f["vencimento"])[:10]),
-                    "valor": sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
+    faturas_mes = faturas_para_previsao(fats, itens)
     r = calendario.mes_futuro(lancs, ano, mes, date.today(), b.categorias_fixas(),
                               b.listar_previstos(conta) + contas_no_calendario(b, ano, mes), faturas_mes,
                               contas_pagar.mudancas(b))
@@ -3230,7 +3234,8 @@ def janela_conta(conta=None):
 
 
 @st.dialog("Paguei")
-def janela_paguei(o):
+def janela_paguei(o, item=None):
+    """item: linha de contas_pagar.a_vir, que vira conta cadastrada só quando a pessoa confirma."""
     b = banco()
     st.markdown(f"**{o['nome']}** · vence em {o['vencimento']:%d/%m} · {brl(o['valor'])}")
     como = st.radio("Como você pagou?", ["PIX, boleto ou banco", "Dinheiro"], horizontal=True, key="cp_como")
@@ -3241,7 +3246,8 @@ def janela_paguei(o):
     st.caption("Em dinheiro, o app já lança o gasto. No banco, só marca: o gasto vem no extrato."
                )
     if st.button("Marcar como paga", type="primary", width="stretch"):
-        contas_pagar.pagar(b, o["id"], o["mes"], quando, valor, "dinheiro" if como == "Dinheiro" else "banco")
+        conta_id = contas_pagar.assumir(b, item, *periodo()) if item else o["id"]
+        contas_pagar.pagar(b, conta_id, o["mes"], quando, valor, "dinheiro" if como == "Dinheiro" else "banco")
         st.rerun()
 
 
@@ -3330,14 +3336,40 @@ def aviso_repetidos(b):
             janela_repetidos()
 
 
+COMO_VEM = {"todo mês": ("todo mês", "🔁 Se repete"), "anotado": ("uma vez", "📝 Anotada"),
+            "fatura": ("fatura", "💳 Fatura")}
+
+
+def linha_a_vir(x, k, c, ano, mes):
+    """Uma linha do que vai vir e ainda não foi cadastrado."""
+    parcela, situacao = COMO_VEM[x["origem"]]
+    c[0].markdown(f"{visual.rotulo(x['categoria'] or 'Outras despesas').split()[0]} **{x['nome']}**")
+    c[1].markdown(f"{x['vencimento']:%d/%m}")
+    c[2].markdown(brl(x["valor"]).replace("$", "\\$"))
+    c[3].markdown(parcela)
+    c[4].markdown(situacao)
+    if x["origem"] == "fatura":
+        return  # o pagamento da fatura vem no extrato
+    if c[5].button("Paguei", key=f"av_ok_{k}", type="primary", width="stretch"):
+        janela_paguei({"id": k, "mes": f"{ano:04d}-{mes:02d}", "nome": x["nome"], "valor": x["valor"],
+                       "vencimento": x["vencimento"]}, x)
+    if x["ref"] and c[6].button("✏️", key=f"av_ed_{k}", help="Mudar ou tirar"):
+        janela_item_futuro(x, ano, mes)
+
+
 def pagina_pagar():
     b = banco()
     cabecalho("pagar", "Contas a pagar")
     ano, mes = periodo()
     hoje = date.today()
     lista = contas_pagar.do_mes(b, ano, mes, hoje)
+    vem = []  # o que se repete, o anotado e a fatura: aparecem junto, sem precisar cadastrar
+    if not conta_filtro():
+        fats = b.listar_faturas(ano, mes)
+        itens_f = b.itens_fatura([f["id"] for f in fats]) if fats and (ano, mes) > (hoje.year, hoje.month) else []
+        vem = contas_pagar.a_vir(b, ano, mes, hoje, b.listar_lancamentos(), faturas_para_previsao(fats, itens_f))
     pago = sum(o["paga"]["valor"] for o in lista if o["paga"])
-    falta = sum(o["valor"] for o in lista if not o["paga"])
+    falta = sum(o["valor"] for o in lista if not o["paga"]) + sum(x["valor"] for x in vem)
     st.caption(f"**{MESES[mes - 1]} de {ano}** · troque o mês na barra lateral")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("A pagar no mês", brl(pago + falta), border=True)
@@ -3346,11 +3378,13 @@ def pagina_pagar():
     c4.metric("Atrasadas", sum(o["situacao"] == "atrasada" for o in lista), border=True)
     if st.button("➕ Nova conta a pagar", type="primary"):
         janela_conta()
-    if not lista:
+    linhas = [("conta", o) for o in lista] + [("vem", x) for x in vem]
+    linhas.sort(key=lambda l: (l[0] != "conta" or l[1]["situacao"] != "atrasada", l[1]["vencimento"]))
+    if not linhas:
         st.info("Nenhuma conta neste mês. Cadastre o que você tem para pagar: internet, água, parcelas, "
                 "boletos." if not contas_pagar.listar(b) else "Nenhuma conta vence neste mês.", icon="🧾")
         return
-    paginas = (len(lista) - 1) // POR_PAGINA_CONTAS + 1
+    paginas = (len(linhas) - 1) // POR_PAGINA_CONTAS + 1
     pagina = 1
     if paginas > 1:
         pagina = st.segmented_control("Página", list(range(1, paginas + 1)), default=1, key=f"cp_pag_{ano}_{mes}") or 1
@@ -3358,9 +3392,13 @@ def pagina_pagar():
     for col, t in zip(st.columns(larguras), ["Conta", "Vence", "Valor", "Parcela", "Situação"]):
         col.caption(t)
     contas = {c["id"]: c for c in contas_pagar.listar(b)}
-    for o in lista[(pagina - 1) * POR_PAGINA_CONTAS:pagina * POR_PAGINA_CONTAS]:
-        k = f"{o['id']}_{o['mes']}"
+    inicio_pag = (pagina - 1) * POR_PAGINA_CONTAS
+    for n, (tipo, o) in enumerate(linhas[inicio_pag:pagina * POR_PAGINA_CONTAS], start=inicio_pag):
         c = st.columns(larguras, vertical_alignment="center")
+        if tipo == "vem":
+            linha_a_vir(o, f"{ano}_{mes}_{n}", c, ano, mes)
+            continue
+        k = f"{o['id']}_{o['mes']}"
         c[0].markdown(f"{visual.rotulo(o['categoria'] or 'Outras despesas').split()[0]} **{o['nome']}**")
         c[1].markdown(f"{o['vencimento']:%d/%m}")
         c[2].markdown(brl(o["valor"]).replace("$", "\\$"))

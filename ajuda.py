@@ -114,6 +114,8 @@ PAGINAS = {
     "pagar": ("O que você tem para pagar no mês: o que já foi pago, o que falta e o que atrasou.", [
         "Em **➕ Nova conta a pagar**, diga se é **só uma vez**, **todo mês** ou **por um número de meses** "
         "(parcelas): depois da última ela some sozinha.",
+        "Aparecem junto, sem cadastrar, as contas que **se repetem**, o que você anotou no calendário e a fatura "
+        "do cartão. **Paguei** ou ✏️ passam a linha para as suas contas.",
         "Clique em **Paguei**. Em **dinheiro**, o app já lança o gasto. No banco, só marca.",
         "Quando o extrato trouxer o pagamento, o app pergunta se é essa conta. Nada é marcado sem o seu ok, "
         "e não conta duas vezes.",

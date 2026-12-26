@@ -351,3 +351,52 @@ def tirar_item(b, item, ano, mes, todo_mes):
         b.excluir_previsto(ref["previsto"])
     else:
         _mudar_costume(b, ref, m, todo_mes, {"fora": True})
+
+
+# ---------- o que vai vir e ainda não é uma conta cadastrada ----------
+
+def a_vir(b, ano, mes, hoje, lancamentos, faturas=()):
+    """O que ainda vai sair no mês e não está cadastrado aqui: o que se repete, o que foi anotado no calendário e
+    a fatura do cartão. No mês de hoje vale a mesma lista do "Falta pagar neste mês"; mês que já passou, nada."""
+    import calendario
+
+    if (ano, mes) < (hoje.year, hoje.month):
+        return []
+    anotados = b.listar_previstos()
+    todos = anotados + previstos(b, ano, mes, hoje)
+    fixas, muda = b.categorias_fixas(), mudancas(b)
+    fim = calendar.monthrange(ano, mes)[1]
+
+    def linha(nome, valor, dia, categoria, origem, ref):
+        return {"nome": nome, "valor": round(float(valor), 2), "dia": dia, "vencimento": date(ano, mes, min(dia, fim)),
+                "categoria": categoria, "origem": origem, "ref": ref, "tipo": "saida"}
+
+    if (ano, mes) > (hoje.year, hoje.month):
+        r = calendario.mes_futuro(lancamentos, ano, mes, hoje, fixas, todos, faturas, muda)
+        return [linha(x["nome"], x["valor"], x["dia"], x["categoria"], x["origem"], x["ref"])
+                for x in (r or {}).get("contas", []) if x["origem"] in ("todo mês", "anotado", "fatura")]
+    falta = calendario.falta_pagar(lancamentos, ano, mes, hoje, fixas, todos, b.ajustes_falta(ano, mes), muda)
+    saida = []
+    for i in (falta or {}).get("itens", []):
+        if not i["marcado"] or i["chave"].startswith("previsto|pagar:"):
+            continue
+        chave, _, resto = i["chave"].rpartition("|")
+        if chave == "previsto":
+            origem, ref = "anotado", {"previsto": i["previsto_id"]}
+        else:
+            origem = "todo mês"
+            ref = {"tipo": "saida", "chave": chave, "dia_meio": int(resto)} if resto.isdigit() else None
+        saida.append(linha(i["nome"], i["valor"], i["dia"], i["categoria"], origem, ref))
+    return saida
+
+
+def assumir(b, item, ano, mes):
+    """Passa uma linha de a_vir para as contas cadastradas (para marcar como paga). Devolve o id da conta."""
+    ref, costume, vezes = item["ref"] or {}, None, 1
+    if "previsto" in ref:
+        b.excluir_previsto(ref["previsto"])
+    elif ref:
+        costume, vezes = ref, None
+        _mudar_costume(b, ref, _mes(ano, mes), True, {"fora": True})
+    return salvar(b, item["nome"], item["valor"], item["vencimento"], vezes, categoria=item["categoria"],
+                  costume=costume)

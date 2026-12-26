@@ -1,9 +1,11 @@
 // Contas a pagar: o que vence, o que já foi pago e o que o extrato mostra que foi pago.
-// Fica tudo na tabela config (pagar_<id>, pago_<id>_<AAAA-MM>, pagnao_...), igual ao contas_pagar.py.
+// Fica tudo na tabela config (pagar_<id>, pago_<id>_<AAAA-MM>, pagnao_..., pagmes_/pagdaqui_ = mudanças por mês, prevmud_ =
+// mudanças no que "costuma vir"), igual ao contas_pagar.py.
 import 'dart:convert';
 import 'dart:math';
 
 import 'banco.dart';
+import 'calendario.dart' show ItemFuturo;
 import 'formato.dart';
 
 const pertoDias = 7; // "vence em N dias" e os avisos
@@ -16,7 +18,9 @@ class ContaPagar {
   final DateTime vencimento; // o primeiro
   final int? vezes; // null = todo mês sem fim; 1 = só uma vez; N = N meses
   final int primeira; // número da primeira parcela
-  const ContaPagar(this.id, this.nome, this.valor, this.vencimento, this.vezes, this.primeira, this.categoria);
+  final bool substitui; // entrou no lugar de um item "de costume"
+  const ContaPagar(this.id, this.nome, this.valor, this.vencimento, this.vezes, this.primeira, this.categoria,
+      [this.substitui = false]);
 }
 
 class Pagamento {
@@ -64,7 +68,7 @@ Future<Map<String, dynamic>> _ler(Banco b, String padrao) async => {
 Future<void> _apagar(Banco b, String padrao) => b.db.delete('config', where: 'chave GLOB ?', whereArgs: [padrao]);
 
 Future<String> salvar(Banco b, String nome, double valor, DateTime vencimento,
-    {int? vezes, int primeira = 1, String categoria = '', String? id}) async {
+    {int? vezes, int primeira = 1, String categoria = '', String? id, bool substitui = false}) async {
   if (nome.trim().isEmpty) throw ArgumentError('Diga o nome da conta, por exemplo: Internet, Financiamento do carro.');
   if (valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
   if (vezes != null && vezes < 1) throw ArgumentError('Diga quantas parcelas faltam.');
@@ -72,7 +76,7 @@ Future<String> salvar(Banco b, String nome, double valor, DateTime vencimento,
   id ??= List.generate(6, (_) => s.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   await b.definirConfig('pagar_$id', jsonEncode({
     'categoria': categoria, 'nome': nome.trim(), 'primeira': primeira < 1 ? 1 : primeira, 'valor': _r(valor),
-    'vencimento': _iso(vencimento), 'vezes': vezes
+    'vencimento': _iso(vencimento), 'vezes': vezes, if (substitui) 'substitui': true
   }));
   return id;
 }
@@ -82,7 +86,7 @@ Future<List<ContaPagar>> listar(Banco b) async {
     for (final e in (await _ler(b, 'pagar_*')).entries)
       ContaPagar(e.key.substring(6), e.value['nome'] as String, (e.value['valor'] as num).toDouble(),
           DateTime.parse(e.value['vencimento'] as String), e.value['vezes'] as int?,
-          e.value['primeira'] as int? ?? 1, e.value['categoria'] as String? ?? '')
+          e.value['primeira'] as int? ?? 1, e.value['categoria'] as String? ?? '', e.value['substitui'] == true)
   ];
   return contas
     ..sort((a, b) => a.vencimento.day != b.vencimento.day
@@ -92,7 +96,7 @@ Future<List<ContaPagar>> listar(Banco b) async {
 
 /// Tira a conta e o que se sabia dos pagamentos. Os gastos lançados continuam.
 Future<void> excluir(Banco b, String id) async {
-  for (final padrao in ['pagar_$id', 'pago_${id}_*', 'pagnao_${id}_*']) {
+  for (final padrao in ['pagar_$id', 'pago_${id}_*', 'pagnao_${id}_*', 'pagmes_${id}_*', 'pagdaqui_${id}_*']) {
     await _apagar(b, padrao);
   }
 }
@@ -105,13 +109,34 @@ Future<Map<String, Pagamento>> _pagos(Banco b) async => {
 
 String _mes(DateTime d) => _iso(d).substring(0, 7);
 
-Ocorrencia? _ocorrencia(ContaPagar c, int ano, int mes, Map<String, Pagamento> pagos, DateTime hoje) {
+Future<Map<String, dynamic>> _ajustes(Banco b) async =>
+    {...await _ler(b, 'pagmes_*'), ...await _ler(b, 'pagdaqui_*')};
+
+Map<String, dynamic> _ajuste(Map<String, dynamic> ajustes, String id, String mes) {
+  final daqui = [
+    for (final k in ajustes.keys)
+      if (k.startsWith('pagdaqui_${id}_') && k.substring(k.length - 7).compareTo(mes) <= 0) k
+  ]..sort();
+  return {
+    if (daqui.isNotEmpty) ...ajustes[daqui.last] as Map<String, dynamic>,
+    ...?ajustes['pagmes_${id}_$mes'] as Map<String, dynamic>?,
+  };
+}
+
+Ocorrencia? _ocorrencia(ContaPagar c, int ano, int mes, Map<String, Pagamento> pagos, DateTime hoje,
+    Map<String, dynamic> ajustes) {
   final n = (ano - c.vencimento.year) * 12 + mes - c.vencimento.month;
   final vezes = c.vezes;
   if (n < 0 || (vezes != null && n >= vezes)) return null;
-  final venc = _noMes(ano, mes, c.vencimento.day);
-  final chaveMes = _mes(venc);
+  final chaveMes = _mes(DateTime(ano, mes));
   final paga = pagos['pago_${c.id}_$chaveMes'];
+  final a = _ajuste(ajustes, c.id, chaveMes);
+  if (a['fora'] == true && paga == null) return null;
+  final venc = _noMes(ano, mes, a['dia'] as int? ?? c.vencimento.day);
+  if (a.containsKey('valor') || a.containsKey('nome')) {
+    c = ContaPagar(c.id, a['nome'] as String? ?? c.nome, (a['valor'] as num?)?.toDouble() ?? c.valor, c.vencimento,
+        c.vezes, c.primeira, c.categoria, c.substitui);
+  }
   // em UTC para o horário de verão não comer um dia
   final dias = DateTime.utc(venc.year, venc.month, venc.day)
       .difference(DateTime.utc(hoje.year, hoje.month, hoje.day))
@@ -125,17 +150,18 @@ Ocorrencia? _ocorrencia(ContaPagar c, int ano, int mes, Map<String, Pagamento> p
 Future<List<Ocorrencia>> doMes(Banco b, int ano, int mes, DateTime hoje) async {
   final contas = await listar(b);
   final pagos = await _pagos(b);
+  final aj = await _ajustes(b);
   final atrasadas = <Ocorrencia>[];
   if (ano == hoje.year && mes == hoje.month) {
     for (var k = _atrasoMaximo; k > 0; k--) {
       final d = DateTime(ano, mes - k);
       for (final c in contas) {
-        final o = _ocorrencia(c, d.year, d.month, pagos, hoje);
+        final o = _ocorrencia(c, d.year, d.month, pagos, hoje, aj);
         if (o != null && o.paga == null) atrasadas.add(o);
       }
     }
   }
-  final deste = [for (final c in contas) ?_ocorrencia(c, ano, mes, pagos, hoje)]
+  final deste = [for (final c in contas) ?_ocorrencia(c, ano, mes, pagos, hoje, aj)]
     ..sort((a, b) => a.vencimento != b.vencimento
         ? a.vencimento.compareTo(b.vencimento)
         : a.conta.nome.toLowerCase().compareTo(b.conta.nome.toLowerCase()));
@@ -146,10 +172,11 @@ Future<List<Ocorrencia>> doMes(Banco b, int ano, int mes, DateTime hoje) async {
 Future<List<Ocorrencia>> avisos(Banco b, DateTime hoje) async {
   final contas = await listar(b);
   final pagos = await _pagos(b);
+  final aj = await _ajustes(b);
   final prox = DateTime(hoje.year, hoje.month + 1);
   return [
     ...await doMes(b, hoje.year, hoje.month, hoje),
-    for (final c in contas) ?_ocorrencia(c, prox.year, prox.month, pagos, hoje)
+    for (final c in contas) ?_ocorrencia(c, prox.year, prox.month, pagos, hoje, aj)
   ].where((o) => o.situacao == 'atrasada' || o.situacao == 'vence').toList();
 }
 
@@ -212,11 +239,12 @@ Future<List<Sugestao>> sugestoes(Banco b, DateTime hoje) async {
   if (contas.isEmpty) return const [];
   final pagos = await _pagos(b);
   final recusados = (await _ler(b, 'pagnao_*')).keys.toSet();
+  final aj = await _ajustes(b);
   final abertas = <Ocorrencia>[];
   for (var k = _atrasoMaximo; k > -2; k--) {
     final d = DateTime(hoje.year, hoje.month - k);
     for (final c in contas) {
-      final o = _ocorrencia(c, d.year, d.month, pagos, hoje);
+      final o = _ocorrencia(c, d.year, d.month, pagos, hoje, aj);
       if (o != null && (o.paga == null || o.paga!.manual || o.paga!.lanc == null)) abertas.add(o);
     }
   }
@@ -285,7 +313,118 @@ Future<List<Previsto>> previstos(Banco b, int ano, int mes, DateTime hoje) async
               ? _noMes(ano, mes, dia1.month == mes ? dia1.day : 31)
               : o.vencimento,
           descricao: o.conta.nome, valor: o.conta.valor, tipo: 'saida', categoria: o.conta.categoria,
-          esperado: true, contaPagar: true, paga: o.paga != null,
+          esperado: true, contaPagar: true, paga: o.paga != null, substitui: o.conta.substitui,
           chaveFalta: 'previsto|pagar:${o.conta.id}:${o.mes}')
   ];
+}
+
+// ---------- editar o mês que ainda não chegou ----------
+
+Future<List<Map<String, dynamic>>> mudancas(Banco b) async => [
+      for (final e in (await _ler(b, 'prevmud_*')).entries)
+        {...e.value as Map<String, dynamic>, 'id': e.key.substring(8)}
+    ];
+
+String _novoId() {
+  final s = Random.secure();
+  return List.generate(6, (_) => s.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
+}
+
+/// Guarda o que a pessoa mudou num item "de costume". Vale só no mês ou dali em diante.
+Future<void> _mudarCostume(
+    Banco b, Map<String, dynamic> ref, String mes, bool todoMes, Map<String, dynamic> campos) async {
+  bool mesmo(Map<String, dynamic> m) =>
+      m['novo'] != true && m['tipo'] == ref['tipo'] && m['chave'] == ref['chave'] && m['dia_meio'] == ref['dia_meio'];
+  String? id;
+  for (final m in await mudancas(b)) {
+    if (!mesmo(m)) continue;
+    if (m[todoMes ? 'desde' : 'mes'] == mes) {
+      id = m['id'] as String; // a mesma decisão, refeita
+    } else if (todoMes &&
+        (((m['mes'] as String?)?.compareTo(mes) ?? -1) >= 0 || ((m['desde'] as String?)?.compareTo(mes) ?? -1) > 0)) {
+      await _apagar(b, 'prevmud_${m['id']}'); // a decisão nova vale mais que as antigas dali em diante
+    }
+  }
+  if (todoMes) {
+    for (final m in await mudancas(b)) {
+      if (mesmo(m) && m['mes'] == mes) await _apagar(b, 'prevmud_${m['id']}');
+    }
+  }
+  await b.definirConfig('prevmud_${id ?? _novoId()}', jsonEncode({...ref, todoMes ? 'desde' : 'mes': mes, ...campos}));
+}
+
+Future<void> _mudarConta(Banco b, String conta, String mes, bool todoMes, Map<String, dynamic> campos) async {
+  if (todoMes) {
+    for (final padrao in ['pagmes_${conta}_*', 'pagdaqui_${conta}_*']) {
+      for (final chave in (await _ler(b, padrao)).keys) {
+        if (chave.substring(chave.length - 7).compareTo(mes) >= 0) await _apagar(b, chave);
+      }
+    }
+    await b.definirConfig('pagdaqui_${conta}_$mes', jsonEncode(campos));
+  } else {
+    final chave = 'pagmes_${conta}_$mes';
+    final antes = (await _ler(b, chave))[chave] as Map<String, dynamic>?;
+    await b.definirConfig(chave, jsonEncode({...?antes, ...campos}));
+  }
+}
+
+void _conferir(String nome, double valor) {
+  if (nome.trim().isEmpty) throw ArgumentError('Diga o nome.');
+  if (valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
+}
+
+/// Uma conta vai para as Contas a pagar; uma entrada fica no calendário (ou vem todo mês).
+Future<void> adicionarItem(Banco b, String tipo, int ano, int mes, String nome, double valor, int dia,
+    {required bool repete, String categoria = ''}) async {
+  _conferir(nome, valor);
+  final data = _noMes(ano, mes, dia);
+  if (tipo == 'saida') {
+    await salvar(b, nome, valor, data, vezes: repete ? null : 1, categoria: categoria);
+  } else if (repete) {
+    final id = _novoId();
+    await b.definirConfig('prevmud_$id', jsonEncode({
+      'novo': true, 'tipo': tipo, 'chave': 'novo:$id', 'dia_meio': data.day, 'desde': _mes(data),
+      'nome': nome.trim(), 'valor': _r(valor), 'dia': data.day
+    }));
+  } else {
+    await b.salvarPrevisto(
+        Previsto(data: data, descricao: nome.trim(), valor: _r(valor), tipo: tipo, categoria: categoria));
+  }
+}
+
+/// [item] é uma linha de calendario.mesFuturo.
+Future<void> mudarItem(Banco b, ItemFuturo item, int ano, int mes, String nome, double valor, int dia,
+    {required bool todoMes}) async {
+  _conferir(nome, valor);
+  final data = _noMes(ano, mes, dia), m = _mes(data), ref = item.ref!;
+  if (ref['conta'] != null) {
+    await _mudarConta(b, ref['conta'] as String, m, todoMes, {'nome': nome.trim(), 'valor': _r(valor), 'dia': data.day});
+  } else if (ref.containsKey('previsto')) {
+    final p = (await b.previstos()).firstWhere((x) => x.id == ref['previsto']);
+    if (todoMes) {
+      await b.excluirPrevisto(p.id!);
+      await adicionarItem(b, p.tipo, ano, mes, nome, valor, dia, repete: true, categoria: p.categoria);
+    } else {
+      await b.salvarPrevisto(Previsto(
+          id: p.id, data: data, descricao: nome.trim(), valor: _r(valor), tipo: p.tipo, categoria: p.categoria,
+          contaId: p.contaId));
+    }
+  } else if (ref['tipo'] == 'saida') {
+    // conta de costume que a pessoa mexeu passa a ser uma conta a pagar
+    await _mudarCostume(b, ref, m, todoMes, {'fora': true});
+    await salvar(b, nome, valor, data, vezes: todoMes ? null : 1, categoria: item.categoria, substitui: true);
+  } else {
+    await _mudarCostume(b, ref, m, todoMes, {'nome': nome.trim(), 'valor': _r(valor), 'dia': data.day});
+  }
+}
+
+Future<void> tirarItem(Banco b, ItemFuturo item, int ano, int mes, {required bool todoMes}) async {
+  final m = _mes(DateTime(ano, mes)), ref = item.ref!;
+  if (ref['conta'] != null) {
+    await _mudarConta(b, ref['conta'] as String, m, todoMes, {'fora': true});
+  } else if (ref.containsKey('previsto')) {
+    await b.excluirPrevisto(ref['previsto'] as int);
+  } else {
+    await _mudarCostume(b, ref, m, todoMes, {'fora': true});
+  }
 }

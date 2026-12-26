@@ -85,7 +85,7 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
       final (tirados, valores) = await b.ajustesFalta(ano, mes);
       final falta = faltaPagar(await b.lancamentosEntre(DateTime(1900), DateTime(ano, mes + 1, 1)), ano, mes, hoje,
           previstos: [...await b.previstos(), ...await cp.previstos(b, ano, mes, hoje)], tirados: tirados, valores: valores,
-          categoriasFixas: await b.categoriasFixas());
+          categoriasFixas: await b.categoriasFixas(), mudancas: await cp.mudancas(b));
       prev = falta != null
           ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)
           : Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);

@@ -40,7 +40,7 @@ const perguntas = [
       'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú e Banco do Brasil). Aqui, toque em "+ Adicionar" › Importar, '
           'escolha o arquivo, confira as categorias e toque em Importar. Pode importar o mesmo período de novo: o '
           'que já existe fica de fora. '
-      'Escolhendo um mês que ainda não chegou, o Início mostra o que deve entrar, as contas fixas, os boletos e a fatura previstos. '
+      'Escolhendo um mês que ainda não chegou, o Início mostra o que deve entrar, as contas fixas, os boletos e a fatura previstos. Clique numa linha para mudar ou tirar, ou use Nova entrada e Nova conta: vale no Calendário, e as contas vão para Contas a pagar. '
       'Ao abrir o arquivo, o app confere o que tem com o que o banco diz e mostra o que sobra ou falta; só apaga se você mandar.'),
   ('Meu banco não aparece / o CSV não foi reconhecido',
       'Na primeira vez com um CSV diferente o app pergunta qual coluna é a data, a descrição e o valor. Ele '

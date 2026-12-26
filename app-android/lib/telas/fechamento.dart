@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
 import '../calendario.dart';
+import '../contas_pagar.dart' as cp;
 import '../estado.dart';
 import '../formato.dart';
 import '../insights.dart' show excecao;
@@ -20,7 +21,8 @@ class TelaFechamento extends StatelessWidget {
     if (DateTime(e.ano, e.mes).isAfter(hoje)) return null;
     return fechamento(await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: e.contaId), e.ano,
         e.mes, hoje,
-        previstos: await e.banco.previstos(contaId: e.contaId), categoriasFixas: await e.banco.categoriasFixas());
+        previstos: await e.banco.previstos(contaId: e.contaId), categoriasFixas: await e.banco.categoriasFixas(),
+        mudancas: await cp.mudancas(e.banco));
   }
 
   @override

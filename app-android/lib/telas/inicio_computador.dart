@@ -14,6 +14,7 @@ import '../insights.dart';
 import '../regras.dart';
 import 'analises.dart';
 import 'como_usar.dart';
+import 'futuro_computador.dart';
 import 'comum.dart';
 import 'quadros.dart';
 import 'tabela.dart';
@@ -596,6 +597,7 @@ Future<MesFuturo?> _carregarFuturo(Estado e) async {
   return mesFuturo(await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: conta), e.ano, e.mes,
       DateTime.now(),
       categoriasFixas: await b.categoriasFixas(),
+      mudancas: await cp.mudancas(b),
       previstos: [
         ...await b.previstos(contaId: conta),
         if (conta == null) ...await cp.previstos(b, e.ano, e.mes, DateTime.now())
@@ -646,6 +648,7 @@ class InicioFuturo extends StatelessWidget {
                       titulos: const ['Dia', 'Nome', 'Valor', 'De onde'],
                       larguras: const [70, -3, 130, 130],
                       total: itens.length,
+                      aoTocar: (n) => janelaItemFuturo(context, e, itens[n]),
                       chaves: {
                         0: (n) => itens[n].dia,
                         1: (n) => itens[n].nome.toLowerCase(),
@@ -672,9 +675,18 @@ class InicioFuturo extends StatelessWidget {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             TituloPagina('${meses[e.mes - 1]} de ${e.ano} · previsto'),
             const SizedBox(height: 10),
+            Row(children: [
+              FilledButton(onPressed: () => janelaNovoFuturo(context, e, 'entrada'), child: const Text('➕ Nova entrada')),
+              const SizedBox(width: 10),
+              FilledButton(onPressed: () => janelaNovoFuturo(context, e, 'saida'), child: const Text('➕ Nova conta')),
+              const SizedBox(width: 14),
+              Expanded(
+                  child: Text('Clique numa linha para mudar ou tirar. Vale no Calendário, e as contas vão para '
+                      'Contas a pagar.', style: t.bodySmall)),
+            ]),
+            const SizedBox(height: 10),
             if (r == null)
-              const Text('Ainda não dá para prever este mês: importe um extrato ou cadastre as contas em Planejar › '
-                  'Contas a pagar.')
+              const Text('Ainda não dá para prever este mês: importe um extrato ou adicione as contas.')
             else ...[
               Row(children: [
                 numero('Deve entrar', r.totalEntradas,

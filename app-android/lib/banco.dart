@@ -75,7 +75,8 @@ class Previsto {
   final bool contaPagar, paga; // vem de Contas a pagar (paga: não entra nas somas)
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
       this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = '',
-      this.contaPagar = false, this.paga = false});
+      this.contaPagar = false, this.paga = false, this.substitui = false});
+  final bool substitui; // conta que entrou no lugar de um item "de costume"
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 

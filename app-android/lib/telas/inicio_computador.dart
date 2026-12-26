@@ -67,7 +67,10 @@ class InicioComputador extends StatelessWidget {
     final cores = Theme.of(context).colorScheme;
     final r = d.mes;
 
-    Widget quadro(String titulo, List<Widget> filhos, {String? botao, String? destino}) => Card(
+    // altura aproximada de cada quadro (em linhas), para dividir entre as colunas
+    final pesos = <Widget, int>{};
+    Widget quadro(String titulo, List<Widget> filhos, {String? botao, String? destino}) =>
+        _pesado(pesos, 2 + filhos.where((w) => w is! SizedBox).length + (botao == null ? 0 : 1), Card(
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -78,7 +81,7 @@ class InicioComputador extends StatelessWidget {
               if (botao != null) TextButton(onPressed: () => irPara(destino!), child: Text(botao)),
             ]),
           ),
-        );
+        ));
     Widget linha(String a, String b, {Color? cor}) => Padding(
           padding: const EdgeInsets.symmetric(vertical: 2),
           child: Row(children: [
@@ -253,7 +256,6 @@ class InicioComputador extends StatelessWidget {
 
     return LayoutBuilder(builder: (context, lim) {
       final colunas = lim.maxWidth >= 2000 ? 4 : lim.maxWidth >= 1400 ? 3 : 2;
-      final largura = (lim.maxWidth - 40 - 10 * (colunas - 1)) / colunas;
       return ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 40), children: [
         Row(children: [
           Expanded(
@@ -303,11 +305,45 @@ class InicioComputador extends StatelessWidget {
             ),
           destino,
           const SizedBox(height: 10),
-          Wrap(spacing: 10, runSpacing: 10, children: [
-            for (final q in [maioresQ, orcQ, ...quadros]) SizedBox(width: largura, child: q),
-          ]),
+          _emColunas([maioresQ, orcQ, ...quadros], pesos, colunas),
         ],
       ]);
     });
   }
+}
+
+Widget _pesado(Map<Widget, int> pesos, int peso, Widget w) {
+  pesos[w] = peso;
+  return w;
+}
+
+/// Cada quadro vai para a coluna mais curta, e o último de cada uma estica até o fim das outras,
+/// para não sobrar buraco.
+Widget _emColunas(List<Widget> quadros, Map<Widget, int> pesos, int quantas) {
+  final colunas = List.generate(quantas < quadros.length ? quantas : quadros.length, (_) => <Widget>[]);
+  final alturas = List.filled(colunas.length, 0);
+  // os maiores primeiro, para as colunas terminarem perto uma da outra
+  for (final q in [...quadros]..sort((a, b) => (pesos[b] ?? 4).compareTo(pesos[a] ?? 4))) {
+    var menor = 0;
+    for (var i = 1; i < colunas.length; i++) {
+      if (alturas[i] < alturas[menor]) menor = i;
+    }
+    colunas[menor].add(q);
+    alturas[menor] += pesos[q] ?? 4;
+  }
+  return IntrinsicHeight(
+    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (var i = 0; i < colunas.length; i++) ...[
+        if (i > 0) const SizedBox(width: 10),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            for (var j = 0; j < colunas[i].length; j++) ...[
+              if (j > 0) const SizedBox(height: 10),
+              if (j == colunas[i].length - 1) Expanded(child: colunas[i][j]) else colunas[i][j],
+            ],
+          ]),
+        ),
+      ],
+    ]),
+  );
 }

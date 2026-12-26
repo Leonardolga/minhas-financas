@@ -251,7 +251,15 @@ class InicioComputador extends StatelessWidget {
     Widget aviso(String texto, String botao, String para) => Card(
           margin: const EdgeInsets.only(bottom: 10),
           child: ListTile(
-              title: Text(texto), trailing: FilledButton(onPressed: () => irPara(para), child: Text(botao))),
+              minTileHeight: 68,
+              title: Text(texto),
+              trailing: FilledButton(
+                  style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.standard,
+                      minimumSize: const Size(220, 48),
+                      textStyle: t.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  onPressed: () => irPara(para),
+                  child: Text(botao))),
         );
 
     return LayoutBuilder(builder: (context, lim) {

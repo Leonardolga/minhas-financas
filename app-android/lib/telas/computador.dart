@@ -72,6 +72,12 @@ final _secoes = <(String, List<_Pagina>)>[
 /// As abas do celular (usadas por atalhos como "sem categoria") apontam para estas páginas.
 const _daAba = ['resumo', 'lancamentos', 'orcamento', 'graficos', 'copia'];
 
+/// Os dois botões do menu lateral, altos e fáceis de acertar.
+final _botaoLateral = ButtonStyle(
+  visualDensity: VisualDensity.standard,
+  minimumSize: const WidgetStatePropertyAll(Size.fromHeight(52)),
+);
+
 class CasaComputador extends StatefulWidget {
   const CasaComputador({super.key, required this.estado, this.inicial = 'resumo'});
   final Estado estado;
@@ -109,10 +115,10 @@ class _CasaComputadorState extends State<CasaComputador> {
     return Scaffold(
       body: Row(children: [
         SizedBox(
-          width: 250,
+          width: 280,
           child: Material(
             color: cores.surfaceContainerLow,
-            child: ListView(padding: const EdgeInsets.fromLTRB(12, 16, 12, 16), children: [
+            child: ListView(padding: const EdgeInsets.fromLTRB(16, 20, 16, 20), children: [
               Row(children: [
                 IconButton(
                     tooltip: 'Mês anterior', icon: const Icon(Icons.chevron_left), onPressed: () => e.mudarMes(-1)),
@@ -128,27 +134,31 @@ class _CasaComputadorState extends State<CasaComputador> {
                 IconButton(
                     tooltip: 'Próximo mês', icon: const Icon(Icons.chevron_right), onPressed: () => e.mudarMes(1)),
               ]),
+              const SizedBox(height: 10),
               TextButton(
                   onPressed: () async {
                     final u = await e.banco.ultimoMesComDados();
                     if (u != null) e.irPara(u.$1, u.$2);
                   },
-                  child: const Text('Ir para o último mês com lançamentos')),
-              const SizedBox(height: 6),
+                  child: const Text('Ir para o último mês com lançamentos', textAlign: TextAlign.center)),
+              const SizedBox(height: 18),
               FilledButton.icon(
+                  style: _botaoLateral,
                   onPressed: () => setState(() => _atual = 'importar'),
                   icon: const Icon(Icons.upload_file),
                   label: const Text('Importar extrato ou fatura')),
-              const SizedBox(height: 8),
+              const SizedBox(height: 14),
               OutlinedButton.icon(
+                  style: _botaoLateral,
                   onPressed: () => abrirEditor(context, e),
                   icon: const Icon(Icons.add),
                   label: const Text('Novo lançamento')),
-              const Divider(height: 28),
+              const Divider(height: 40),
               for (final (nome, paginas) in _secoes)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 4),
+                  padding: const EdgeInsets.only(bottom: 14),
                   child: ListTile(
+                    minTileHeight: 52,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                     selected: paginas == abas,
                     selectedTileColor: cores.secondaryContainer,
@@ -156,8 +166,7 @@ class _CasaComputadorState extends State<CasaComputador> {
                     onTap: () => setState(() => _atual = paginas.first.chave),
                   ),
                 ),
-              const SizedBox(height: 8),
-              FiltroConta(e),
+              FiltroConta(e, naLateral: true),
               if (perfis.length > 1) ...[
                 const Divider(),
                 Text('Perfil: ${perfilAtual.value.nome}', textAlign: TextAlign.center),

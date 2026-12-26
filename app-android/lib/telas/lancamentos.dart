@@ -528,8 +528,11 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
 
 /// Chip "Conta" (só aparece com 2 ou mais contas). Filtra Resumo e Lançamentos.
 class FiltroConta extends StatelessWidget {
-  const FiltroConta(this.e, {super.key});
+  const FiltroConta(this.e, {super.key, this.naLateral = false});
   final Estado e;
+
+  /// No menu do computador, do mesmo tamanho dos outros itens.
+  final bool naLateral;
   @override
   Widget build(BuildContext context) => FutureBuilder<List<Conta>>(
         future: e.banco.contas(),
@@ -544,7 +547,14 @@ class FiltroConta extends StatelessWidget {
               for (final x in contas) PopupMenuItem(value: x.id, child: Text(x.nome)),
             ],
             child: IgnorePointer(
-              child: FilterChip(
+              child: naLateral
+                  ? ListTile(
+                      minTileHeight: 52,
+                      title: Text('🏦 ${atual?.nome ?? 'Conta'}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: const Icon(Icons.arrow_drop_down),
+                      selected: atual != null,
+                    )
+                  : FilterChip(
                 avatar: const Icon(Icons.account_balance_outlined, size: 18),
                 label: Text(atual?.nome ?? 'Conta'),
                 selected: atual != null,

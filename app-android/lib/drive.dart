@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'copia.dart';
+import 'plataforma.dart';
 import 'estado.dart';
 import 'sincronia.dart';
 
@@ -43,6 +44,7 @@ abstract class Nuvem {
 /// Pede ao Android o acesso ao Drive. Com [interativo], abre a tela do Google se ainda não foi autorizado.
 Future<Nuvem> abrirDrive({bool interativo = false}) async {
   String? token;
+  if (noComputador) throw const FalhaSinc('A versão de teste para Windows ainda não sincroniza.');
   try {
     token = await _canal.invokeMethod<String>('token', {'interativo': interativo});
   } on PlatformException catch (x) {

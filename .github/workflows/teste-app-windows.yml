@@ -1,0 +1,77 @@
+# Versão de TESTE do app para Windows (o mesmo app Flutter do celular, sem navegador).
+# Só roda no ramo windows-teste; o programa atual e o APK não mudam.
+name: Teste app Windows
+
+on:
+  push:
+    branches: [windows-teste]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: app-android
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Preparar
+        run: |
+          mkdir -p assets && cp ../empresas.bin assets/
+          flutter create --platforms=windows --project-name minhas_financas .
+          rm -f test/widget_test.dart
+          sed -i 's/L"minhas_financas"/L"Minhas Finan\\u00e7as (teste)"/' windows/runner/main.cpp
+          cp ../icone.ico windows/runner/resources/app_icon.ico
+          flutter pub add sqflite_common_ffi
+          printf '\nhooks:\n  user_defines:\n    sqlite3:\n      source: sqlite3mc\n' >> pubspec.yaml
+          flutter pub get
+      - name: Testar o banco protegido
+        run: flutter test test/computador_test.dart
+      - name: Compilar
+        run: flutter build windows --release -t tool/main_windows.dart
+      - name: Juntar o programa
+        shell: pwsh
+        run: |
+          $pasta = "build/windows/x64/runner/Release"
+          foreach ($dll in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") { Copy-Item "C:/Windows/System32/$dll" $pasta }
+          New-Item -ItemType Directory saida | Out-Null
+          Copy-Item -Recurse $pasta "saida/Minhas Financas (teste)"
+          Compress-Archive -Path "saida/Minhas Financas (teste)" -DestinationPath ../Minhas-Financas-Windows-teste.zip
+      - name: Abrir e fotografar
+        shell: pwsh
+        run: |
+          $p = Start-Process "saida/Minhas Financas (teste)/minhas_financas.exe" -PassThru
+          Start-Sleep -Seconds 25
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $t = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $t.Width, $t.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($t.Location, [System.Drawing.Point]::Empty, $t.Size)
+          $img.Save("$PWD/tela.png")
+          if ($p.HasExited) { throw "O programa fechou sozinho (código $($p.ExitCode))" }
+          Stop-Process -Id $p.Id
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tela
+          path: app-android/tela.png
+          if-no-files-found: ignore
+      - name: Publicar para teste
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view windows-teste >/dev/null 2>&1; then
+            gh release upload windows-teste Minhas-Financas-Windows-teste.zip --clobber
+          else
+            gh release create windows-teste Minhas-Financas-Windows-teste.zip --target "$GITHUB_SHA" \
+              --prerelease --latest=false --title "Teste: app para Windows" \
+              --notes "Versão de teste. Extraia o .zip e abra minhas_financas.exe. Não mexe no programa atual nem nos dados dele."
+          fi

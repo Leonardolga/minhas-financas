@@ -272,9 +272,18 @@ class Banco {
   /// Fecha e apaga o banco de um perfil (não o que está aberto na tela).
   static Future<void> apagar(String arquivo) async {
     await _abertos.remove(arquivo)?.db.close();
-    await deleteDatabase(p.join(await getDatabasesPath(), arquivo));
+    final caminho = await _caminho(arquivo);
+    final f = fabrica;
+    f == null ? await deleteDatabase(caminho) : await f.deleteDatabase(caminho);
   }
   static const _cofre = FlutterSecureStorage();
+
+  /// No celular ficam nulos (SQLCipher do Android). A versão para Windows aponta aqui o seu leitor
+  /// de banco (ver tool/main_windows.dart) e a pasta onde os arquivos ficam.
+  static DatabaseFactory? fabrica;
+  static String? pasta;
+
+  static Future<String> _caminho(String arquivo) async => p.join(pasta ?? await getDatabasesPath(), arquivo);
 
   static final _abertos = <String, Banco>{};
 
@@ -287,9 +296,8 @@ class Banco {
       chave = base64Url.encode(List<int>.generate(32, (_) => r.nextInt(256)));
       await _cofre.write(key: 'chave_banco', value: chave);
     }
-    final caminho = p.join(await getDatabasesPath(), arquivo);
-    final db = await openDatabase(caminho, password: chave, version: versaoBanco, onCreate: _criar,
-        onUpgrade: (db, de, para) async {
+    final caminho = await _caminho(arquivo);
+    Future<void> atualizar(Database db, int de, int para) async {
       if (de < 2) await _v2(db);
       if (de < 3) await _v3(db);
       if (de < 4) await _v4(db);
@@ -297,7 +305,17 @@ class Banco {
       if (de < 6) await _v6(db);
       if (de < 7) await _v7(db);
       if (de < 8) await _v8(db);
-    });
+    }
+
+    final f = fabrica;
+    final db = f == null
+        ? await openDatabase(caminho, password: chave, version: versaoBanco, onCreate: _criar, onUpgrade: atualizar)
+        : await f.openDatabase(caminho,
+            options: OpenDatabaseOptions(
+                version: versaoBanco,
+                onConfigure: (db) => trancar(db, chave!),
+                onCreate: _criar,
+                onUpgrade: atualizar));
     await consertarGatilhos(db);
     await _sincronizarRegrasNovas(db);
     final b = _abertos[arquivo] = Banco._(db);
@@ -306,6 +324,14 @@ class Banco {
   }
 
   static const versaoBanco = 8;
+
+  /// Tranca o banco fora do Android (SQLite3 Multiple Ciphers). Sem a criptografia disponível o app
+  /// não abre: melhor parar do que gravar os dados abertos.
+  static Future<void> trancar(Database db, String chave) async {
+    final cifra = await db.rawQuery('PRAGMA cipher');
+    if (cifra.isEmpty) throw StateError('Este programa foi montado sem a proteção do banco.');
+    await db.rawQuery("PRAGMA key = '${chave.replaceAll("'", "''")}'");
+  }
 
   /// Versão 2: importação (chave para não repetir), faturas do cartão, orçamento, metas e calculadora.
   static Future<void> _v2(Database db) async {

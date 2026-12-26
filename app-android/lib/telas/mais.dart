@@ -1,3 +1,4 @@
+import '../plataforma.dart';
 import 'package:material_ui/material_ui.dart';
 import 'comum.dart';
 
@@ -72,7 +73,7 @@ class TelaMais extends StatelessWidget {
       grupo('Trazer dados'),
       item(Icons.upload_file, 'Importar extrato ou fatura', 'OFX, CSV ou PDF do banco',
           () => abrir(TelaImportar(estado: e), '')),
-      item(Icons.sync, 'Sincronizar com o computador', 'Sozinho, pelo seu Google Drive',
+      if (!noComputador) item(Icons.sync, 'Sincronizar com o computador', 'Sozinho, pelo seu Google Drive',
           () => abrir(const TelaSincronizar(), '')),
       grupo('Organizar'),
       item(Icons.label_outline, 'Categorizar pendentes', 'O que ficou sem categoria, um grupo de cada vez',
@@ -85,7 +86,9 @@ class TelaMais extends StatelessWidget {
       item(Icons.share_outlined, 'Exportar / importar categorias', 'Salvar as lojas que você ensinou ou usar as de um arquivo',
           () => abrir(const TelaCompartilharRegras(), '')),
       grupo('App'),
-      item(Icons.cloud_outlined, 'Cópia de segurança', 'Google Drive, criptografada; trazer dados do computador',
+      item(Icons.cloud_outlined, 'Cópia de segurança', noComputador
+          ? 'Criptografada; trazer dados do programa atual'
+          : 'Google Drive, criptografada; trazer dados do computador',
           () => abrir(const TelaCopia(), '')),
       item(Icons.group_outlined, 'Perfis', 'Aberto: ${perfilAtual.value.nome}', () => abrir(const TelaPerfis(), '')),
       item(Icons.lock_outline, 'Aparência e PIN', 'Tema, PIN e digital', () => abrir(const TelaAjustes(), 'Aparência e PIN')),

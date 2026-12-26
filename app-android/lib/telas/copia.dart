@@ -1,3 +1,4 @@
+import '../plataforma.dart';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -131,7 +132,7 @@ class _TelaCopiaState extends State<TelaCopia> {
     final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(scrollable: true, 
-              title: const Text('Trocar os dados deste celular pela cópia?'),
+              title: Text('Trocar os dados deste $aparelho pela cópia?'),
               content: Text('${dados!['origem'] == 'computador' ? 'O arquivo do computador' : 'A cópia'}'
                   '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem ${qtd(n, 'lançamento')}. '
                   'Tudo o que está no app agora será substituído.'),
@@ -169,13 +170,13 @@ class _TelaCopiaState extends State<TelaCopia> {
                 await e.banco.definirConfig('copia_modo', v!);
                 setState(() {});
               },
-              child: const Column(children: [
+              child: Column(children: [
                 RadioListTile<String>(
                   value: 'local',
-                  title: Text('Só neste celular'),
-                  subtitle: Text('Criptografado. Se perder ou trocar de celular, os dados vão junto.'),
+                  title: Text('Só neste $aparelho'),
+                  subtitle: Text('Criptografado. Se perder ou trocar de $aparelho, os dados vão junto.'),
                 ),
-                RadioListTile<String>(
+                if (!noComputador) const RadioListTile<String>(
                   value: 'drive',
                   title: Text('Celular + cópia no meu Google Drive'),
                   subtitle: Text('Uma vez por semana o app lembra de fazer a cópia. Você escolhe a pasta do seu '
@@ -194,7 +195,9 @@ class _TelaCopiaState extends State<TelaCopia> {
               label: const Text('Fazer cópia agora'),
             ),
             const SizedBox(height: 4),
-            const Text('Na tela que abrir, abra o menu lateral e escolha "Drive" (ou outra pasta) e depois em Salvar.'),
+            Text(noComputador
+                ? 'Na tela que abrir, escolha a pasta e clique em Salvar.'
+                : 'Na tela que abrir, abra o menu lateral e escolha "Drive" (ou outra pasta) e depois em Salvar.'),
             const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: () => _restaurar(e),

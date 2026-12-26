@@ -2,6 +2,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minhas_financas/banco.dart';
 import 'package:minhas_financas/importador.dart';
+import 'package:minhas_financas/pdf_texto.dart';
 import 'package:minhas_financas/repetidos.dart' as rp;
 
 import 'banco_test.dart' show novoBanco;
@@ -9,6 +10,11 @@ import 'banco_test.dart' show novoBanco;
 final dia = DateTime(2026, 12, 9);
 
 void main() {
+  test('o hífen que o leitor de PDF devolve como caractere de controle vira hífen', () {
+    final letras = [Letra('A', 0, 5, 0, 8), Letra('\u0002', 5, 8, 0, 8), Letra('B', 8, 13, 0, 8)];
+    expect(montarTexto(letras), 'A-B');
+  });
+
   test('mesma compra escrita de dois jeitos', () {
     expect(rp.mesmoNome('COMPRA DÉBITO ELCSS GARAGE PARK 0912', 'GARAGE PARK'), isTrue);
     expect(rp.mesmoNome('PIX ENVIADO MARIA SOUZA', 'PIX TRANSF MARIA SOUZA 09/12'), isTrue);

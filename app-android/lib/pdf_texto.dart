@@ -93,6 +93,10 @@ List<List<Letra>> _linhasPorTopo(List<Letra> letras) {
   return linhas;
 }
 
+/// O pdfium devolve o hífen de alguns extratos como caractere de controle: sem isto a mesma compra ganhava
+/// outro nome e entrava de novo.
+String _hifen(String s) => s.replaceAll('\u0002', '-').replaceAll('\u00ad', '-');
+
 String montarTexto(List<Letra> letras, {bool porTopo = false}) {
   final saida = <String>[];
   for (final linha in porTopo ? _linhasPorTopo(letras) : _linhas(letras)) {
@@ -100,7 +104,7 @@ String montarTexto(List<Letra> letras, {bool porTopo = false}) {
     Letra? ant;
     for (final l in linha) {
       if (ant != null && (l.x0 - ant.x1 > 3 || (ant.espacoDepois && l.x0 >= ant.x1 - 0.5))) b.write(' ');
-      b.write(l.c);
+      b.write(_hifen(l.c));
       ant = l;
     }
     saida.add(b.toString());
@@ -152,7 +156,7 @@ Future<List<PaginaPdf>> lerPdf(Uint8List bytes, {bool espacosSemLargura = false}
           letras.add(Letra(c, r.left, r.right, p.height - r.top, p.height - r.bottom));
         }
       }
-      paginas.add(PaginaPdf(p.width, p.height, letras, t?.fullText ?? ''));
+      paginas.add(PaginaPdf(p.width, p.height, letras, _hifen(t?.fullText ?? '')));
     }
     return paginas;
   } finally {

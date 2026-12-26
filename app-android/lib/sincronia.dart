@@ -9,6 +9,7 @@ import 'package:sqflite_common/sqlite_api.dart';
 import 'copia.dart';
 import 'formato.dart';
 import 'importador.dart';
+import 'repetidos.dart' show mesmoNome;
 
 /// Como o normalizar do importador.py (tira os números): a chave precisa ser igual nos dois programas.
 String _norm(String s) => normalizar(s.replaceAll(RegExp(r'\d+'), ' '));
@@ -275,6 +276,43 @@ Future<Horas> _horas(DatabaseExecutor db, _Local s) async {
           if (h['${t == 'itens' ? 'fatura_itens' : t}|${e.value}'] case final String q) e.key: q
       }
   };
+}
+
+const _semCategoria = {'Outras despesas', 'Outras receitas', 'PIX'};
+
+/// A mesma compra importada nos dois aparelhos com o nome escrito diferente viraria duas: a do arquivo passa
+/// a ter a chave da daqui (igual ao mesmas_compras do sincronia.py).
+(Doc, Doc, Horas) mesmasCompras(Doc base, Doc local, Doc remoto, Horas qRemoto) {
+  final b = {...?base['lancamentos']}, l = local['lancamentos'] ?? {};
+  final r = {...?remoto['lancamentos']}, q = {...?qRemoto['lancamentos']};
+  String onde(dynamic v) => '${v['data']}|${v['valor']}|${v['tipo']}|${v['conta']}';
+  bool importado(dynamic v) => v['importado'] == 1 || v['importado'] == true;
+  final livres = <String, List<String>>{};
+  for (final c in l.keys.where((c) => !r.containsKey(c) && !b.containsKey(c)).toList()..sort()) {
+    if (importado(l[c])) livres.putIfAbsent(onde(l[c]), () => []).add(c);
+  }
+  final novoNome = <String, String>{};
+  for (final c in r.keys.where((c) => !l.containsKey(c) && !b.containsKey(c)).toList()..sort()) {
+    final iguais = livres[onde(r[c])];
+    final i = iguais?.indexWhere((x) => mesmoNome(l[x]!['descricao'] as String, r[c]!['descricao'] as String)) ?? -1;
+    if (!importado(r[c]) || i < 0) continue;
+    final par = iguais!.removeAt(i);
+    novoNome[c] = par;
+    final v = r.remove(c)!;
+    q.remove(c);
+    final daqui = l[par]!;
+    if (_semCategoria.contains((daqui['categoria'] as List)[1]) &&
+        !_semCategoria.contains((v['categoria'] as List)[1])) {
+      b[par] = daqui; // só a categoria de lá mudou: ela vale
+      r[par] = {...daqui, 'categoria': v['categoria']};
+    } else {
+      r[par] = daqui;
+    }
+  }
+  for (final c in r.keys.toList()) {
+    if (novoNome[r[c]!['par']] case final String par) r[c] = {...r[c]!, 'par': par};
+  }
+  return ({...base, 'lancamentos': b}, {...remoto, 'lancamentos': r}, {...qRemoto, 'lancamentos': q});
 }
 
 /// Junta as duas versões em relação à base. Devolve (documento, quando).
@@ -618,8 +656,9 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     if (linhagem.length > 300) linhagem = linhagem.sublist(linhagem.length - 300);
     if (remoto != null) await _unirContas(tx, _doc(base['dados']), dadosRemotos);
     final local = await _lerLocal(tx);
-    final (doc, q) = juntar(_doc(base['dados']), local.doc, dadosRemotos, await _horas(tx, local),
-        _quando(remoto?['quando']));
+    final (antes, la, qLa) =
+        mesmasCompras(_doc(base['dados']), local.doc, dadosRemotos, _quando(remoto?['quando']));
+    final (doc, q) = juntar(antes, local.doc, la, await _horas(tx, local), qLa);
     quando = q;
     final original = {for (final t in local.doc.entries) t.key: {...t.value}};
     await _aplicar(tx, local, doc);

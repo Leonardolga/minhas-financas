@@ -10,6 +10,7 @@ import 'contas.dart' show ResultadoConferencia;
 import '../cores.dart';
 
 import '../banco.dart';
+import '../conferencia.dart';
 import '../estado.dart';
 import '../faturas.dart';
 import '../formas.dart';
@@ -286,6 +287,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   bool _pronto = false;
   List<Conta> _contas = [];
   int? _conta; // null = criar conta nova para este banco
+  ConferenciaExtrato? _extrato; // o app contra este arquivo, na conta escolhida
   String? _titularNovo;
 
   @override
@@ -300,7 +302,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     // o nome do titular faz os PIX para as outras contas dele saírem dos totais
     if (ext.titular != null && await widget.banco.adicionarNomeInterno(ext.titular!)) _titularNovo = ext.titular;
     _contas = await widget.banco.contas();
-    _conta = await widget.banco.contaSugerida(ext.banco, ext.numero);
+    _conta = await widget.banco.contaSugerida(ext.banco, ext.numero) ?? await widget.banco.contaComOsMesmos(ts);
     await _calcularChaves();
     final poup = await widget.banco.categorias('saida').then((l) => l.where((c) => c.nome == 'Poupança').firstOrNull);
     final nomes = <String, Map<String, int>>{}; // lidos uma vez para o extrato todo
@@ -329,6 +331,80 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     _ja.addAll([for (final i in await rp.jaComOutroNome(widget.banco, ts, _conta, exatas)) _chaves[i]]);
     _manuais = await widget.banco.parecidosManuais(
         [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) (i, ts[i])], _conta);
+    _extrato = await widget.banco.conferirExtrato([ts], _conta);
+  }
+
+  /// Dias em que o que foi lido do PDF não fecha com o saldo do banco.
+  List<(DateTime, double, double)> get _leitura =>
+      leituraNaoFecha(widget.extrato.saldos, widget.extrato.transacoes);
+
+  /// (texto, botão) do resultado da conferência; botão null quando não há o que fazer.
+  (String, String?)? get _resultado {
+    if (_leitura.isNotEmpty) {
+      final (dia, lido, banco) = _leitura.first;
+      return (
+        '🛑 A leitura não fecha com o saldo do banco em ${qtd(_leitura.length, 'dia')}. Em ${dataCurta(dia)} daria '
+            '${brl(lido)} e o banco diz ${brl(banco)}. Não apague nada por esta conferência.',
+        null
+      );
+    }
+    final r = _extrato;
+    if (r == null) return null;
+    final periodo = 'de ${dataCurta(r.de)} a ${dataCurta(r.ate)}';
+    if (r.bate) return ('✅ O app bate com o extrato $periodo: nada sobrando e nada faltando.', null);
+    if (r.sobram.isEmpty) return ('🔎 Nada sobrando $periodo. Faltam ${r.faltam.length} do extrato no app.', null);
+    return ('⚠️ ${qtd(r.sobram.length, 'lançamento')} a mais no app $periodo, que o extrato não tem.', 'Ver e apagar');
+  }
+
+  Future<void> _verSobras() async {
+    final sobram = _extrato!.sobram;
+    var certo = false;
+    final apagar = await showDialog<bool>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) => AlertDialog(
+          title: Row(children: [
+            Expanded(child: Text('${sobram.length} a mais no app')),
+            const Interrogacao('O app compara o dia e o valor de cada lançamento desta conta com o que o arquivo traz. '
+                'O que passa disso está aqui, em geral cópias da mesma compra.'),
+          ]),
+          content: SizedBox(
+            width: 640,
+            height: 420,
+            child: Column(children: [
+              Expanded(
+                child: ListView.builder(
+                  itemCount: sobram.length,
+                  itemBuilder: (_, i) => ListTile(
+                    dense: true,
+                    title: Text(sobram[i].descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
+                    subtitle: Text('${dataCurta(sobram[i].data)} · ${sobram[i].categoria}'),
+                    trailing: Text('${sobram[i].tipo == 'entrada' ? '+' : '−'} ${brl(sobram[i].valor)}'),
+                  ),
+                ),
+              ),
+              CheckboxListTile(
+                dense: true,
+                value: certo,
+                onChanged: (v) => set(() => certo = v!),
+                title: const Text('Este arquivo é o extrato completo desses dias'),
+                subtitle: const Text('Se veio filtrado, o que ficou de fora apareceria aqui como sobra.'),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: certo ? () => Navigator.pop(d, true) : null,
+                child: Text(sobram.length == 1 ? 'Apagar o que sobra' : 'Apagar os ${sobram.length} que sobram')),
+          ],
+        ),
+      ),
+    );
+    if (apagar != true) return;
+    await widget.banco.excluirLancamentos([for (final l in sobram) l.id!]);
+    await _calcularChaves();
+    if (mounted) setState(() {});
   }
 
   String? _nomeDigitado; // "Nome da nova conta", escrito pela pessoa
@@ -661,6 +737,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     TextStyle cor(double v) =>
         TextStyle(fontWeight: FontWeight.w600, color: v > 0 ? corEntrada(context) : corSaida(context));
     final avisos = <Widget>[
+      if (_resultado case (final String texto, final botao)) _Chamada(texto, botao, _verSobras),
       if (_titularNovo != null)
         Card(
           margin: EdgeInsets.zero,
@@ -858,6 +935,11 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
             },
           ),
         ),
+        if (_resultado case (final String texto, final botao))
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: _Chamada(texto, botao, _verSobras),
+          ),
         if (_titularNovo != null)
           Card(
             margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -1321,7 +1403,8 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
 /// Aviso com um botão, na conferência do computador.
 class _Chamada extends StatelessWidget {
   const _Chamada(this.texto, this.botao, this.aoTocar);
-  final String texto, botao;
+  final String texto;
+  final String? botao;
   final VoidCallback aoTocar;
   @override
   Widget build(BuildContext context) => Card(
@@ -1330,8 +1413,10 @@ class _Chamada extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Row(children: [
             Expanded(child: Text(texto)),
-            const SizedBox(width: 8),
-            FilledButton(onPressed: aoTocar, child: Text(botao)),
+            if (botao case final String nome) ...[
+              const SizedBox(width: 8),
+              FilledButton(onPressed: aoTocar, child: Text(nome)),
+            ],
           ]),
         ),
       );

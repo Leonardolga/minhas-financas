@@ -39,7 +39,8 @@ const perguntas = [
   ('Como importo o extrato do banco?',
       'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú e Banco do Brasil). Aqui, toque em "+ Adicionar" › Importar, '
           'escolha o arquivo, confira as categorias e toque em Importar. Pode importar o mesmo período de novo: o '
-          'que já existe fica de fora.'),
+          'que já existe fica de fora. '
+      'Ao abrir o arquivo, o app confere o que tem com o que o banco diz e mostra o que sobra ou falta; só apaga se você mandar.'),
   ('Meu banco não aparece / o CSV não foi reconhecido',
       'Na primeira vez com um CSV diferente o app pergunta qual coluna é a data, a descrição e o valor. Ele '
           'lembra a resposta para as próximas vezes.'),

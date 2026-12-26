@@ -54,17 +54,24 @@ List<List<Lancamento>> achar(List<Lancamento> lancs, [Set<int> descartados = con
 
 /// [novos]: (data, descrição, valor com sinal) do arquivo; [existentes]: o que já foi importado na conta;
 /// [exatas]: índices de [novos] que já casaram pela chave. Devolve os outros índices que já estão no app.
+/// Com [soPeloNome] falso (conta que já existe), vale quantas compras de mesmo dia e valor o banco traz e
+/// quantas o app já tem, ainda que o nome não lembre em nada.
 Set<int> jaNoApp(List<(DateTime, String, double)> novos, List<(DateTime, String, double)> existentes,
-    Set<int> exatas) {
+    Set<int> exatas, {bool soPeloNome = true}) {
   final livres = <String, List<String>>{};
   for (final (data, desc, valor) in existentes) {
     livres.putIfAbsent(_chave(data, valor), () => []).add(desc);
   }
+  final semDono = <int>[];
   for (final i in exatas.toList()..sort()) {
     final (data, desc, valor) = novos[i]; // quem casou pela chave já tem dono
     final iguais = livres[_chave(data, valor)];
     final dono = iguais?.indexWhere((x) => _semNumeros(x) == _semNumeros(desc)) ?? -1;
-    if (dono >= 0) iguais!.removeAt(dono);
+    if (dono >= 0) {
+      iguais!.removeAt(dono);
+    } else {
+      semDono.add(i);
+    }
   }
   final achados = <int>{};
   for (var i = 0; i < novos.length; i++) {
@@ -75,6 +82,18 @@ Set<int> jaNoApp(List<(DateTime, String, double)> novos, List<(DateTime, String,
     if (dono >= 0) {
       iguais!.removeAt(dono);
       achados.add(i);
+    }
+  }
+  if (!soPeloNome) {
+    for (final i in [
+      ...semDono,
+      for (var i = 0; i < novos.length; i++) if (!exatas.contains(i) && !achados.contains(i)) i
+    ]) {
+      final iguais = livres[_chave(novos[i].$1, novos[i].$3)];
+      if (iguais != null && iguais.isNotEmpty) {
+        iguais.removeAt(0);
+        if (!exatas.contains(i)) achados.add(i);
+      }
     }
   }
   return achados;
@@ -94,7 +113,7 @@ Future<Set<int>> jaComOutroNome(Banco b, List<Transacao> ts, int? contaId, Set<i
         l['descricao'] as String,
         (l['tipo'] == 'entrada' ? 1 : -1) * (l['valor'] as num).toDouble()
       )
-  ], exatas);
+  ], exatas, soPeloNome: contaId == null);
 }
 
 Future<Set<int>> _descartados(Banco b) async =>

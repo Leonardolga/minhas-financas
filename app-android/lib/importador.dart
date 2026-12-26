@@ -28,8 +28,10 @@ class Extrato {
   final String numero; // agência/conta (OFX)
   final double? saldo;
   final DateTime? saldoData;
+  final Map<DateTime, double> saldos; // dia -> saldo no fim do dia, para conferir a leitura
   const Extrato(this.banco, this.transacoes,
-      {this.periodoFim, this.valoresPoupanca = const {}, this.titular, this.numero = '', this.saldo, this.saldoData});
+      {this.periodoFim, this.valoresPoupanca = const {}, this.titular, this.numero = '', this.saldo, this.saldoData,
+      this.saldos = const {}});
 
   /// Transferência enviada sem nome com o mesmo valor da agendada para a poupança (Itaú, "/500").
   bool ehPoupanca(Transacao t) =>
@@ -132,7 +134,8 @@ Extrato lerItauPdf(String texto) {
       valoresPoupanca: poupanca,
       titular: titularItau(texto),
       saldo: ultimo == null ? null : saldos[ultimo],
-      saldoData: ultimo);
+      saldoData: ultimo,
+      saldos: saldos);
 }
 
 // ------------------------------------------------------------------ Banco do Brasil PDF

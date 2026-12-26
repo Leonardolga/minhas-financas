@@ -1432,6 +1432,46 @@ class Banco {
   Future<Conferencia?> conferirSaldo(int conta) async => conferir(await config(chaveAncoras(conta)),
       await lancamentosEntre(DateTime(1900), DateTime(2200)), conta);
 
+  /// O app contra os arquivos do extrato de uma conta. Null se a conta ainda não existe.
+  Future<ConferenciaExtrato?> conferirExtrato(List<List<Transacao>> arquivos, int? conta) async {
+    if (conta == null) return null;
+    final importados = {
+      for (final l in await db.rawQuery('SELECT id FROM lancamentos WHERE chave IS NOT NULL')) l['id'] as int
+    };
+    return conferirArquivos(
+        arquivos, await lancamentosEntre(DateTime(1900), DateTime(2200)), importados, conta);
+  }
+
+  /// A conta que já tem pelo menos metade (e no mínimo 3) dos lançamentos do arquivo, por dia e valor: para
+  /// não criar outra conta, e duplicar tudo, quando o arquivo não diz qual é.
+  Future<int?> contaComOsMesmos(List<Transacao> ts) async {
+    if (ts.isEmpty) return null;
+    String chave(DateTime d, double v) => '${_iso(d)}|${v.toStringAsFixed(2)}';
+    final porConta = <int, Map<String, int>>{};
+    for (final l in await db.rawQuery('SELECT conta_id, data, valor, tipo FROM lancamentos '
+        'WHERE conta_id IS NOT NULL AND chave IS NOT NULL')) {
+      final v = (l['valor'] as num).toDouble() * (l['tipo'] == 'entrada' ? 1 : -1);
+      final m = porConta.putIfAbsent(l['conta_id'] as int, () => {});
+      final k = chave(DateTime.parse(l['data'] as String), v);
+      m[k] = (m[k] ?? 0) + 1;
+    }
+    int? melhor;
+    var mais = 0;
+    for (final e in porConta.entries) {
+      final livres = {...e.value};
+      var achados = 0;
+      for (final t in ts) {
+        final k = chave(t.data, t.valor);
+        if ((livres[k] ?? 0) > 0) {
+          livres[k] = livres[k]! - 1;
+          achados++;
+        }
+      }
+      if (achados > mais) (mais, melhor) = (achados, e.key);
+    }
+    return mais >= 3 && mais * 2 >= ts.length ? melhor : null;
+  }
+
   /// Exclui a conta; os lançamentos dela ficam, só sem conta.
   Future<void> excluirConta(int id) async {
     await db.update('lancamentos', {'conta_id': null}, where: 'conta_id = ?', whereArgs: [id]);

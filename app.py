@@ -22,6 +22,7 @@ import analise
 import atualizar
 import backup
 import calendario
+import contas_pagar
 import celular
 import contas_bancarias
 import cofre
@@ -218,7 +219,7 @@ def barra_celular():
 SECOES = [
     ("🏠 Início", ["resumo"]),
     ("📒 Lançamentos", ["lancamentos", "categorizar", "importar"]),
-    ("🎯 Planejar", ["calendario", "orcamento", "metas", "calculadora", "fechamento"]),
+    ("🎯 Planejar", ["calendario", "pagar", "orcamento", "metas", "calculadora", "fechamento"]),
     ("📊 Gráficos e avisos", ["painel", "insights"]),
     ("⚙️ Ajustes e ajuda", ["categorias", "contas", "sincronizar", "celular", "backup", "ajuda"]),
 ]
@@ -241,7 +242,7 @@ def menu_lateral(atual):
     for nome, paginas in SECOES:
         if "lancamentos" in paginas and _n_outras:
             nome += f" ({_n_outras} em Outras)"
-        if "orcamento" in paginas and _estouro:
+        if ("orcamento" in paginas and _estouro) or ("pagar" in paginas and _atrasadas):
             nome += " ⚠️"
         aqui = any(PAGINAS[k] == atual for k in paginas)
         if st.button(nome, key=f"menu_{paginas[0]}", width="stretch", type="secondary" if aqui else "tertiary"):
@@ -255,6 +256,8 @@ def cabecalho(chave, titulo, extra=None, explicar=False):
     if chave != "importar":  # no Importar o aviso aparece junto do resultado
         aviso_iguais()
     abas_da_secao(chave)
+    if chave in ("resumo", "pagar", "insights", "importar", "lancamentos"):
+        aviso_ja_pagou(banco())
     if e_celular():
         with st.container(key="cabecalho"):
             cols = st.columns([4, 1, 1] if extra else [4, 1], vertical_alignment="center")
@@ -2048,6 +2051,11 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
         if c4.button("🗑️", key=f"{chave}_del_{i['id']}", help="Tirar este previsto do calendário"):
             b.excluir_previsto(i["id"])
             st.rerun()
+    for i in [i for i in esperados if i.get("conta_pagar")]:
+        c1, c2 = st.columns([5, 4], vertical_alignment="center")
+        c1.markdown(f"🧾 **{i['nome']}** · conta a pagar" + (f" · {i['categoria']}" if i["categoria"] else ""))
+        c2.markdown(f"**{brl(-i['valor'])}**")
+    esperados = [i for i in esperados if not i.get("conta_pagar")]
     for i in esperados:
         c1, c2 = st.columns([5, 4], vertical_alignment="center")
         quando = i.get("quando")
@@ -2056,7 +2064,7 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
     if esperados:
         st.caption("🔁 = se repete todo mês nos seus extratos (pelos 6 meses anteriores). Entra no saldo "
                    "previsto até o lançamento de verdade chegar.")
-    if not reais and not previstos and not esperados:
+    if not x["itens"]:
         st.caption("Nada neste dia.")
     if rotulo_saldo and x.get("saldo") is not None:
         st.caption(f"{rotulo_saldo} no fim do dia{' (previsto)' if x.get('projetado') else ''}: **{brl(x['saldo'])}**")
@@ -2161,7 +2169,7 @@ def pagina_calendario():
     if conta:
         lancs = [l for l in lancs if l.get("conta_id") == conta]
         contas = [c for c in contas if c["id"] == conta]
-    previstos = b.listar_previstos(conta)
+    previstos = b.listar_previstos(conta) + contas_no_calendario(b, ano, mes)
     esperados = calendario.ajustar_esperados(
         calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas()), b.ajustes_falta(ano, mes))
     cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
@@ -2204,7 +2212,8 @@ def pagina_calendario():
     with aba_prox:
         inicio = cal["saldo_previsto_fim"]
         p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
-                                previstos=previstos, so_recentes=True)
+                                previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
+                                so_recentes=True)
         if p is None:
             st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
                     "antes dele.", icon="🔮")
@@ -2256,7 +2265,8 @@ def pagina_calendario():
                    "Nos últimos meses": (f"{brl(r['minimo'])}" if r["minimo"] == r["maximo"]
                                          else f"{brl(r['minimo'])} a {brl(r['maximo'])}")
                    + f" ({r['meses']} de {r['de_meses']} meses)"} for r in p["recorrentes"]]
-        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "você anotou", "Tipo": GRUPO_CAL["previsto"],
+        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "conta a pagar" if r.get("conta_pagar") else "você anotou",
+                    "Tipo": GRUPO_CAL["previsto"],
                     "Categoria": r["categoria"], "Valor": r["valor"] if r["tipo"] == "entrada" else -r["valor"],
                     "Nos últimos meses": "—"} for r in p["previstos"]]
         linhas.sort(key=lambda l: l["Dia"])
@@ -2836,7 +2846,8 @@ def previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat):
     previsao = insights.previsao_mes(gastos, ano, mes, date.today(), fixas_cat)
     if not previsao:
         return previsao, None
-    falta = calendario.falta_pagar(lancs, ano, mes, date.today(), fixas_cat, b.listar_previstos(conta_filtro()),
+    falta = calendario.falta_pagar(lancs, ano, mes, date.today(), fixas_cat,
+                                   b.listar_previstos(conta_filtro()) + contas_no_calendario(b, ano, mes),
                                    b.ajustes_falta(ano, mes))
     if falta:
         previsao["previsto"] = previsao["ate_agora"] + falta["total"]
@@ -2966,6 +2977,190 @@ def barra_destino(fv, entradas):
                      unsafe_allow_html=True)
 
 
+# ---------- Contas a pagar ----------
+REPETE = ["Só uma vez", "Todo mês", "Por um número de meses"]
+POR_PAGINA_CONTAS = 8
+
+
+def contas_no_calendario(b, ano, mes):
+    """Contas a pagar no formato dos previstos (com o filtro de conta ligado ficam de fora: não têm conta)."""
+    return [] if conta_filtro() else contas_pagar.previstos(b, ano, mes, date.today())
+
+
+def texto_situacao(o):
+    if o["situacao"] == "paga":
+        como = "dinheiro" if o["paga"]["forma"] == "dinheiro" else "banco"
+        return f":green[✅ Paga em {date.fromisoformat(o['paga']['data']):%d/%m} · {como}]"
+    dias = f"{o['dias']} dia" + ("s" if o["dias"] != 1 else "")
+    if o["situacao"] == "atrasada":
+        return f":red[❗ Atrasada há {dias}]"
+    if o["situacao"] == "vence":
+        return ":orange[⏳ Vence hoje]" if not o["dias"] else f":orange[⏳ Vence em {dias}]"
+    return "A vencer"
+
+
+@st.dialog("Conta a pagar")
+def janela_conta(conta=None):
+    b = banco()
+    k = conta["id"] if conta else "nova"
+    nome = st.text_input("Nome", conta["nome"] if conta else "", key=f"cp_nome_{k}",
+                         placeholder="Ex.: Internet, Financiamento do carro")
+    c1, c2 = st.columns(2)
+    valor = c1.number_input("Valor (R$)", min_value=0.0, value=conta["valor"] if conta else None, step=10.0,
+                            format="%.2f", key=f"cp_valor_{k}")
+    venc = c2.date_input("Primeiro vencimento", conta["vencimento"] if conta else date.today(),
+                         format="DD/MM/YYYY", key=f"cp_venc_{k}")
+    cats = [c["nome"] for c in b.listar_categorias("saida")]
+    atual = conta["categoria"] if conta and conta["categoria"] in cats else "Outras despesas"
+    categoria = st.selectbox("Categoria", cats, index=cats.index(atual) if atual in cats else 0,
+                             format_func=visual.rotulo, key=f"cp_cat_{k}")
+    antes = 1 if not conta or conta["vezes"] is None else 0 if conta["vezes"] == 1 else 2
+    repete = st.radio("Repete", REPETE, index=antes, horizontal=True, key=f"cp_rep_{k}")
+    vezes, primeira = (1 if repete == REPETE[0] else None), 1
+    if repete == REPETE[2]:
+        c1, c2 = st.columns(2)
+        vezes = c1.number_input("Quantas faltam", min_value=1, max_value=600, step=1,
+                                value=conta["vezes"] if conta and (conta["vezes"] or 0) > 1 else 6, key=f"cp_vezes_{k}")
+        primeira = c2.number_input("A primeira é a parcela nº", min_value=1, max_value=600, step=1,
+                                   value=conta["primeira"] if conta else 1, key=f"cp_primeira_{k}")
+        a, m = divmod(venc.year * 12 + venc.month - 1 + vezes - 1, 12)
+        ultima = date(a, m + 1, min(venc.day, calendar.monthrange(a, m + 1)[1]))
+        st.caption(f"Última parcela: {ultima:%d/%m/%Y}. Depois disso a conta some sozinha.")
+    c1, c2 = st.columns(2)
+    if c1.button("Salvar", type="primary", width="stretch", key=f"cp_salvar_{k}"):
+        try:
+            contas_pagar.salvar(b, nome, valor, venc, vezes, primeira, categoria, conta["id"] if conta else None)
+        except ValueError as e:
+            st.error(str(e))
+        else:
+            st.rerun()
+    if conta:
+        with c2.popover("🗑️ Excluir conta", width="stretch"):
+            st.write("Sai da lista, com o que estava marcado como pago. Os gastos já lançados continuam.")
+            if st.button("Excluir", key=f"cp_excluir_{k}"):
+                contas_pagar.excluir(b, conta["id"])
+                st.rerun()
+
+
+@st.dialog("Paguei")
+def janela_paguei(o):
+    b = banco()
+    st.markdown(f"**{o['nome']}** · vence em {o['vencimento']:%d/%m} · {brl(o['valor'])}")
+    como = st.radio("Como você pagou?", ["PIX, boleto ou banco", "Dinheiro"], horizontal=True, key="cp_como")
+    c1, c2 = st.columns(2)
+    quando = c1.date_input("Dia do pagamento", date.today(), format="DD/MM/YYYY", key="cp_quando")
+    valor = c2.number_input("Valor pago (R$)", min_value=0.01, value=float(o["valor"]), format="%.2f",
+                            key=f"cp_pago_{o['id']}_{o['mes']}")
+    st.caption("Em dinheiro, o app já lança o gasto. No banco, só marca: o gasto vem no extrato."
+               )
+    if st.button("Marcar como paga", type="primary", width="stretch"):
+        contas_pagar.pagar(b, o["id"], o["mes"], quando, valor, "dinheiro" if como == "Dinheiro" else "banco")
+        st.rerun()
+
+
+@st.dialog("Parece que você já pagou", width="large")
+def janela_ja_pagou():
+    b = banco()
+    lista = contas_pagar.sugestoes(b, date.today())
+    if not lista:
+        st.success("Tudo conferido.", icon="✅")
+    else:
+        st.write("Encontrei no extrato pagamentos que combinam com contas a pagar. "
+                 "Confirme para não contar duas vezes.")
+    for n, s in enumerate(lista[:4]):
+        o, l = s["conta"], s["lanc"]
+        mesmo = s["tipo"] == "mesmo"
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([5, 2, 2], vertical_alignment="center")
+            titulo = f"**{o['nome']}** · marcada como paga em dinheiro ({brl(o['paga']['valor'])})" if mesmo \
+                else f"**{o['nome']}** · {brl(o['valor'])} · vencimento {o['vencimento']:%d/%m}"
+            c1.markdown((titulo + f"  \n:gray[Extrato: {l['data']:%d/%m} · {l['descricao']} · {brl(l['valor'])}]")
+                        .replace("$", "\\$"))
+            c2.button("É o mesmo" if mesmo else "É essa", type="primary", width="stretch", key=f"cp_sim_{n}",
+                      on_click=contas_pagar.confirmar, args=(b, s))
+            c3.button("São dois" if mesmo else "Não é", width="stretch", key=f"cp_nao_{n}",
+                      on_click=contas_pagar.recusar, args=(b, s))
+    if len(lista) > 4:
+        st.caption(f"E mais {len(lista) - 4}.")
+    st.caption("**É essa** marca a conta como paga com o lançamento do extrato. **É o mesmo** apaga o gasto anotado "
+               "à mão e fica só o do extrato.")
+    if st.button("Fechar", key="cp_fechar"):
+        st.rerun()
+
+
+def aviso_ja_pagou(b):
+    n = len(contas_pagar.sugestoes(b, date.today()))
+    if not n:
+        return
+    with st.container(border=True):
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.markdown(f"🧾 **{n} pagamento(s) no extrato** combinam com contas a pagar.")
+        if c2.button("Conferir", type="primary", width="stretch", key="cp_conferir"):
+            janela_ja_pagou()
+
+
+def pagina_pagar():
+    b = banco()
+    cabecalho("pagar", "Contas a pagar")
+    ano, mes = periodo()
+    hoje = date.today()
+    lista = contas_pagar.do_mes(b, ano, mes, hoje)
+    pago = sum(o["paga"]["valor"] for o in lista if o["paga"])
+    falta = sum(o["valor"] for o in lista if not o["paga"])
+    st.caption(f"**{MESES[mes - 1]} de {ano}** · troque o mês na barra lateral")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("A pagar no mês", brl(pago + falta), border=True)
+    c2.metric("Já pago", brl(pago), border=True)
+    c3.metric("Falta pagar", brl(falta), border=True)
+    c4.metric("Atrasadas", sum(o["situacao"] == "atrasada" for o in lista), border=True)
+    if st.button("➕ Nova conta a pagar", type="primary"):
+        janela_conta()
+    if not lista:
+        st.info("Nenhuma conta neste mês. Cadastre o que você tem para pagar: internet, água, parcelas, "
+                "boletos." if not contas_pagar.listar(b) else "Nenhuma conta vence neste mês.", icon="🧾")
+        return
+    paginas = (len(lista) - 1) // POR_PAGINA_CONTAS + 1
+    pagina = 1
+    if paginas > 1:
+        pagina = st.segmented_control("Página", list(range(1, paginas + 1)), default=1, key=f"cp_pag_{ano}_{mes}") or 1
+    larguras = [4, 1.3, 1.8, 1.4, 2.8, 1.8, 0.8]
+    for col, t in zip(st.columns(larguras), ["Conta", "Vence", "Valor", "Parcela", "Situação"]):
+        col.caption(t)
+    contas = {c["id"]: c for c in contas_pagar.listar(b)}
+    for o in lista[(pagina - 1) * POR_PAGINA_CONTAS:pagina * POR_PAGINA_CONTAS]:
+        k = f"{o['id']}_{o['mes']}"
+        c = st.columns(larguras, vertical_alignment="center")
+        c[0].markdown(f"{visual.rotulo(o['categoria'] or 'Outras despesas').split()[0]} **{o['nome']}**")
+        c[1].markdown(f"{o['vencimento']:%d/%m}")
+        c[2].markdown(brl(o["valor"]).replace("$", "\\$"))
+        c[3].markdown(o["parcela"])
+        c[4].markdown(texto_situacao(o))
+        if o["paga"]:
+            c[5].button("Desmarcar", key=f"cp_des_{k}", width="stretch",
+                        on_click=contas_pagar.desmarcar, args=(b, o["id"], o["mes"]))
+        elif c[5].button("Paguei", key=f"cp_ok_{k}", type="primary", width="stretch"):
+            janela_paguei(o)
+        if c[6].button("✏️", key=f"cp_ed_{k}", help="Mudar ou excluir esta conta"):
+            janela_conta(contas[o["id"]])
+
+
+def quadro_contas_a_vencer(b):
+    """Em Avisos: o que venceu ou está para vencer."""
+    lista = contas_pagar.avisos(b, date.today())
+    if not lista:
+        return
+    with st.container(border=True):
+        titulo_quadro("🧾", f"Contas a pagar ({len(lista)})",
+                      "Contas vencidas e sem marcar, e as que vencem nos próximos 7 dias.")
+        for o in lista[:5]:
+            c1, c2 = st.columns([8, 1.4], vertical_alignment="center")
+            c1.markdown(f"{texto_situacao(o)} · **{o['nome']}** · {o['vencimento']:%d/%m} · {brl(o['valor'])}"
+                        .replace("$", "\\$"))
+            if c2.button("Paguei", key=f"cp_av_{o['id']}_{o['mes']}", type="primary", width="stretch"):
+                janela_paguei(o)
+        st.page_link(PAGINAS["pagar"], label="Ver todas as contas a pagar", icon="🧾")
+
+
 def quadro_avisos(gastos, ano, mes):
     titulo_quadro("💡", "Avisos")
     avisos, cats_ja = [], set()
@@ -2976,6 +3171,8 @@ def quadro_avisos(gastos, ano, mes):
     for a in [a for a in insights.fora_do_normal(gastos, ano, mes) if a["categoria"] not in cats_ja][:2]:
         quanto = f"{a['pct']:+.0f}%" if a["pct"] is not None else "nova"
         avisos.append(f"🚨 **{visual.rotulo(a['categoria'])}** acima do normal: {brl(a['atual'])} (:red[{quanto}])")
+    for o in contas_pagar.avisos(banco(), date.today())[:3][::-1]:
+        avisos.insert(0, f"{texto_situacao(o)}: **{o['nome']}** ({brl(o['valor'])})")
     sugestoes, _ = insights.sugestoes_economia(gastos, ano, mes)
     for sg in sugestoes[:max(3 - len(avisos), 0)]:
         avisos.append(f"💰 **{sg['titulo']}**: até {brl(sg['economia_ano'])} por ano")
@@ -4014,6 +4211,7 @@ def revisar_extratos(b, arquivos, pasta_extratos):
 def pagina_insights():
     b = banco()
     cabecalho("insights", "Avisos")
+    quadro_contas_a_vencer(b)
     lancs = b.listar_lancamentos(conta_id=conta_filtro())
     fats = b.listar_faturas()
     if not lancs and not fats:
@@ -4887,6 +5085,7 @@ if _nova := st.session_state.pop("_apos_categoria", None):
     _nova[0](*_nova[1:])
     _limpar_caches()
 _n_outras, _estouro = _avisos_menu()
+_atrasadas = any(o["situacao"] == "atrasada" for o in contas_pagar.avisos(banco(), date.today()))
 visual.definir_escolhidos(banco().icones_categorias())
 insights.definir_apelidos(banco().nomes_parecidos()[0])
 PAGINAS = {
@@ -4898,6 +5097,8 @@ PAGINAS = {
     "orcamento": st.Page(pagina_orcamento, title="Orçamento ⚠️" if _estouro else "Orçamento", icon="🎯",
                          url_path="orcamento"),
     "metas": st.Page(pagina_metas, title="Metas", icon="🏁", url_path="metas"),
+    "pagar": st.Page(pagina_pagar, title="Contas a pagar ⚠️" if _atrasadas else "Contas a pagar", icon="🧾",
+                     url_path="pagar"),
     "calendario": st.Page(pagina_calendario, title="Calendário", icon="📅", url_path="calendario"),
     "calculadora": st.Page(pagina_calculadora, title="Calculadora", icon="🧮", url_path="calculadora"),
     "fechamento": st.Page(pagina_fechamento, title="Fechamento do mês", icon="🧾", url_path="fechamento"),

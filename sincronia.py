@@ -236,7 +236,8 @@ def ler_local(con):
 
     conf = []
     for r in _linhas(con, "SELECT rowid AS linha, chave, valor FROM config WHERE chave IN"
-                          " ('nomes_internos', 'categorias_fixas') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*'"):
+                          " ('nomes_internos', 'categorias_fixas') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*'"
+                          " OR chave GLOB 'pagar_*' OR chave GLOB 'pago_*' OR chave GLOB 'pagnao_*'"):
         chave = r["chave"]
         if chave.startswith("ancoras_"):  # o id da conta muda de um aparelho para o outro: vai o nome
             cid = chave.split("_", 1)[1]
@@ -481,6 +482,12 @@ def sincronizar(con, arquivo, senha):
     if remoto and salvo.get("id") == remoto["id"]:
         linhagem = remoto.get("linhagem")
         base = next((x for x in reversed(bases) if linhagem is None or x["rev"] in linhagem), {})
+    if remoto and not remoto.get("contas_a_pagar"):
+        # quem gravou o arquivo não conhece Contas a pagar: faltar lá não quer dizer que foi apagado
+        conf = base.get("dados", {}).get("config")
+        if conf:
+            base = {**base, "dados": {**base["dados"], "config": {
+                c: v for c, v in conf.items() if not v["chave"].startswith(("pagar_", "pago_", "pagnao_"))}}}
     if remoto:
         unir_contas(con, base.get("dados", {}), remoto["dados"])
     local, linhas, q_local = ler_local(con)
@@ -497,6 +504,7 @@ def sincronizar(con, arquivo, senha):
     con.execute("DELETE FROM alteracoes")
     linhagem = [*(remoto.get("linhagem") or [x["rev"] for x in bases if x["rev"]]), rev][-300:]
     novo = levar_celular.cifrar({"sinc": 1, "versao": VERSAO_ARQUIVO, "id": remoto["id"], "linhagem": linhagem,
+                                 "contas_a_pagar": 1,
                                  "criada": dt.datetime.now().isoformat(timespec="seconds"),
                                  "dados": final, "quando": quando}, senha)
     return novo, {"recebido": recebido, "enviado": enviado}

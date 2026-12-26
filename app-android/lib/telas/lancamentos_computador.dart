@@ -482,7 +482,14 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
                       })),
             ]),
           ),
-          Expanded(child: _tabela(context, e, lista, d.contas >= 2 && e.contaId == null, cores)),
+          Expanded(
+            child: Container(
+              decoration: BoxDecoration(
+                  border: Border.all(color: cores.outlineVariant), borderRadius: BorderRadius.circular(10)),
+              clipBehavior: Clip.antiAlias,
+              child: _tabela(context, e, lista, d.contas >= 2 && e.contaId == null, cores),
+            ),
+          ),
         ],
         if (fora.isNotEmpty)
           Padding(
@@ -510,8 +517,8 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
     const altura = 36.0, barra = 40.0;
     return LayoutBuilder(builder: (context, lim) {
       // quantas linhas cabem; o resto fica nas outras páginas
-      var cabem = ((lim.maxHeight - altura) / altura).floor();
-      if (lista.length > cabem) cabem = ((lim.maxHeight - altura - barra) / altura).floor();
+      var cabem = ((lim.maxHeight - altura - 2) / altura).floor();
+      if (lista.length > cabem) cabem = ((lim.maxHeight - altura - barra - 2) / altura).floor();
       if (cabem < 1) cabem = 1;
       final paginas = (lista.length / cabem).ceil();
       final atual = _pagina < paginas ? _pagina : paginas - 1;

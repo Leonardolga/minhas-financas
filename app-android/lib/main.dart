@@ -268,9 +268,36 @@ final _segmentos = SegmentedButtonThemeData(
 );
 
 /// Tema do app. A barra de baixo usa letra um pouco menor para "Lançamentos" caber com letra grande.
-ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) => ThemeData(
+ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) {
+  final tema = _temaBase(b, fonte, reserva);
+  return noComputador ? _comBordas(tema) : tema;
+}
+
+/// Cantos pouco arredondados e bordas à vista, como no programa do computador.
+ThemeData _comBordas(ThemeData t) {
+  final cores = t.colorScheme;
+  final borda = BorderSide(color: cores.outlineVariant);
+  final canto = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+  final forma = WidgetStatePropertyAll<OutlinedBorder>(canto);
+  return t.copyWith(
+    filledButtonTheme: FilledButtonThemeData(style: ButtonStyle(shape: forma)),
+    textButtonTheme: TextButtonThemeData(style: ButtonStyle(shape: forma)),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+        style: ButtonStyle(
+            shape: forma,
+            side: WidgetStatePropertyAll(borda),
+            foregroundColor: WidgetStateProperty.resolveWith(
+                (s) => s.contains(WidgetState.disabled) ? cores.onSurface.withValues(alpha: .4) : cores.onSurface))),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+        style: _segmentos.style!.copyWith(shape: forma, side: WidgetStatePropertyAll(borda))),
+    chipTheme: t.chipTheme.copyWith(shape: canto, side: borda),
+    cardTheme: t.cardTheme.copyWith(
+        elevation: 0, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10), side: borda)),
+  );
+}
+
+ThemeData _temaBase(Brightness b, String? fonte, List<String>? reserva) => ThemeData(
       colorScheme: noComputador ? _coresDoPc(b) : ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
-      segmentedButtonTheme: noComputador ? _segmentos : null,
       useMaterial3: true,
       visualDensity: noComputador ? VisualDensity.compact : null,
       fontFamily: fonte ?? (noComputador ? 'SourceSans' : null),

@@ -42,7 +42,7 @@ final _secoes = <(String, List<_Pagina>)>[
   ('🏠 Início', [_Pagina('resumo', '🏠', 'Início', (_) => const SizedBox.shrink(), largura: 2400)]),
   ('📒 Lançamentos', [
     _Pagina('lancamentos', '📒', 'Lançamentos', (_) => const SizedBox.shrink(), largura: 2400),
-    _Pagina('categorizar', '🏷️', 'Categorizar pendentes', (_) => const TelaPendentes(), largura: 900),
+    _Pagina('categorizar', '🏷️', 'Categorizar pendentes', (_) => const TelaPendentes(), largura: 2400),
     _Pagina('importar', '📥', 'Importar', (_) => const SizedBox.shrink(), largura: 2400),
   ]),
   ('🎯 Planejar', [

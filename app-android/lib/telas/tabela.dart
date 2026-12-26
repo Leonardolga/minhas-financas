@@ -30,7 +30,7 @@ class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
 
   @override
   Widget build(BuildContext context) {
-    const altura = 40.0, barra = 42.0;
+    const altura = 40.0, barra = 44.0;
     final cores = Theme.of(context).colorScheme;
     final forte = Theme.of(context).textTheme.labelLarge;
 
@@ -56,13 +56,17 @@ class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
     final linhas = _ordem.aplicar(List.generate(widget.total, (i) => i), widget.chaves[_ordem.coluna]);
 
     return LayoutBuilder(builder: (context, lim) {
-      var cabem = ((lim.maxHeight - altura) / altura).floor();
-      if (widget.total > cabem) cabem = ((lim.maxHeight - altura - barra) / altura).floor();
+      var cabem = ((lim.maxHeight - altura - 2) / altura).floor();
+      if (widget.total > cabem) cabem = ((lim.maxHeight - altura - barra - 2) / altura).floor();
       if (cabem < 1) cabem = 1;
       final paginas = widget.total == 0 ? 1 : (widget.total / cabem).ceil();
       final atual = _pagina < paginas ? _pagina : paginas - 1;
       final fim = (atual + 1) * cabem < widget.total ? (atual + 1) * cabem : widget.total;
-      return Column(children: [
+      return Container(
+          decoration: BoxDecoration(
+              border: Border.all(color: cores.outlineVariant), borderRadius: BorderRadius.circular(10)),
+          clipBehavior: Clip.antiAlias,
+          child: Column(children: [
         linha([
           for (final (i, n) in widget.titulos.indexed)
             if (widget.chaves.containsKey(i))
@@ -94,7 +98,7 @@ class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
             ]),
           ),
         ],
-      ]);
+      ]));
     });
   }
 }

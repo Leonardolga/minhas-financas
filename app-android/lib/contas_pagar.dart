@@ -18,9 +18,10 @@ class ContaPagar {
   final DateTime vencimento; // o primeiro
   final int? vezes; // null = todo mês sem fim; 1 = só uma vez; N = N meses
   final int primeira; // número da primeira parcela
-  final bool substitui; // entrou no lugar de um item "de costume"
+  final Map<String, dynamic>? costume; // o item "de costume" no lugar do qual ela entrou
+  bool get substitui => costume != null;
   const ContaPagar(this.id, this.nome, this.valor, this.vencimento, this.vezes, this.primeira, this.categoria,
-      [this.substitui = false]);
+      [this.costume]);
 }
 
 class Pagamento {
@@ -68,15 +69,20 @@ Future<Map<String, dynamic>> _ler(Banco b, String padrao) async => {
 Future<void> _apagar(Banco b, String padrao) => b.db.delete('config', where: 'chave GLOB ?', whereArgs: [padrao]);
 
 Future<String> salvar(Banco b, String nome, double valor, DateTime vencimento,
-    {int? vezes, int primeira = 1, String categoria = '', String? id, bool substitui = false}) async {
+    {int? vezes, int primeira = 1, String categoria = '', String? id, Map<String, dynamic>? costume}) async {
   if (nome.trim().isEmpty) throw ArgumentError('Diga o nome da conta, por exemplo: Internet, Financiamento do carro.');
   if (valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
   if (vezes != null && vezes < 1) throw ArgumentError('Diga quantas parcelas faltam.');
+  if (id != null) {
+    // mudar pelas Contas a pagar não esquece que ela entrou no lugar de um item "de costume"
+    final antes = (await _ler(b, 'pagar_$id'))['pagar_$id'] as Map<String, dynamic>?;
+    costume ??= antes?['costume'] as Map<String, dynamic>?;
+  }
   final s = Random.secure();
   id ??= List.generate(6, (_) => s.nextInt(256).toRadixString(16).padLeft(2, '0')).join();
   await b.definirConfig('pagar_$id', jsonEncode({
     'categoria': categoria, 'nome': nome.trim(), 'primeira': primeira < 1 ? 1 : primeira, 'valor': _r(valor),
-    'vencimento': _iso(vencimento), 'vezes': vezes, if (substitui) 'substitui': true
+    'vencimento': _iso(vencimento), 'vezes': vezes, if (costume != null) ...{'substitui': true, 'costume': costume}
   }));
   return id;
 }
@@ -86,7 +92,7 @@ Future<List<ContaPagar>> listar(Banco b) async {
     for (final e in (await _ler(b, 'pagar_*')).entries)
       ContaPagar(e.key.substring(6), e.value['nome'] as String, (e.value['valor'] as num).toDouble(),
           DateTime.parse(e.value['vencimento'] as String), e.value['vezes'] as int?,
-          e.value['primeira'] as int? ?? 1, e.value['categoria'] as String? ?? '', e.value['substitui'] == true)
+          e.value['primeira'] as int? ?? 1, e.value['categoria'] as String? ?? '', e.value['costume'] as Map<String, dynamic>?)
   ];
   return contas
     ..sort((a, b) => a.vencimento.day != b.vencimento.day
@@ -135,7 +141,7 @@ Ocorrencia? _ocorrencia(ContaPagar c, int ano, int mes, Map<String, Pagamento> p
   final venc = _noMes(ano, mes, a['dia'] as int? ?? c.vencimento.day);
   if (a.containsKey('valor') || a.containsKey('nome')) {
     c = ContaPagar(c.id, a['nome'] as String? ?? c.nome, (a['valor'] as num?)?.toDouble() ?? c.valor, c.vencimento,
-        c.vezes, c.primeira, c.categoria, c.substitui);
+        c.vezes, c.primeira, c.categoria, c.costume);
   }
   // em UTC para o horário de verão não comer um dia
   final dias = DateTime.utc(venc.year, venc.month, venc.day)
@@ -398,6 +404,12 @@ Future<void> mudarItem(Banco b, ItemFuturo item, int ano, int mes, String nome, 
   _conferir(nome, valor);
   final data = _noMes(ano, mes, dia), m = _mes(data), ref = item.ref!;
   if (ref['conta'] != null) {
+    final c = (await listar(b)).firstWhere((x) => x.id == ref['conta']);
+    if (todoMes && c.vezes == 1) {
+      // era só deste mês: passa a ser todo mês
+      if (c.costume != null) await _mudarCostume(b, c.costume!, m, true, {'fora': true});
+      await salvar(b, c.nome, c.valor, c.vencimento, categoria: c.categoria, id: c.id);
+    }
     await _mudarConta(b, ref['conta'] as String, m, todoMes, {'nome': nome.trim(), 'valor': _r(valor), 'dia': data.day});
   } else if (ref.containsKey('previsto')) {
     final p = (await b.previstos()).firstWhere((x) => x.id == ref['previsto']);
@@ -412,7 +424,7 @@ Future<void> mudarItem(Banco b, ItemFuturo item, int ano, int mes, String nome, 
   } else if (ref['tipo'] == 'saida') {
     // conta de costume que a pessoa mexeu passa a ser uma conta a pagar
     await _mudarCostume(b, ref, m, todoMes, {'fora': true});
-    await salvar(b, nome, valor, data, vezes: todoMes ? null : 1, categoria: item.categoria, substitui: true);
+    await salvar(b, nome, valor, data, vezes: todoMes ? null : 1, categoria: item.categoria, costume: ref);
   } else {
     await _mudarCostume(b, ref, m, todoMes, {'nome': nome.trim(), 'valor': _r(valor), 'dia': data.day});
   }

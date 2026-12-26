@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'painel.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -324,12 +325,11 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     final t = widget.extrato.transacoes[i];
     final opcoes = _todas.values.where((c) => c.tipo == t.tipo).toList()..sort((a, b) => a.nome.compareTo(b.nome));
     final palpite = _palpite(i);
-    var escolhida = await showModalBottomSheet<int>(
+    var escolhida = await abrirPainel<int>(
       context: context,
       isScrollControlled: true,
-      builder: (c) => DraggableScrollableSheet(
-        expand: false,
-        initialChildSize: .6,
+      builder: (c) => ListaDoPainel(
+ initialChildSize: .6,
         builder: (c, sc) => ListView(controller: sc, children: [
           ListTile(title: Text(t.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
           criarNaLista(c),
@@ -625,12 +625,11 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
 
   Future<void> _trocar(int i) async {
     final opcoes = _todas.values.toList()..sort((a, b) => a.nome.compareTo(b.nome));
-    var r = await showModalBottomSheet<int>(
+    var r = await abrirPainel<int>(
         context: context,
         isScrollControlled: true,
-        builder: (c) => DraggableScrollableSheet(
-            expand: false,
-            initialChildSize: .6,
+        builder: (c) => ListaDoPainel(
+ initialChildSize: .6,
             builder: (c, sc) => ListView(controller: sc, children: [
                   criarNaLista(c),
                   for (final o in opcoes)

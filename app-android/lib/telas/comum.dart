@@ -1,4 +1,5 @@
 import '../estado.dart';
+import 'painel.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../cores.dart';
@@ -126,7 +127,7 @@ class Legivel extends StatelessWidget {
 /// Escolher mês e ano: setas no ano e um botão por mês.
 Future<void> escolherMes(BuildContext context, Estado e) async {
   var ano = e.ano;
-  await showModalBottomSheet(
+  await abrirPainel(
     context: context,
     builder: (c) => StatefulBuilder(builder: (c, set) {
       return SafeArea(

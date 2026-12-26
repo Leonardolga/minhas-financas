@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'painel.dart';
 
 import '../cores.dart';
 
@@ -23,7 +24,7 @@ class TelaOrcamento extends StatelessWidget {
   Future<void> _historico(BuildContext context, Estado e, LinhaOrcamento l) async {
     final h = await e.banco.historicoOrcamento(l.categoria.id);
     if (!context.mounted) return;
-    showModalBottomSheet(
+    abrirPainel(
       context: context,
       builder: (c) => SafeArea(
         child: ListView(shrinkWrap: true, children: [

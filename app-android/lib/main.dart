@@ -239,7 +239,7 @@ ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) => The
       colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
       useMaterial3: true,
       visualDensity: noComputador ? VisualDensity.compact : null,
-      fontFamily: fonte,
+      fontFamily: fonte ?? (noComputador ? 'SourceSans' : null),
       fontFamilyFallback: reserva,
       navigationBarTheme: const NavigationBarThemeData(
           labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 10, letterSpacing: -0.1, fontWeight: FontWeight.w500))),

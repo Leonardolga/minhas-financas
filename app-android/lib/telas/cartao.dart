@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'painel.dart';
 
 import '../banco.dart';
 import '../estado.dart';
@@ -15,13 +16,12 @@ class TelaCartao extends StatelessWidget {
     final cats = await e.banco.categorias('saida');
     if (!context.mounted) return;
     var lembrar = true;
-    var r = await showModalBottomSheet<int>(
+    var r = await abrirPainel<int>(
       context: context,
       isScrollControlled: true,
       builder: (c) => StatefulBuilder(
-        builder: (c, set) => DraggableScrollableSheet(
-          expand: false,
-          initialChildSize: .6,
+        builder: (c, set) => ListaDoPainel(
+ initialChildSize: .6,
           builder: (c, sc) => ListView(controller: sc, children: [
             ListTile(title: Text(it.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
             CheckboxListTile(

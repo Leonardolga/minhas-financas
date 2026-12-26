@@ -75,6 +75,18 @@ flutter:
   # the material Icons class.
   uses-material-design: true
 
+  # a mesma letra do programa do PC, usada na tela de computador (licença em fonts/LICENCA.txt)
+  fonts:
+    - family: SourceSans
+      fonts:
+        - asset: fonts/SourceSans-400.ttf
+        - asset: fonts/SourceSans-500.ttf
+          weight: 500
+        - asset: fonts/SourceSans-600.ttf
+          weight: 600
+        - asset: fonts/SourceSans-700.ttf
+          weight: 700
+
   # base de empresas: cópia de ../empresas.bin (não fica no git aqui; ver README.md)
   assets:
     - assets/empresas.bin

@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'painel.dart';
 
 import '../plataforma.dart';
 import '../banco.dart';
@@ -64,13 +65,30 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
   Future<void> _escolherCategoriaFiltro(Estado e) async {
     final cats = await e.banco.categorias();
     if (!mounted) return;
-    final r = await showModalBottomSheet<Object>(
+    final r = await abrirPainel<Object>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
-        builder: (c) => DraggableScrollableSheet(
-              expand: false,
-              initialChildSize: 0.7,
+        // na janela do computador, todas lado a lado, sem precisar rolar
+        builder: (c) => telaGrande(c)
+            ? SingleChildScrollView(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Categoria', style: Theme.of(c).textTheme.titleLarge),
+                  const SizedBox(height: 12),
+                  Wrap(spacing: 8, runSpacing: 8, children: [
+                    ActionChip(label: const Text('Todas as categorias'), onPressed: () => Navigator.pop(c, 'todas')),
+                    for (final cat in cats)
+                      ActionChip(
+                        label: Text('${cat.icone} ${cat.nome}'
+                            '${cats.where((x) => x.nome == cat.nome).length > 1 ? (cat.tipo == 'entrada' ? ' (entrada)' : ' (saída)') : ''}'),
+                        onPressed: () => Navigator.pop(c, cat),
+                      ),
+                  ]),
+                ]),
+              )
+            : ListaDoPainel(
+ initialChildSize: 0.7,
               builder: (c, sc) => ListView(controller: sc, children: [
                 ListTile(
                     leading: const Icon(Icons.clear_all),
@@ -93,7 +111,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
   Future<void> _abrirFiltros(Estado e) async {
     final contas = await e.banco.contas();
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await abrirPainel<void>(
         context: context,
         showDragHandle: true,
         isScrollControlled: true,
@@ -108,6 +126,10 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
                   child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    if (telaGrande(c)) ...[
+                      Text('Filtros', style: Theme.of(c).textTheme.titleLarge),
+                      const SizedBox(height: 12),
+                    ],
                     Text('Tipo', style: titulo),
                     const SizedBox(height: 6),
                     Wrap(spacing: 8, children: [

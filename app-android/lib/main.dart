@@ -9,6 +9,8 @@ import 'estado.dart';
 import 'formato.dart';
 import 'pdf_texto.dart';
 import 'perfis.dart';
+import 'plataforma.dart';
+import 'telas/computador.dart';
 import 'telas/ajuda.dart';
 import 'telas/boas_vindas.dart';
 import 'telas/comum.dart';
@@ -123,6 +125,7 @@ class _CasaState extends State<Casa> with WidgetsBindingObserver {
     return EstadoScope(
       estado: widget.estado,
       child: Builder(builder: (context) {
+        if (noComputador && MediaQuery.sizeOf(context).width >= 900) return CasaComputador(estado: widget.estado);
         final e = EstadoScope.of(context);
         final larga = telaLarga(context);
         void irPara(int i) => widget.estado.aba.value = i;

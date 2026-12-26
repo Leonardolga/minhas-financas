@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../plataforma.dart';
 import '../banco.dart';
 import '../cores.dart';
 import '../estado.dart';
@@ -394,10 +395,72 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                 ),
               ]),
             ),
-          Expanded(child: _lista(context, e, s.hasData, lista)),
+          Expanded(
+              child: noComputador && lista.isNotEmpty && MediaQuery.sizeOf(context).width >= 900
+                  ? _tabela(context, e, lista)
+                  : _lista(context, e, s.hasData, lista)),
         ]);
       },
     );
+  }
+
+  /// No computador a lista vira tabela, com uma coluna para cada informação (como no programa do PC).
+  Widget _tabela(BuildContext context, Estado e, List<Lancamento> lista) {
+    final cores = Theme.of(context).colorScheme;
+    final forte = Theme.of(context).textTheme.labelLarge;
+    Widget linha(Widget marca, List<Widget> c, {VoidCallback? aoTocar, Color? fundo}) => Material(
+          color: fundo ?? Colors.transparent,
+          child: InkWell(
+            onTap: aoTocar,
+            child: Container(
+              height: 40,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              decoration: BoxDecoration(border: Border(bottom: BorderSide(color: cores.outlineVariant, width: 0.5))),
+              child: Row(children: [
+                SizedBox(width: 44, child: marca),
+                SizedBox(width: 70, child: c[0]),
+                Expanded(flex: 5, child: c[1]),
+                Expanded(flex: 3, child: c[2]),
+                Expanded(flex: 2, child: c[3]),
+                SizedBox(width: 130, child: Align(alignment: Alignment.centerRight, child: c[4])),
+              ]),
+            ),
+          ),
+        );
+    Widget t(String s, [TextStyle? estilo]) =>
+        Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);
+    void marcar(Lancamento l) => setState(() => _marcados.contains(l.id) ? _marcados.remove(l.id) : _marcados.add(l.id!));
+    return Column(children: [
+      linha(
+          Checkbox(
+              value: _marcados.length == lista.length,
+              onChanged: (v) => setState(() {
+                    _marcados.clear();
+                    if (v == true) _marcados.addAll(lista.map((l) => l.id!));
+                  })),
+          [for (final n in const ['Data', 'Descrição', 'Categoria', 'Conta', 'Valor']) t(n, forte)],
+          fundo: cores.surfaceContainerHigh),
+      Expanded(
+        child: ListView.builder(
+          itemCount: lista.length,
+          itemBuilder: (c, i) {
+            final l = lista[i];
+            return linha(
+                Checkbox(value: _marcados.contains(l.id), onChanged: (_) => marcar(l)),
+                [
+                  t('${l.data.day.toString().padLeft(2, '0')}/${l.data.month.toString().padLeft(2, '0')}'),
+                  t(l.descricao),
+                  t('${iconeCategoria(l.categoria)} ${l.categoria}'),
+                  t(l.conta),
+                  t('${l.tipo == 'entrada' ? '+' : '−'}${brl(l.valor)}',
+                      TextStyle(color: l.tipo == 'entrada' ? corEntrada(context) : corSaida(context))),
+                ],
+                aoTocar: () => abrirEditor(context, e, l),
+                fundo: _marcados.contains(l.id) ? cores.secondaryContainer : null);
+          },
+        ),
+      ),
+    ]);
   }
 
   Widget _lista(BuildContext context, Estado e, bool carregou, List<Lancamento> lista) {

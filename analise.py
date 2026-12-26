@@ -126,6 +126,16 @@ def mes_anterior(ano, mes):
     return (ano - 1, 12) if mes == 1 else (ano, mes - 1)
 
 
+_MESES_NOMES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho",
+                "agosto", "setembro", "outubro", "novembro", "dezembro"]
+
+
+def referente_a(f):
+    """A fatura que vence num mês traz as compras do mês anterior."""
+    venc = str(f["vencimento"])
+    return "referente a " + _MESES_NOMES[mes_anterior(int(venc[:4]), int(venc[5:7]))[1] - 1]
+
+
 def totais(df, ano, mes=None):
     sel = df[df["ano"] == ano]
     if mes:

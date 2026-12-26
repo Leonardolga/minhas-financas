@@ -180,3 +180,8 @@ def test_aplicacao_e_resgate_ficam_fora_dos_totais_mas_mexem_no_saldo(tmp_path):
     b.definir_investimentos_nos_totais(True)
     assert totais() == (1100.0, 400.0)
     assert b.sugerir_categoria("PIX COM CARTAO", "saida") != b.sugerir_categoria("APLICACAO CDB", "saida")
+
+
+def test_fatura_e_referente_ao_mes_anterior_ao_vencimento():
+    assert A.referente_a({"vencimento": "2027-01-10"}) == "referente a dezembro"
+    assert A.referente_a({"vencimento": "2026-12-05"}) == "referente a novembro"

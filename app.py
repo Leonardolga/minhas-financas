@@ -1560,7 +1560,7 @@ def secao_cartao(b, ano, mes):
     parcelas = itens.loc[itens["parcela"] != "", "valor"].sum()
 
     for f in faturas:
-        st.markdown(f"**{f['banco']} · cartão final {f['cartao']}** · fechou em "
+        st.markdown(f"**{f['banco']} · cartão final {f['cartao']}** · {analise.referente_a(f)} · fechou em "
                     f"{pd.Timestamp(f['emissao']):%d/%m/%Y} · vence em {pd.Timestamp(f['vencimento']):%d/%m/%Y}")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Gastos na fatura", brl(gasto), delta_kpi(gasto, gasto_ant) if gasto_ant else None,
@@ -3345,7 +3345,7 @@ def quadro_fatura(b, ano, mes, a_ant, m_ant):
     ant_f = b.listar_faturas(a_ant, m_ant)
     gasto_ant = sum(f["total_lancamentos"] for f in ant_f) if ant_f else None
     venc = min(pd.Timestamp(f["vencimento"]) for f in do_mes)
-    st.metric(f"Vence em {venc:%d/%m}", brl(gasto_f), delta_kpi(gasto_f, gasto_ant) if gasto_ant else None,
+    st.metric(f"Vence em {venc:%d/%m} · {analise.referente_a({'vencimento': venc.date()})}", brl(gasto_f), delta_kpi(gasto_f, gasto_ant) if gasto_ant else None,
               delta_color="inverse")
     itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
     if not itens.empty:
@@ -3874,7 +3874,7 @@ def revisar_fatura_generica(nome, conteudo, fat):
         cartao = c2.text_input("Final do cartão", fat.cartao, max_chars=4, key=k + "_cartao",
                                placeholder="4 últimos números", help="Serve para separar um cartão do outro.")
         venc = c3.date_input("Vencimento", fat.vencimento, format="DD/MM/YYYY", key=k + "_venc",
-                             help="Nos totais, a fatura entra no mês do pagamento; sem pagamento no extrato, no mês do vencimento.")
+                             help="Nos totais, a fatura entra no mês do vencimento e é referente ao mês anterior.")
         for aviso in fat.avisos:
             st.warning(aviso, icon="⚠️")
         estranhas = fat.estranhas

@@ -20,6 +20,7 @@ import 'editar.dart';
 import 'fechamento.dart';
 import 'graficos.dart';
 import 'importar.dart';
+import 'inicio_computador.dart';
 import 'lancamentos.dart';
 import 'metas.dart';
 import 'nomes.dart';
@@ -27,7 +28,6 @@ import 'orcamento.dart';
 import 'pendentes.dart';
 import 'perfis.dart';
 import 'pix.dart';
-import 'resumo.dart';
 
 class _Pagina {
   const _Pagina(this.chave, this.icone, this.nome, this.tela, {this.largura = 1200});
@@ -37,7 +37,7 @@ class _Pagina {
 }
 
 final _secoes = <(String, List<_Pagina>)>[
-  ('🏠 Início', [_Pagina('resumo', '🏠', 'Início', (_) => const TelaResumo())]),
+  ('🏠 Início', [_Pagina('resumo', '🏠', 'Início', (_) => const SizedBox.shrink(), largura: 2400)]),
   ('📒 Lançamentos', [
     _Pagina('lancamentos', '📒', 'Lançamentos', (_) => const TelaLancamentos(), largura: 1500),
     _Pagina('categorizar', '🏷️', 'Categorizar pendentes', (_) => const TelaPendentes(), largura: 900),
@@ -103,7 +103,9 @@ class _CasaComputadorState extends State<CasaComputador> {
     final cores = Theme.of(context).colorScheme;
     final (_, abas) = _secoes.firstWhere((s) => s.$2.any((p) => p.chave == _atual));
     final pagina = abas.firstWhere((p) => p.chave == _atual);
-    final tela = pagina.tela(e);
+    final tela = _atual == 'resumo'
+        ? InicioComputador(irPara: (c) => setState(() => _atual = c))
+        : pagina.tela(e);
     return Scaffold(
       body: Row(children: [
         SizedBox(
@@ -115,12 +117,24 @@ class _CasaComputadorState extends State<CasaComputador> {
                 IconButton(
                     tooltip: 'Mês anterior', icon: const Icon(Icons.chevron_left), onPressed: () => e.mudarMes(-1)),
                 Expanded(
-                    child: Text(mesAno(e.ano, e.mes),
-                        textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium)),
+                    child: TextButton(
+                        onPressed: () => escolherMes(context, e),
+                        child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Row(mainAxisSize: MainAxisSize.min, children: [
+                              Text(mesAno(e.ano, e.mes), style: Theme.of(context).textTheme.titleMedium),
+                              const Icon(Icons.arrow_drop_down),
+                            ])))),
                 IconButton(
                     tooltip: 'Próximo mês', icon: const Icon(Icons.chevron_right), onPressed: () => e.mudarMes(1)),
               ]),
-              const SizedBox(height: 10),
+              TextButton(
+                  onPressed: () async {
+                    final u = await e.banco.ultimoMesComDados();
+                    if (u != null) e.irPara(u.$1, u.$2);
+                  },
+                  child: const Text('Ir para o último mês com lançamentos')),
+              const SizedBox(height: 6),
               FilledButton.icon(
                   onPressed: () => setState(() => _atual = 'importar'),
                   icon: const Icon(Icons.upload_file),
@@ -142,6 +156,8 @@ class _CasaComputadorState extends State<CasaComputador> {
                     onTap: () => setState(() => _atual = paginas.first.chave),
                   ),
                 ),
+              const SizedBox(height: 8),
+              FiltroConta(e),
               if (perfis.length > 1) ...[
                 const Divider(),
                 Text('Perfil: ${perfilAtual.value.nome}', textAlign: TextAlign.center),

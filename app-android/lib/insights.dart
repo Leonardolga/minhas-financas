@@ -495,3 +495,31 @@ Future<List<(String, List<(int, double)>)>> saldoDasContas(Banco b, int ano, int
   }
   return r;
 }
+
+/// Do que saiu no mês: quanto foi para conta fixa, dia a dia e poupança, e quais são as fixas
+/// (igual ao insights.fixas_variaveis do PC).
+Future<({double fixas, double diaADia, double poupanca, List<(String, String, double)> itens})> fixasDoMes(
+    Banco b, int ano, int mes) async {
+  final meses = [for (var i = 3; i >= 0; i--) DateTime(ano, mes - i, 1)];
+  final gastos = [for (final d in meses) await gastosDoMes(b, d.year, d.month)];
+  final categoriasFixas = await b.categoriasFixas();
+  final rotina = separarRotina([
+    for (final g in gastos.expand((g) => g)) (g.parcela.isNotEmpty ? null : chaveRecorrente(g), g.data, g.valor, g.marca)
+  ]);
+  var k = gastos.take(3).fold<int>(0, (a, g) => a + g.length);
+  var fixas = 0.0, resto = 0.0, poupanca = 0.0;
+  final itens = <(String, String, double)>[];
+  for (final g in gastos.last) {
+    final r = rotina[k++];
+    if (categoriasPoupanca.contains(g.categoria)) {
+      poupanca += g.valor;
+    } else if (g.parcela.isNotEmpty || (r ?? categoriasFixas.contains(g.categoria))) {
+      fixas += g.valor;
+      itens.add((g.descricao, g.categoria, g.valor));
+    } else {
+      resto += g.valor;
+    }
+  }
+  itens.sort((a, b) => b.$3.compareTo(a.$3));
+  return (fixas: fixas, diaADia: resto, poupanca: poupanca, itens: itens);
+}

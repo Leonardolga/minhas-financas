@@ -72,7 +72,7 @@ class TelaAnalises extends StatelessWidget {
                 Text('Já gastou ${brl(i.previsao!.jaGasto)}. '
                     '${i.previsao!.falta != null ? 'Falta pagar ${brl(i.previsao!.falta!.total)}. ' : ''}'
                     '${i.previsao!.media > 0 ? 'A média dos 3 meses anteriores é ${brl(i.previsao!.media)}.' : ''}'),
-                if (i.previsao!.falta != null) _ListaFalta(e, i.previsao!.falta!),
+                if (i.previsao!.falta != null) ListaFalta(e, i.previsao!.falta!),
                 if (i.previsao!.media > 0 && i.previsao!.previsto > i.previsao!.media * 1.1)
                   const Padding(padding: EdgeInsets.only(top: 6), child: Text('⚠️ Este mês vai passar da média.')),
               ]),
@@ -138,8 +138,8 @@ class TelaAnalises extends StatelessWidget {
 }
 
 /// O que ainda falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta.
-class _ListaFalta extends StatelessWidget {
-  const _ListaFalta(this.e, this.f);
+class ListaFalta extends StatelessWidget {
+  const ListaFalta(this.e, this.f, {super.key});
   final Estado e;
   final Falta f;
 

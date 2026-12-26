@@ -1,3 +1,4 @@
+import '../estado.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../cores.dart';
@@ -120,4 +121,58 @@ class Legivel extends StatelessWidget {
       child: ConstrainedBox(constraints: BoxConstraints(maxWidth: largura), child: child),
     );
   }
+}
+
+/// Escolher mês e ano: setas no ano e um botão por mês.
+Future<void> escolherMes(BuildContext context, Estado e) async {
+  var ano = e.ano;
+  await showModalBottomSheet(
+    context: context,
+    builder: (c) => StatefulBuilder(builder: (c, set) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton(onPressed: () => set(() => ano--), icon: const Icon(Icons.chevron_left)),
+              Text('$ano', style: Theme.of(c).textTheme.titleLarge),
+              IconButton(onPressed: () => set(() => ano++), icon: const Icon(Icons.chevron_right)),
+            ]),
+            GridView.count(
+              crossAxisCount: 4,
+              shrinkWrap: true,
+              childAspectRatio: 1.6,
+              children: [
+                for (var m = 1; m <= 12; m++)
+                  Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: (ano == e.ano && m == e.mes)
+                        ? FilledButton(
+                            style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+                            onPressed: () => Navigator.pop(c),
+                            child: _Mes(meses[m - 1]))
+                        : OutlinedButton(
+                            onPressed: () {
+                              e.irPara(ano, m);
+                              Navigator.pop(c);
+                            },
+                            style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                            child: _Mes(meses[m - 1])),
+                  ),
+              ],
+            ),
+          ]),
+        ),
+      );
+    }),
+  );
+}
+
+/// "Jan", "Fev"... sempre inteiro dentro do botão, mesmo com letra grande.
+class _Mes extends StatelessWidget {
+  const _Mes(this.nome);
+  final String nome;
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(nome.substring(0, 3), maxLines: 1));
 }

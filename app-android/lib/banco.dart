@@ -1,6 +1,7 @@
 // Banco de dados do app, criptografado (SQLCipher). A chave é aleatória e fica guardada no
 // cofre do Android (Keystore), então o arquivo do banco não abre fora deste app.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import 'conferencia.dart';
+import 'copia.dart' show exportar, restaurar;
 import 'empresas.dart';
 import 'faturas.dart';
 import 'formas.dart';
@@ -284,9 +286,63 @@ class Banco {
   static DatabaseFactory? fabrica;
   static String? pasta;
 
+  /// Versão para Windows: onde guardar uma cópia por dia dos dados (nulo = sem backup automático).
+  static String? pastaBackups;
+  static const backupsGuardados = 14;
+
+  /// Uma cópia do arquivo do banco por dia (continua criptografada); guarda as 14 últimas.
+  static Future<void> _backupDoDia(String arquivo, String caminho) async {
+    final pasta = pastaBackups;
+    if (pasta == null || !File(caminho).existsSync()) return;
+    try {
+      Directory(pasta).createSync(recursive: true);
+      final h = DateTime.now();
+      String dois(int n) => n.toString().padLeft(2, '0');
+      final destino = File(p.join(pasta, '${p.basenameWithoutExtension(arquivo)}_${h.year}-${dois(h.month)}-${dois(h.day)}.db'));
+      if (!destino.existsSync()) await File(caminho).copy(destino.path);
+      for (final velho in backups(arquivo).skip(backupsGuardados)) {
+        velho.$2.deleteSync();
+      }
+    } on FileSystemException {
+      // sem espaço ou pasta bloqueada: o app abre mesmo assim
+    }
+  }
+
+  /// Cópias automáticas de um perfil, da mais nova para a mais antiga.
+  static List<(DateTime, File)> backups(String arquivo) {
+    final pasta = pastaBackups;
+    if (pasta == null || !Directory(pasta).existsSync()) return const [];
+    final nome = RegExp('^${RegExp.escape(p.basenameWithoutExtension(arquivo))}_(\\d{4}-\\d{2}-\\d{2})\\.db\$');
+    final r = [
+      for (final f in Directory(pasta).listSync().whereType<File>())
+        if (nome.firstMatch(p.basename(f.path)) case final m?) (DateTime.parse(m.group(1)!), f)
+    ];
+    return r..sort((a, b) => b.$1.compareTo(a.$1));
+  }
+
+  /// Volta os dados do perfil aberto para como estavam numa cópia automática.
+  Future<void> voltarBackup(File copia) async {
+    final temp = await copia.copy('${copia.path}.abrindo');
+    Database? antigo;
+    try {
+      final chave = (await _cofre.read(key: 'chave_banco'))!;
+      antigo = await fabrica!.openDatabase(temp.path,
+          options: OpenDatabaseOptions(singleInstance: false, onConfigure: (db) => trancar(db, chave)));
+      await restaurar(db, await exportar(antigo));
+    } finally {
+      await antigo?.close();
+      temp.deleteSync();
+    }
+    await carregarIcones();
+    await carregarNomes();
+  }
+
   static Future<String> _caminho(String arquivo) async => p.join(pasta ?? await getDatabasesPath(), arquivo);
 
   static final _abertos = <String, Banco>{};
+
+  /// Só para os testes: faz o próximo [abrir] abrir o arquivo de novo.
+  static void esquecer(String arquivo) => _abertos.remove(arquivo);
 
   /// Abre o banco de um perfil ([arquivo] = financas.db no primeiro perfil).
   static Future<Banco> abrir([String arquivo = 'financas.db']) async {
@@ -298,6 +354,7 @@ class Banco {
       await _cofre.write(key: 'chave_banco', value: chave);
     }
     final caminho = await _caminho(arquivo);
+    await _backupDoDia(arquivo, caminho); // antes de abrir: o arquivo está parado
     Future<void> atualizar(Database db, int de, int para) async {
       if (de < 2) await _v2(db);
       if (de < 3) await _v3(db);

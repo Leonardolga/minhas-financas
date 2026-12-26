@@ -1,3 +1,4 @@
+import '../perfis.dart';
 import '../plataforma.dart';
 import 'dart:typed_data';
 
@@ -151,6 +152,44 @@ class _TelaCopiaState extends State<TelaCopia> {
     if (mounted) avisar(context, 'Pronto: dados restaurados.');
   }
 
+  /// Computador: as cópias que o app faz sozinho, uma por dia.
+  List<Widget> _automaticos(BuildContext context, Estado e) {
+    final lista = Banco.backups(perfilAtual.value.arquivo);
+    return [
+      const SizedBox(height: 24),
+      Text('Backup automático', style: Theme.of(context).textTheme.titleMedium),
+      Text('Uma cópia por dia, ao abrir o app (as ${Banco.backupsGuardados} últimas), em ${Banco.pastaBackups}. '
+          'Só abre neste computador; para guardar em outro lugar, use "Fazer cópia agora".',
+          style: Theme.of(context).textTheme.bodySmall),
+      for (final (dia, arquivo) in lista)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          leading: const Icon(Icons.history),
+          title: Text(dataLonga(dia)),
+          trailing: TextButton(
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                          scrollable: true,
+                          title: Text('Voltar para ${dataLonga(dia)}?'),
+                          content: const Text('O que foi lançado depois dessa cópia será perdido.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+                            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Voltar')),
+                          ],
+                        ));
+                if (ok != true) return;
+                await e.banco.voltarBackup(arquivo);
+                e.mudou();
+                if (context.mounted) avisar(context, 'Pronto: dados como estavam em ${dataLonga(dia)}.');
+              },
+              child: const Text('Restaurar')),
+        ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
@@ -198,6 +237,7 @@ class _TelaCopiaState extends State<TelaCopia> {
             Text(noComputador
                 ? 'Na tela que abrir, escolha a pasta e clique em Salvar.'
                 : 'Na tela que abrir, abra o menu lateral e escolha "Drive" (ou outra pasta) e depois em Salvar.'),
+            if (Banco.pastaBackups != null) ..._automaticos(context, e),
             const SizedBox(height: 20),
             OutlinedButton.icon(
               onPressed: () => _restaurar(e),

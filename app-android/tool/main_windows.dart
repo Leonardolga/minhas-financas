@@ -13,5 +13,6 @@ void main() {
     ..createSync(recursive: true);
   Banco.fabrica = databaseFactoryFfi;
   Banco.pasta = pasta.path;
+  Banco.pastaBackups = '${Platform.environment['USERPROFILE'] ?? '.'}\\Documents\\Minhas Financas Backups (teste)';
   app.main();
 }

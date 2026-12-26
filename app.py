@@ -2171,17 +2171,34 @@ def pagina_calendario():
     if conta:
         lancs = [l for l in lancs if l.get("conta_id") == conta]
         contas = [c for c in contas if c["id"] == conta]
+    futuro = (ano, mes) > (hoje.year, hoje.month)
+    escolhido_a, escolhido_m = ano, mes
+    if futuro:  # o mês que ainda não chegou é mostrado pela projeção, partindo de como o mês de hoje fecha
+        ano, mes = hoje.year, hoje.month
     previstos = b.listar_previstos(conta) + contas_no_calendario(b, ano, mes)
     esperados = calendario.ajustar_esperados(
         calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas()), b.ajustes_falta(ano, mes))
     cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
     prox_a, prox_m = insights.somar_meses(ano, mes, 1)
     nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
-    aba_mes, aba_prox = st.tabs([f"📅 {nome_mes}", f"🔮 Projeção de {nome_prox}"])
+    inicio = cal["saldo_previsto_fim"]
+    if futuro:
+        while (prox_a, prox_m) < (escolhido_a, escolhido_m):
+            meio = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
+                                       previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
+                                       so_recentes=True)
+            inicio = meio["saldo_fim"] if meio else inicio
+            prox_a, prox_m = insights.somar_meses(prox_a, prox_m, 1)
+        nome_prox = f"{MESES[prox_m - 1]}/{prox_a}"
+        st.caption(f"🔮 {nome_prox} ainda não chegou: veja o que se espera dele.")
+        aba_mes, aba_prox = None, st.container()
+    else:
+        aba_mes, aba_prox = st.tabs([f"📅 {nome_mes}", f"🔮 Projeção de {nome_prox}"])
 
-    with aba_mes:
-        rotulo_saldo = "Saldo da conta" if cal["modo"] == "conta" else "Saldo acumulado"
-        sem_saldo = cal["modo"] == "sobra"  # sem o saldo do banco, qualquer "saldo" seria chute
+    rotulo_saldo = "Saldo da conta" if cal["modo"] == "conta" else "Saldo acumulado"
+    sem_saldo = cal["modo"] == "sobra"  # sem o saldo do banco, qualquer "saldo" seria chute
+
+    def mes_de_verdade():
         c1, c2, c3 = st.columns(3)
         c1.metric("Entrou", brl(cal["entradas"]), border=True)
         c2.metric("Saiu", brl(cal["saidas"]), border=True)
@@ -2211,8 +2228,11 @@ def pagina_calendario():
                      f"({brl(cal['menor'][1])}).", icon="🔴")
         _detalhe_do_dia(b, dias_cal, k, padrao, hoje, rotulo_saldo)
 
+    if aba_mes is not None:
+        with aba_mes:
+            mes_de_verdade()
+
     with aba_prox:
-        inicio = cal["saldo_previsto_fim"]
         p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                 previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
                                 so_recentes=True)
@@ -2227,12 +2247,14 @@ def pagina_calendario():
                    + ("" if sem_saldo else f"Começa com o saldo de {brl(inicio)} (saldo da conta)."))
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Deve entrar", brl(p["entradas"]), border=True)
-        c2.metric("🔒 Contas fixas", brl(p["fixas"]), border=True)
+        c2.metric("🔒 Contas fixas e boletos", brl(p["fixas"] + p["previstos_saidas"]), border=True,
+                  help="O que se repete todo mês, mais os boletos das Contas a pagar e as saídas que você anotou.")
         c3.metric("🔀 Variáveis", brl(p["variaveis"]), border=True,
                   help=f"Contas que se repetem com valor que muda ({brl(p['variaveis_recorrentes'])}) + "
                        f"gastos do dia a dia ({brl(p['dia_a_dia'])}).")
         if sem_saldo:
-            c4.metric("Deve sobrar", brl(p["entradas"] - p["fixas"] - p["variaveis"]), border=True)
+            c4.metric("Deve sobrar", brl(p["entradas"] - p["fixas"] - p["variaveis"] - p["previstos_saidas"]),
+                      border=True)
         else:
             c4.metric("Saldo no fim do mês", brl(p["saldo_fim"]),
                       border=True, delta="negativo" if p["saldo_fim"] < 0 else None, delta_color="inverse",
@@ -2698,6 +2720,50 @@ def faixa_saldo(b, lancs, ano, mes):
                        "o saldo (Calendário › Informar o saldo de hoje) e os lançamentos repetidos.", icon="⚠️")
 
 
+def inicio_futuro(b, lancs, fats, ano, mes):
+    """O Início de um mês que ainda não chegou: o que deve entrar e o que já se sabe que vai sair."""
+    conta = conta_filtro()
+    if conta:
+        lancs, fats = [l for l in lancs if l.get("conta_id") == conta], []
+    itens = b.itens_fatura([f["id"] for f in fats]) if fats else []
+    faturas_mes = [{"nome": f"Fatura {f['banco']} {f['cartao'] or ''}".strip(),
+                    "vencimento": date.fromisoformat(str(f["vencimento"])[:10]),
+                    "valor": sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
+    r = calendario.mes_futuro(lancs, ano, mes, date.today(), b.categorias_fixas(),
+                              b.listar_previstos(conta) + contas_no_calendario(b, ano, mes), faturas_mes)
+    cabecalho("resumo", f"{MESES[mes - 1]} de {ano} · previsto")
+    if r is None:
+        st.info("Ainda não dá para prever este mês: importe um extrato ou cadastre as contas em Planejar › "
+                "Contas a pagar.", icon="🔮")
+        return
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Deve entrar", brl(r["total_entradas"]), border=True,
+              help="Entradas que costumam vir todo mês (como o salário) e as que você anotou.")
+    c2.metric("Contas fixas e boletos", brl(r["total_contas"]), border=True,
+              help="Contas que se repetem no dia de costume, boletos das Contas a pagar, o que você anotou no "
+                   "calendário e a fatura do cartão que vence no mês.")
+    c3.metric("Deve sobrar", brl(r["sobra"]), border=True, delta="negativo" if r["sobra"] < 0 else None,
+              delta_color="inverse", delta_arrow="off",
+              help="Antes dos gastos do dia a dia (mercado, combustível e outros que não têm dia certo).")
+    if r["dia_a_dia"]:
+        st.caption(f"O dia a dia costuma somar cerca de **{brl(r['dia_a_dia'])}** num mês e não está nas contas "
+                   "acima.".replace("$", "\\$"))
+    como = {"todo mês": "🔁 todo mês", "boleto": "🧾 boleto", "anotado": "📝 anotado", "fatura": "💳 fatura",
+            "lançado": "✅ lançado"}
+    for coluna, titulo, itens_t in zip(st.columns(2), ("📥 Entradas previstas", "📤 Contas e boletos previstos"),
+                                       (r["entradas"], r["contas"])):
+        with coluna:
+            st.markdown(f"**{titulo}**")
+            if not itens_t:
+                st.caption("Nada previsto.")
+                continue
+            tab = pd.DataFrame({"Dia": [x["dia"] for x in itens_t], "Nome": [x["nome"] for x in itens_t],
+                                "Valor": [x["valor"] for x in itens_t],
+                                "De onde": [como[x["origem"]] for x in itens_t]})
+            st.dataframe(em_reais(tab, ["Valor"]), hide_index=True, width="stretch", height=300)
+
+
+
 def pagina_resumo():
     b = banco()
     lancs = b.listar_lancamentos(conta_id=conta_filtro())
@@ -2712,6 +2778,9 @@ def pagina_resumo():
                   "entrou, quanto saiu e para onde foi o dinheiro no mês.")
         return
     ano, mes = periodo()
+    if (ano, mes) > (date.today().year, date.today().month):
+        inicio_futuro(b, lancs, fats, ano, mes)
+        return
     itens_todos = b.itens_fatura([f["id"] for f in fats])
     df = analise.para_dataframe(analise.com_faturas(lancs, [] if conta_filtro() else fats,
                                                     [] if conta_filtro() else itens_todos))
@@ -4126,7 +4195,7 @@ def quadro_extrato(b, lidos, conta_de, chave):
                 certo = st.checkbox("Este arquivo é o extrato completo desses dias", key=f"ext_ok_{chave}_{conta_id}",
                                     help="Se o arquivo veio filtrado (só um tipo, só alguns dias), o que ficou "
                                          "de fora apareceria aqui como sobra.")
-                if st.button(f"🗑️ Apagar os {len(r['sobram'])} que sobram", disabled=not certo,
+                if st.button("🗑️ Apagar o que sobra" if len(r["sobram"]) == 1 else f"🗑️ Apagar os {len(r['sobram'])} que sobram", disabled=not certo,
                              key=f"ext_apagar_{chave}_{conta_id}"):
                     b.excluir_lancamentos([x["id"] for x in r["sobram"]])
                     st.rerun()

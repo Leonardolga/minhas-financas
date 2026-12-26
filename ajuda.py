@@ -148,6 +148,7 @@ PAGINAS = {
         "Nada aqui muda os seus dados: são só leituras.",
     ]),
     "lancamentos": ("Todos os seus gastos e recebimentos. Aqui você busca, corrige e cadastra à mão.", [
+        "Escolhendo um mês que ainda não chegou, o Início mostra o que deve entrar, as contas fixas, os boletos e a fatura previstos.",
         "Ao escolher um extrato em Importar, o app confere o que tem com o que o banco diz: mostra o que sobra ou falta e só apaga se você mandar.",
         "Se a mesma compra entrar duas vezes (dois arquivos do banco escrevem o nome de jeitos diferentes), aparece o aviso de repetidos com o botão Conferir.",
         "**Clique na categoria** de uma linha para trocar na hora, ou criar uma nova na própria lista.",

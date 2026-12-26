@@ -349,6 +349,52 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
             "entradas": round(tot_ent, 2), "saidas": round(tot_sai, 2)}
 
 
+APLICAR = ("Aplicação", "Resgate")
+
+
+def saldo_do_mes(lancamentos, ano, mes, contas=()):
+    """De onde o mês partiu e onde chegou: veio + entrou − saiu − aplicado + resgatado + outros = saldo.
+    Com o saldo do banco é o saldo das contas; sem ele, o que sobrou de tudo o que está lançado. "outros" é o
+    que mexeu nos totais mas não nas contas (dinheiro vivo) ou só nas contas (transferência entre elas)."""
+    inicio = date(ano, mes, 1)
+    fim = date(ano, mes, calendar.monthrange(ano, mes)[1])
+    veio, _ = saldo_no_dia(contas, lancamentos, inicio - timedelta(days=1))
+    modo = "conta" if veio is not None else "sobra"
+    if modo == "conta":
+        saldo = saldo_no_dia(contas, lancamentos, fim)[0]
+    else:
+        veio = sum(_sinal(l) for l in lancamentos if _data(l) < inicio and _mexe_no_saldo(l))
+        saldo = sum(_sinal(l) for l in lancamentos if _data(l) <= fim and _mexe_no_saldo(l))
+    do_mes = [l for l in lancamentos if inicio <= _data(l) <= fim]
+
+    def soma(serve):
+        return round(sum(float(l["valor"]) for l in do_mes if serve(l)), 2)
+
+    comum = lambda l: not l.get("interna") and l.get("categoria") not in APLICAR
+    r = {"modo": modo, "veio": round(veio, 2), "saldo": round(saldo, 2),
+         "entrou": soma(lambda l: l["tipo"] == "entrada" and comum(l)),
+         "saiu": soma(lambda l: l["tipo"] == "saida" and comum(l)),
+         "aplicado": soma(lambda l: l.get("categoria") == "Aplicação"),
+         "resgatado": soma(lambda l: l.get("categoria") == "Resgate")}
+    r["outros"] = round(r["saldo"] - (r["veio"] + r["entrou"] - r["saiu"] - r["aplicado"] + r["resgatado"]), 2) + 0.0
+    return r
+
+
+def guardado(lancamentos, ano, mes):
+    """Total investido (aplicações menos resgates) e na poupança, somando todos os meses até (ano, mes)."""
+    fim = date(ano, mes, calendar.monthrange(ano, mes)[1])
+    investido = poupanca = 0.0
+    for l in lancamentos:
+        if _data(l) > fim:
+            continue
+        if l.get("categoria") in APLICAR:
+            investido -= _sinal(l)
+        elif l.get("categoria") in CATEGORIAS_POUPANCA:
+            poupanca -= _sinal(l)
+    return {"investido": round(investido, 2), "poupanca": round(poupanca, 2),
+            "total": round(investido + poupanca, 2)}
+
+
 def meses_base(ano, mes, hoje, n=MESES_BASE):
     """Os n meses antes de (ano, mes) usados na projeção, pulando o mês de hoje e os seguintes
     (mês pela metade puxaria a média para baixo). Do mais antigo ao mais recente."""

@@ -2661,6 +2661,38 @@ def primeiros_passos(b, lancs, tem_dados):
             st.rerun()
 
 
+def faixa_saldo(b, lancs, ano, mes):
+    """De quanto o mês partiu, onde chegou e o total guardado e investido até ele."""
+    contas = b.listar_contas()
+    if conta_filtro():
+        contas = [c for c in contas if c["id"] == conta_filtro()]
+    r = calendario.saldo_do_mes(lancs, ano, mes, contas)
+    g = calendario.guardado(lancs, ano, mes)
+    nome, anterior = MESES[mes - 1].lower(), MESES[(mes - 2) % 12].lower()
+    if r["modo"] == "conta":
+        chegada = "Saldo das contas hoje" if (ano, mes) == (date.today().year, date.today().month) \
+            else f"Saldo das contas no fim de {nome}"
+    else:
+        chegada = f"Sobra acumulada até {nome}"
+    partes = [f"Veio de {anterior} **{brl(r['veio'])}**", f"+ entrou **{brl(r['entrou'])}**",
+              f"− saiu **{brl(r['saiu'])}**"]
+    for rotulo, chave, sinal in (("aplicado", "aplicado", "−"), ("resgatado", "resgatado", "+"),
+                                 ("outros", "outros", "")):
+        if r[chave]:
+            partes.append(f"{sinal} {rotulo} **{brl(r[chave])}**".strip())
+    with st.container(border=True):
+        c1, c2 = st.columns([4, 1.4], vertical_alignment="center")
+        c1.markdown((" · ".join(partes) + f"  \n#### = {chegada}: {brl(r['saldo'])}").replace("$", "\\$"),
+                    help="O que sobra num mês passa para o seguinte. Com o saldo do banco (OFX ou PDF do Banco do "
+                         "Brasil, ou o que você informar no Calendário), é o saldo das contas; sem ele, é tudo o que "
+                         "entrou menos tudo o que saiu desde o primeiro lançamento. “Outros” é o que não passou "
+                         "pelas contas, como dinheiro vivo, ou só passou entre elas.")
+        c2.metric("Guardado e investido", brl(g["total"]),
+                  help=f"Somando todos os meses até {nome}: investimentos (aplicações menos resgates) "
+                       f"{brl(g['investido'])} e poupança {brl(g['poupanca'])}. Só conta o que está nos "
+                       "lançamentos.".replace("$", "\\$"))
+
+
 def pagina_resumo():
     b = banco()
     lancs = b.listar_lancamentos(conta_id=conta_filtro())
@@ -2748,6 +2780,7 @@ def pagina_resumo():
         fv0 = insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], fixas_cat)
         c4.metric("Guardado no mês", brl(fv0["poupanca"]), border=True,
                   help="Transferências para a poupança neste mês.")
+    faixa_saldo(b, lancs, ano, mes)
     if not atual["tem_dados"]:
         st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano}.")
         return

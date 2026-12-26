@@ -1,6 +1,8 @@
 // Calendário: o que entra e sai em cada dia do mês, o saldo da conta dia a dia e a projeção do
 // mês seguinte pelos meses anteriores. Mesmas contas do calendario.py do computador.
 import 'banco.dart';
+import 'contas_pagar.dart' as cp;
+import 'contas_pagar.dart' show parecida;
 import 'datas.dart';
 import 'formas.dart';
 import 'formato.dart';
@@ -82,7 +84,11 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
     porDia.putIfAbsent(l.data.day, () => []).add(l);
   }
   final prevDia = <int, List<Previsto>>{};
+  final contasDoMes = [for (final p in previstos) if (p.contaPagar) p];
+  final soEsperados = [for (final p in previstos) if (p.esperado && !p.contaPagar) p];
+  final repetidos = soEsperados.toSet()..removeAll(semRepetidas(soEsperados, contasDoMes, _dePrevisto).$1);
   for (final p in previstos) {
+    if (p.paga || repetidos.contains(p)) continue;
     if (p.data.year == ano && p.data.month == mes && (hoje == null || _soDia(p.data).isAfter(_soDia(hoje)))) {
       prevDia.putIfAbsent(p.data.day, () => []).add(p);
     }
@@ -375,6 +381,17 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   final corte = valores.isEmpty ? 0.0 : (4 * _mediana(valores) > 500 ? 4 * _mediana(valores) : 500.0);
   final grandes = soltasSaida.where((l) => l.valor > corte).toList()..sort((a, b) => b.valor.compareTo(a.valor));
   soltasSaida.removeWhere((l) => l.valor > corte);
+  final contasDoMes = [
+    for (final p in previstos) if (p.contaPagar && p.data.year == ano && p.data.month == mes) p
+  ];
+  var jaContadas = 0.0;
+  for (final lista in [recorrentes, sugestoes]) {
+    final (resto, fora) = semRepetidas(lista, contasDoMes, _deRecorrente);
+    jaContadas += fora.fold(0.0, (a, r) => a + r.valor);
+    lista
+      ..clear()
+      ..addAll(resto);
+  }
   var diaADia = soltasSaida.fold(0.0, (a, l) => a + l.valor) / nMeses;
   final porCat = <String, double>{};
   for (final l in soltasSaida) {
@@ -387,7 +404,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
         ls.where((l) => l.tipo == 'saida' && (l.data.year, l.data.month) == m).fold<double>(0, (a, l) => a + l.valor)
     ]);
     // o que virou sugestão não pode voltar pelo dia a dia
-    final falta = tipico - [...recorrentes, ...sugestoes].where((r) => r.tipo == 'saida').fold<double>(0, (a, r) => a + r.valor);
+    final falta = tipico - [...recorrentes, ...sugestoes].where((r) => r.tipo == 'saida').fold<double>(0, (a, r) => a + r.valor) - jaContadas;
     final resto = falta > 0 ? falta : 0.0;
     if (diaADia > 0) {
       porCat.updateAll((c, v) => v * resto / diaADia);
@@ -397,7 +414,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     diaADia = resto;
   }
   final porDiaVar = diaADia / nDias;
-  final postos = [for (final p in previstos) if (p.data.year == ano && p.data.month == mes) p];
+  final postos = [for (final p in previstos) if (!p.paga && p.data.year == ano && p.data.month == mes) p];
 
   final anotados = {for (final p in postos) p.descricao.toLowerCase()};
   sugestoes.removeWhere((r) => anotados.contains(r.nome.toLowerCase()));
@@ -559,6 +576,26 @@ class Falta {
 
 const _folga = 4; // dias: conta que era para ter vindo antes disso provavelmente não vem (ou mudou de nome)
 
+typedef DadosDeConta = (String tipo, double valor, String nome, String categoria);
+DadosDeConta _deRecorrente(ContaPrevista r) => (r.tipo, r.valor, r.nome, r.categoria);
+DadosDeConta _dePrevisto(Previsto r) => (r.tipo, r.valor, r.descricao, r.categoria);
+
+/// Tira do que "costuma se repetir" o que já está em Contas a pagar (um por conta), para não contar duas
+/// vezes. Devolve (o que sobrou, o que saiu).
+(List<T>, List<T>) semRepetidas<T>(List<T> itens, List<Previsto> contas, DadosDeConta Function(T) dados) {
+  final resto = [...itens], fora = <T>[];
+  for (final c in contas) {
+    int? melhor;
+    for (var i = 0; i < resto.length; i++) {
+      final (tipo, valor, nome, categoria) = dados(resto[i]);
+      if (tipo != 'saida' || !parecida(c.valor, c.descricao, c.categoria, valor, nome, categoria)) continue;
+      if (melhor == null || (valor - c.valor).abs() < (dados(resto[melhor]).$2 - c.valor).abs()) melhor = i;
+    }
+    if (melhor != null) fora.add(resto.removeAt(melhor));
+  }
+  return (resto, fora);
+}
+
 /// O que ainda falta sair no mês corrente, para a pessoa conferir (veja calendario.falta_pagar no PC).
 /// Devolve null se não há histórico para saber o que se repete.
 Falta? faltaPagar(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
@@ -585,7 +622,8 @@ Falta? faltaPagar(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   void item(String chave, String nome, double valor, int dia, String categoria) => itens
       .add(ItemFalta(chave, nome, _r(valores[chave] ?? valor), dia, categoria, !tirados.contains(chave)));
 
-  for (final r in p.recorrentes) {
+  final contasDoMes = [for (final x in previstos) if (x.contaPagar && noMes(x.data)) x];
+  for (final r in semRepetidas(p.recorrentes, contasDoMes, _deRecorrente).$1) {
     if (r.tipo != 'saida' || r.grupo == 'poupanca') continue;
     if ((feitos[r.chave] ?? 0) > 0) {
       feitos[r.chave] = feitos[r.chave]! - 1;
@@ -620,9 +658,13 @@ Falta? faltaPagar(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       item('${e.key}|x$n', 'PIX para ${ultimoPix.pessoa}', comum.key, _diasNoMes(ano, mes), ultimoPix.categoria);
     }
   }
+  for (final x in contasDoMes) {
+    // o que está em Contas a pagar e sem marcar, falta (seja qual for o dia)
+    if (!x.paga) item(x.chaveFalta, x.descricao, x.valor, x.data.day, x.categoria);
+  }
   final usados = <int>{};
   for (final x in previstos) {
-    if (x.tipo != 'saida' || !noMes(x.data) || x.data.day < ultimo - _folga) continue;
+    if (x.contaPagar || x.tipo != 'saida' || !noMes(x.data) || x.data.day < ultimo - _folga) continue;
     var pago = -1;
     for (var i = 0; i < saidas.length; i++) {
       if (!usados.contains(i) && saidas[i].data.day >= x.data.day - 2 && (saidas[i].valor - x.valor).abs() < 0.01) {
@@ -695,13 +737,20 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
     if (c.saldoData != null && !c.saldoData!.isBefore(fim)) fim = DateTime(c.saldoData!.year, c.saldoData!.month + 1, 1);
   }
   final lancs = await b.lancamentosEntre(ini, fim, contaId: contaId);
-  final prev = await b.previstos(contaId: contaId);
+  final prev = [
+    ...await b.previstos(contaId: contaId),
+    if (contaId == null) ...await cp.previstos(b, ano, mes, h)
+  ];
+  final doProximo = [
+    ...await b.previstos(contaId: contaId),
+    if (contaId == null) ...await cp.previstos(b, DateTime(ano, mes + 1).year, DateTime(ano, mes + 1).month, h)
+  ];
   final (tirados, valores) = await b.ajustesFalta(ano, mes);
   final fixas = await b.categoriasFixas();
   final esperados = ajustarEsperados(esperadosDoMes(lancs, ano, mes, h, categoriasFixas: fixas), tirados, valores);
   final cal = diasDoMes(lancs, ano, mes, contas, hoje: h, previstos: [...prev, ...esperados]);
   final prox = DateTime(ano, mes + 1, 1);
-  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: prev, soRecentes: true,
+  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: doProximo, soRecentes: true,
       categoriasFixas: fixas);
   return (cal, p);
 }

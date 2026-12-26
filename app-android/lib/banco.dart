@@ -72,8 +72,10 @@ class Previsto {
   final bool esperado; // não foi a pessoa que pôs: se repete todo mês e ainda não veio
   final String chaveFalta; // nos esperados: a mesma chave da lista "Falta pagar"
   final String quando; // nos esperados: a regra do dia
+  final bool contaPagar, paga; // vem de Contas a pagar (paga: não entra nas somas)
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
-      this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = ''});
+      this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = '',
+      this.contaPagar = false, this.paga = false});
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 

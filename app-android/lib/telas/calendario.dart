@@ -197,9 +197,11 @@ class _TelaCalendarioState extends State<TelaCalendario> {
   Widget _linhaPrevisto(BuildContext context, Previsto p) => ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
-        leading: Text(p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
+        leading: Text(p.contaPagar ? '🧾' : p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
         title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(p.esperado
+        subtitle: Text(p.contaPagar
+            ? 'Conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}'
+            : p.esperado
             ? 'Costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'} · ainda não veio'
             : 'Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
         trailing: Text(brl(p.comSinal),
@@ -616,8 +618,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         ]),
       for (final p in esperados)
         linha(
-            '🔁 ${p.descricao}',
-            'costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'}'
+            '${p.contaPagar ? '🧾' : '🔁'} ${p.descricao}',
+            p.contaPagar ? 'conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}' : 'costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'}'
                 '${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · média',
             p.comSinal),
     ];

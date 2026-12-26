@@ -2,12 +2,14 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
+import '../contas_pagar.dart' as cp;
 import '../estado.dart';
 import '../formato.dart';
 import '../insights.dart';
 import '../painel_dados.dart';
 import '../regras.dart';
 import 'analises.dart' show salvarRelatorio;
+import 'contas_pagar_computador.dart';
 import 'graficos_base.dart';
 import 'quadros.dart';
 import 'tabela.dart';
@@ -19,7 +21,8 @@ class _Dados {
   final bool temFaturas;
   final List<Compra> compras;
   final List<(Mes, double)> porMes;
-  const _Dados(this.h, this.lancs, this.estranhas, this.temFaturas, this.compras, this.porMes);
+  final List<cp.Ocorrencia> aPagar;
+  const _Dados(this.h, this.lancs, this.estranhas, this.temFaturas, this.compras, this.porMes, this.aPagar);
 }
 
 class AvisosComputador extends StatefulWidget {
@@ -43,6 +46,7 @@ class _AvisosComputadorState extends State<AvisosComputador> {
       (await b.faturas()).isNotEmpty,
       compras,
       porMes,
+      await cp.avisos(b, DateTime.now()),
     );
   }
 
@@ -51,6 +55,29 @@ class _AvisosComputadorState extends State<AvisosComputador> {
     super.didChangeDependencies();
     _dados = _carregar(EstadoScope.of(context));
   }
+
+  /// A aba escolhida no número de sempre: -1 = contas a pagar, que só aparece quando há aviso.
+  int _qual(_Dados d) {
+    var i = _aba - (d.aPagar.isEmpty ? 0 : 1);
+    if (i < 0) return -1;
+    if (!d.temFaturas && i >= 3) i++;
+    return i;
+  }
+
+  Widget _aPagar(BuildContext context, Estado e, _Dados d) => Quadro('🧾 Contas a pagar',
+      ajuda: 'Contas vencidas e sem marcar, e as que vencem nos próximos 7 dias.',
+      child: ListaEmPaginas(altura: 56, itens: [
+        for (final o in d.aPagar)
+          Row(children: [
+            Expanded(
+                child: Text.rich(TextSpan(children: [
+              TextSpan(text: situacaoDaConta(o).$1, style: TextStyle(color: situacaoDaConta(o).$2)),
+              TextSpan(text: ' · ${o.conta.nome}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              TextSpan(text: ' · ${o.vencimento.day}/${o.vencimento.month} · ${brl(o.conta.valor)}'),
+            ]), maxLines: 2, overflow: TextOverflow.ellipsis)),
+            FilledButton(onPressed: () => janelaPaguei(context, e, o), child: const Text('Paguei')),
+          ]),
+      ]));
 
   void _ver(Estado e, String categoria) {
     e.categoriaPedida = categoria;
@@ -67,7 +94,7 @@ class _AvisosComputadorState extends State<AvisosComputador> {
           if (s.hasError) return Center(child: Text('${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
           final d = s.data!;
-          if (d.lancs.isEmpty && !d.temFaturas) {
+          if (d.lancs.isEmpty && !d.temFaturas && d.aPagar.isEmpty) {
             return const Center(
                 child: Text('💡 Os avisos aparecem aqui\n\nDepois de importar alguns meses de extrato, o app mostra '
                     'gastos acima do normal, contas que se repetem e onde dá para economizar.',
@@ -88,6 +115,7 @@ class _AvisosComputadorState extends State<AvisosComputador> {
               ]),
               const SizedBox(height: 10),
               Abas([
+                if (d.aPagar.isNotEmpty) '🧾 Contas a pagar (${d.aPagar.length})',
                 '🕵️ Para conferir',
                 '🔁 Gastos que se repetem',
                 '🐷 Poupança em ${e.ano}',
@@ -96,7 +124,8 @@ class _AvisosComputadorState extends State<AvisosComputador> {
               ], _aba, (i) => setState(() => _aba = i)),
               const SizedBox(height: 10),
               Expanded(
-                  child: switch (d.temFaturas || _aba < 3 ? _aba : _aba + 1) {
+                  child: switch (_qual(d)) {
+                -1 => _aPagar(context, e, d),
                 0 => _conferir(context, e, d),
                 1 => _repetidos(context, e, d),
                 2 => _poupanca(context, e, d),

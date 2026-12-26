@@ -29,6 +29,7 @@ import 'orcamento.dart';
 import 'pendentes.dart';
 import 'perfis.dart';
 import 'sincronizar_computador.dart';
+import 'contas_pagar_computador.dart';
 
 class _Pagina {
   const _Pagina(this.chave, this.icone, this.nome, this.tela, {this.largura = 1200});
@@ -46,6 +47,7 @@ final _secoes = <(String, List<_Pagina>)>[
   ]),
   ('🎯 Planejar', [
     _Pagina('calendario', '📅', 'Calendário', (_) => const TelaCalendario(), largura: 2400),
+    _Pagina('pagar', '🧾', 'Contas a pagar', (_) => const ContasPagarComputador(), largura: 2400),
     _Pagina('orcamento', '🎯', 'Orçamento', (_) => const TelaOrcamento(), largura: 2400),
     _Pagina('metas', '🏁', 'Metas', (_) => const TelaMetas(), largura: 2400),
     _Pagina('calculadora', '🧮', 'Calculadora', (_) => const TelaCalculadora(), largura: 2400),
@@ -236,6 +238,7 @@ class _CasaComputadorState extends State<CasaComputador> {
                   ComoUsar(_atual),
                 ]),
               ),
+            if (const ['resumo', 'lancamentos', 'importar', 'pagar', 'avisos'].contains(_atual)) const AvisoJaPagou(),
             Expanded(
               // cada página tem a sua própria pilha: o que abrir por cima fica ao lado do menu
               child: _Proporcional(

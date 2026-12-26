@@ -10,6 +10,9 @@ import 'copia.dart';
 import 'formato.dart';
 import 'importador.dart';
 
+/// Como o normalizar do importador.py (tira os números): a chave precisa ser igual nos dois programas.
+String _norm(String s) => normalizar(s.replaceAll(RegExp(r'\d+'), ' '));
+
 const versaoArquivo = 100; // alto de propósito: o "Restaurar" recusa este arquivo
 const _ordem = [
   'categorias', 'contas', 'regras', 'faturas', 'itens', 'lancamentos', 'previstos', 'orcamento', 'metas',
@@ -152,7 +155,7 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
     final f = fats[r['fatura_id']]!.$1;
     final valor = _n(r['valor']), parcela = _s(r['parcela']);
     itens.add((
-      [f, r['data'], normalizar(r['descricao'] as String), valor, parcela],
+      [f, r['data'], _norm(r['descricao'] as String), valor, parcela],
       {
         'fatura': f,
         'data': r['data'],
@@ -173,7 +176,7 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
     final conta = contas[r['conta_id']] ?? '';
     final valor = _n(r['valor']);
     ls.add((
-      [r['data'], normalizar(r['descricao'] as String), valor, r['tipo'], conta],
+      [r['data'], _norm(r['descricao'] as String), valor, r['tipo'], conta],
       {
         'data': r['data'],
         'descricao': r['descricao'],
@@ -203,7 +206,7 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
     final conta = contas[r['conta_id']] ?? '';
     final valor = _n(r['valor']);
     prevs.add((
-      [r['data'], normalizar(r['descricao'] as String), valor, r['tipo'], conta],
+      [r['data'], _norm(r['descricao'] as String), valor, r['tipo'], conta],
       {
         'data': r['data'],
         'descricao': r['descricao'],
@@ -248,7 +251,8 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
 
   final conf = <(String, Map<String, Object?>, int)>[];
   for (final r in await db.rawQuery('SELECT rowid AS linha, chave, valor FROM config WHERE chave IN '
-      "('nomes_internos', 'categorias_fixas') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*'")) {
+      "('nomes_internos', 'categorias_fixas') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*' "
+      "OR chave GLOB 'pagar_*' OR chave GLOB 'pago_*' OR chave GLOB 'pagnao_*'")) {
     var chave = r['chave'] as String;
     if (chave.startsWith('ancoras_')) {
       // o id da conta muda de um aparelho para o outro: vai o nome
@@ -317,12 +321,12 @@ Future<void> _unirContas(DatabaseExecutor db, Doc base, Doc remoto) async {
   final deles = [for (final n in la.keys) if (!ja.contains(n) && !daqui.containsKey(n)) n];
   if (minhas.isEmpty || deles.isEmpty) return;
   String marca(Object? data, Object? descricao, Object? valor, Object? tipo) =>
-      '$data|${normalizar(descricao as String)}|${(valor as num).toDouble().toStringAsFixed(2)}|$tipo';
+      '$data|${_norm(descricao as String)}|${(valor as num).toDouble().toStringAsFixed(2)}|$tipo';
 
   Future<bool> mesma(String a, String b) async {
-    if (normalizar(a) == normalizar(b)) return true;
+    if (_norm(a) == _norm(b)) return true;
     final x = daqui[a]!, y = la[b]!;
-    final bancoX = normalizar(x['banco'] as String? ?? ''), bancoY = normalizar(y['banco'] as String? ?? '');
+    final bancoX = _norm(x['banco'] as String? ?? ''), bancoY = _norm(y['banco'] as String? ?? '');
     final numX = x['numero'] as String? ?? '', numY = y['numero'] as String? ?? '';
     if (bancoX.isEmpty || bancoX != bancoY || (numX.isNotEmpty && numY.isNotEmpty && numX != numY)) return false;
     if (numX.isNotEmpty && numY.isNotEmpty) return true;
@@ -591,6 +595,20 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     if (remoto != null && guardado['id'] == id) {
       base = bases.reversed.where((x) => descende == null || descende.contains(x['rev'])).firstOrNull ?? {};
     }
+    final conf = (base['dados'] as Map?)?['config'] as Map?;
+    if (remoto != null && remoto['contas_a_pagar'] == null && conf != null) {
+      // quem gravou o arquivo não conhece Contas a pagar: faltar lá não quer dizer que foi apagado
+      base = {
+        ...base,
+        'dados': {
+          ...base['dados'] as Map,
+          'config': {
+            for (final e in conf.entries)
+              if (!RegExp(r'^(pagar|pago|pagnao)_').hasMatch((e.value as Map)['chave'] as String)) e.key: e.value
+          }
+        }
+      };
+    }
     linhagem = [
       ...?descende?.cast<String>(),
       if (descende == null)
@@ -620,6 +638,7 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     'versao': versaoArquivo,
     'id': id,
     'linhagem': linhagem,
+    'contas_a_pagar': 1,
     'criada': DateTime.now().toIso8601String(),
     'dados': finais,
     'quando': quando,

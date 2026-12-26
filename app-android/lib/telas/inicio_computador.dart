@@ -2,6 +2,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
+import '../contas_pagar.dart' as cp;
+import 'contas_pagar_computador.dart' show situacaoDaConta;
 import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -12,6 +14,7 @@ import 'como_usar.dart';
 import 'comum.dart';
 
 class _Dados {
+  List<cp.Ocorrencia> contas = const [];
   late ResumoMes mes, anterior;
   late Insights ins;
   late ({double fixas, double diaADia, double poupanca, List<(String, String, double)> itens}) destino;
@@ -37,6 +40,7 @@ Future<_Dados> _carregar(Estado e) async {
   d.destino = await fixasDoMes(b, e.ano, e.mes);
   d.orcamento = await b.orcamento(e.ano, e.mes);
   d.cobrancas = await cobrancasParaConferir(b, e.ano, e.mes);
+  d.contas = await cp.avisos(b, DateTime.now());
   d.faturas = await b.faturas(ano: e.ano, mes: e.mes);
   d.metas = await b.metas();
   d.porConta = await b.porConta(e.ano, e.mes);
@@ -301,6 +305,9 @@ class InicioComputador extends StatelessWidget {
     // ---- avisos, fatura, investimentos, metas, contas ----
     // (ícone, o que vai em negrito, o resto)
     final avisos = <(String, String, String)>[
+      for (final o in d.contas.take(3))
+        (o.situacao == 'atrasada' ? '❗' : '⏳', o.conta.nome,
+            ': ${situacaoDaConta(o).$1.substring(2).toLowerCase()} (${brl(o.conta.valor)})'),
       for (final c in d.cobrancas.take(2))
         (c.tipo == 'dobro' ? '👯' : c.tipo == 'acima' ? '⚡' : '🆕', nomeCurto(c.nome), ' (${brl(c.valor)}): ${c.texto}'),
       for (final x in d.ins.foraDoNormal.take(2))

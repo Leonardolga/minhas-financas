@@ -1,5 +1,6 @@
 // Análises do mês: o que fugiu do normal, contas fixas, parcelas que vêm por aí, previsão e onde economizar.
 import 'banco.dart';
+import 'contas_pagar.dart' as cp;
 import 'calendario.dart';
 import 'formato.dart';
 import 'nomes.dart';
@@ -83,7 +84,7 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
       final ritmo = p * (gasto / dia) + (1 - p) * (mediaTotal / dias);
       final (tirados, valores) = await b.ajustesFalta(ano, mes);
       final falta = faltaPagar(await b.lancamentosEntre(DateTime(1900), DateTime(ano, mes + 1, 1)), ano, mes, hoje,
-          previstos: await b.previstos(), tirados: tirados, valores: valores,
+          previstos: [...await b.previstos(), ...await cp.previstos(b, ano, mes, hoje)], tirados: tirados, valores: valores,
           categoriasFixas: await b.categoriasFixas());
       prev = falta != null
           ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)

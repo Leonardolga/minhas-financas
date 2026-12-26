@@ -35,6 +35,13 @@ const comoUsar = <String, (String, List<String>)>{
     'A aba Projeção usa os 6 meses anteriores: as contas que se repetem caem no dia de costume e o dia a dia completa o que você costuma gastar num mês (o gasto total do mês do meio). Despesa que não veio nos 2 últimos meses vira 💡 Sugestão.',
     '🔒 Fixa = valor quase igual todo mês. 🔀 Variável = se repete, mas o valor muda (como a fatura do cartão), ou é gasto do dia a dia.',
   ]),
+  'pagar': ('O que você tem para pagar no mês: o que já foi pago, o que falta e o que atrasou.', [
+    'Em Nova conta a pagar, diga se é só uma vez, todo mês ou por um número de meses (parcelas): depois da última ela some sozinha.',
+    'Clique em Paguei. Em dinheiro, o app já lança o gasto. No banco, só marca.',
+    'Quando o extrato trouxer o pagamento, o app pergunta se é essa conta. Nada é marcado sem o seu ok, e não conta duas vezes.',
+    'As atrasadas e as que vencem em até 7 dias aparecem no Início e em Avisos.',
+    'O que falta pagar entra no calendário, na projeção e na previsão de gastos.',
+  ]),
   'orcamento': ('Quanto você quer gastar por mês em cada categoria. O app avisa quando passar do limite.', [
     'A coluna Média gasta/mês ajuda a escolher um valor realista; Usado mostra quanto já foi neste mês.',
     'Categorias sem gasto ficam guardadas em Categorias sem gastos, embaixo da tabela.',

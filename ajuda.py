@@ -126,6 +126,8 @@ PAGINAS = {
     ]),
     "resumo": ("O mês numa olhada só: quanto entrou, quanto saiu, para onde foi e se está dentro do orçamento.", [
         "Troque o mês nas setas ◀ ▶ da barra da esquerda.",
+        "A faixa do saldo mostra quanto **veio do mês anterior** e onde o mês chegou. Ao lado, o total "
+        "**guardado e investido** somando todos os meses.",
         "Clique em **Ver**, ao lado de uma categoria, para ver os gastos dela.",
         "A linha pequena dentro de cada número mostra os últimos 6 meses.",
         "**📄 Relatório PDF**, no canto de cima, baixa o resumo do mês para guardar ou imprimir.",

@@ -8,6 +8,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import arquivos_grandes as G  # noqa: E402
+import conferencia  # noqa: E402
 import faturas  # noqa: E402
 import importador  # noqa: E402
 
@@ -78,3 +79,28 @@ def test_extrato_na_aba_da_fatura_avisa_e_vice_versa():
                 faturas.ler_fatura(f.read_bytes(), f.name)
     assert faturas.parece_extrato("Extrato de conta\nSaldo do dia 10,00")
     assert not faturas.parece_extrato("Total da fatura R$ 10,00\nPagamento mínimo\nSaldo do dia")
+
+
+def test_um_ano_o_app_bate_com_o_extrato_em_qualquer_formato(tmp_path):
+    """Importa o ano por um arquivo e reabre o mesmo ano em outro formato (nomes escritos de outro jeito):
+    nada entra de novo, nada sobra e nada falta, em todos os meses."""
+    from db import Banco
+
+    b = Banco(tmp_path / "t.db")
+    cat = {c["tipo"]: c["id"] for c in b.listar_categorias() if c["nome"].startswith("Outr")}
+    conta = b.criar_conta("Conta", "Banco")
+    primeiro = importador.ler_extrato("extrato.ofx", ARQUIVOS["extrato.ofx"]).transacoes
+    b.importar([{"data_": t.data, "descricao": t.descricao, "valor": abs(t.valor), "tipo": t.tipo,
+                 "categoria_id": cat[t.tipo], "chave": ch}
+                for t, ch in zip(primeiro, importador.chave_importacao(primeiro, conta))], "Banco", conta_id=conta)
+    for nome, e in ESPERADO.items():
+        if e["tipo"] != "extrato":
+            continue
+        outro = importador.ler_extrato(nome, ARQUIVOS[nome])
+        chaves = importador.chave_importacao(outro.transacoes, conta)
+        ja = b.ja_importadas(chaves, importador.chave_importacao(outro.transacoes), conta)
+        exatas = {i for i, ch in enumerate(chaves) if ch in ja}
+        novas = set(range(len(chaves))) - exatas - b.ja_com_outro_nome(outro.transacoes, conta, exatas)
+        r = b.conferir_extrato([outro.transacoes], conta)
+        assert (nome, len(novas), len(r["sobram"]), len(r["faltam"])) == (nome, 0, 0, 0)
+        assert conferencia.leitura(outro.saldos, outro.transacoes) == []

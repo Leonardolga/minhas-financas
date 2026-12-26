@@ -152,3 +152,4 @@ O app só aceita conexões do próprio PC. Para abrir de fora, sem expor nada na
 4. No celular, com o Tailscale ligado, abra esse endereço.
 
 Para desligar o acesso: `tailscale serve reset`. Nunca use `tailscale funnel`: ele publica o app na internet aberta. O PC precisa estar ligado. Antes de ativar, coloque senha em todos os perfis.
+- **1.73.0:** Conferência do app com o extrato (conferencia.extrato): ao ler um extrato, mostra o que sobra e o que falta por dia e valor, e apaga as sobras só com confirmação. Confere a leitura do PDF do Itaú com o saldo de cada dia (conferencia.leitura). Na mesma conta, importar vale por dia e valor, não pelo nome. A sincronização não duplica a mesma compra escrita de dois jeitos (sincronia.mesmas_compras).

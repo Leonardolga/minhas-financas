@@ -615,7 +615,39 @@ class Banco:
                 " AND (conta_id IS NULL OR conta_id IS ?)", (conta_id,))]
         existentes += [{"data": t.data.isoformat(), "descricao": t.descricao, "valor": abs(t.valor),
                         "tipo": "entrada" if t.valor > 0 else "saida"} for t in vistos]
-        return repetidos.ja_no_app([(t.data, t.descricao, t.valor) for t in transacoes], existentes, exatas)
+        return repetidos.ja_no_app([(t.data, t.descricao, t.valor) for t in transacoes], existentes, exatas,
+                                   so_pelo_nome=conta_id is None)
+
+    def conta_com_os_mesmos(self, transacoes):
+        """A conta que já tem pelo menos metade (e no mínimo 3) dos lançamentos do arquivo, por dia e valor.
+        Serve para não criar outra conta, e duplicar tudo, quando o arquivo não diz qual é."""
+        if not transacoes:
+            return None
+        with self._conexao() as con:
+            linhas = con.execute("SELECT conta_id, data, valor, tipo FROM lancamentos"
+                                 " WHERE conta_id IS NOT NULL AND chave_importacao IS NOT NULL").fetchall()
+        do_arquivo = Counter((t.data.isoformat(), round(abs(t.valor), 2), "entrada" if t.valor > 0 else "saida")
+                             for t in transacoes)
+        por_conta = {}
+        for c, data_, valor, tipo in linhas:
+            por_conta.setdefault(c, Counter())[(data_, round(valor, 2), tipo)] += 1
+        achados = {c: sum((do_arquivo & tem).values()) for c, tem in por_conta.items()}
+        melhor = max(achados, key=achados.get, default=None)
+        if melhor is None or achados[melhor] < 3 or achados[melhor] * 2 < len(transacoes):
+            return None
+        return melhor
+
+    def conferir_extrato(self, arquivos, conta_id):
+        """O app contra os arquivos do extrato de uma conta (ver conferencia.extrato). None se a conta é nova."""
+        if conta_id is None:
+            return None
+        with self._conexao() as con:
+            lancs = [dict(r) for r in con.execute(
+                "SELECT l.id, l.data, l.descricao, l.valor, l.tipo, l.conta_id, c.nome AS categoria,"
+                " l.chave_importacao IS NOT NULL AS importado FROM lancamentos l"
+                " JOIN categorias c ON c.id = l.categoria_id WHERE l.conta_id IS NULL OR l.conta_id = ?",
+                (conta_id,))]
+        return conferencia.extrato(arquivos, lancs, conta_id)
 
     def repetidos(self):
         """Grupos de lançamentos que parecem a mesma compra (a pessoa confirma antes de apagar)."""

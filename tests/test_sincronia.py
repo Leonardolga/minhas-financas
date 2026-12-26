@@ -267,3 +267,25 @@ def test_rodada_sem_novidade_nao_apaga_a_copia_de_desfazer(tmp_path):
         sincronia.no_computador(pc, nuvem, "senha123")
     sincronia.desfazer(pc)
     assert Banco(tmp_path / "pc" / "f.db").listar_lancamentos() == []
+
+
+def test_a_mesma_compra_escrita_de_dois_jeitos_nao_vira_duas(tmp_path):
+    pc, cel = Banco(tmp_path / "pc.db"), Banco(tmp_path / "cel.db")
+
+    def importado(b, desc, chave, dia=9, valor=20):
+        _sql(b, "INSERT INTO lancamentos (data, descricao, valor, tipo, categoria_id, origem, chave_importacao)"
+                " VALUES (?, ?, ?, 'saida', ?, 'Itaú', ?)", f"2026-05-{dia:02d}", desc, valor, _cat(b, "Lazer"), chave)
+
+    importado(pc, "COMPRA DEBITO ELCSS GARAGE PARK 0905", "a")
+    importado(pc, "PADARIA SOL", "b")
+    importado(pc, "PADARIA SOL", "c")  # duas compras de verdade continuam duas
+    importado(cel, "GARAGE PARK", "d")
+    importado(cel, "COMPRA DEBITO PADARIA SOL 09/05", "e")
+    importado(cel, "FARMACIA LUA", "f")
+    arq, _ = _sinc(pc, None)
+    arq, _ = _sinc(cel, arq)
+    arq, _ = _sinc(pc, arq)
+    esperado = 4  # garage 1, padaria 2, farmácia 1
+    assert len(_tudo(cel)) == esperado and len(_tudo(pc)) == esperado
+    arq, r = _sinc(cel, arq)
+    assert len(_tudo(cel)) == esperado and r["recebido"]["novos"] == 0

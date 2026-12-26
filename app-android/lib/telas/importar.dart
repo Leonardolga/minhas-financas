@@ -17,6 +17,7 @@ import 'tabela.dart';
 import '../formato.dart';
 import '../importador.dart';
 import '../regras.dart';
+import '../repetidos.dart' as rp;
 import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
 
 /// Escolher o arquivo e o que ele é (extrato ou fatura).
@@ -323,6 +324,9 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     final semConta = chavesImportacao(ts);
     final ja = await widget.banco.chavesExistentes([..._chaves, ...semConta]);
     _ja = {for (var i = 0; i < ts.length; i++) if (ja.contains(_chaves[i]) || ja.contains(semConta[i])) _chaves[i]};
+    // a mesma compra que já entrou com o nome escrito de outro jeito
+    final exatas = {for (var i = 0; i < ts.length; i++) if (_ja.contains(_chaves[i])) i};
+    _ja.addAll([for (final i in await rp.jaComOutroNome(widget.banco, ts, _conta, exatas)) _chaves[i]]);
     _manuais = await widget.banco.parecidosManuais(
         [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) (i, ts[i])], _conta);
   }

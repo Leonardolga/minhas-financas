@@ -30,6 +30,7 @@ import 'pendentes.dart';
 import 'perfis.dart';
 import 'sincronizar_computador.dart';
 import 'contas_pagar_computador.dart';
+import 'repetidos_computador.dart';
 
 class _Pagina {
   const _Pagina(this.chave, this.icone, this.nome, this.tela, {this.largura = 1200});
@@ -239,6 +240,8 @@ class _CasaComputadorState extends State<CasaComputador> {
                 ]),
               ),
             if (const ['resumo', 'lancamentos', 'importar', 'pagar', 'avisos'].contains(_atual)) const AvisoJaPagou(),
+            // no Início o aviso de repetidos vai na linha dos outros avisos
+            if (const ['lancamentos', 'importar', 'pagar', 'avisos'].contains(_atual)) const AvisoRepetidos(),
             Expanded(
               // cada página tem a sua própria pilha: o que abrir por cima fica ao lado do menu
               child: _Proporcional(

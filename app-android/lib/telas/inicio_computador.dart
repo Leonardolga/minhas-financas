@@ -8,6 +8,8 @@ import 'contas_pagar_computador.dart' show situacaoDaConta;
 import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
+import '../repetidos.dart' as rp;
+import 'repetidos_computador.dart';
 import '../insights.dart';
 import '../regras.dart';
 import 'analises.dart';
@@ -15,6 +17,7 @@ import 'como_usar.dart';
 import 'comum.dart';
 
 class _Dados {
+  late int repetidos;
   late SaldoDoMes saldo;
   late ({double investido, double poupanca, double total}) guardado;
   List<cp.Ocorrencia> contas = const [];
@@ -47,6 +50,7 @@ Future<_Dados> _carregar(Estado e) async {
   final tudo = await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: e.contaId);
   var contasBanco = await b.contas();
   if (e.contaId != null) contasBanco = contasBanco.where((c) => c.id == e.contaId).toList();
+  d.repetidos = (await rp.repetidos(b)).fold(0, (a, g) => a + g.length - 1);
   d.saldo = saldoDoMes(tudo, e.ano, e.mes, contasBanco);
   d.guardado = guardado(tudo, e.ano, e.mes);
   d.faturas = await b.faturas(ano: e.ano, mes: e.mes);
@@ -392,6 +396,9 @@ class InicioComputador extends StatelessWidget {
 
     Widget aviso(String texto, String botao, String para) => AvisoTopo(texto, botao, () => irPara(para), baixo: curta);
     final avisosDoTopo = <Widget>[
+      if (d.repetidos > 0)
+        AvisoTopo('🧹 ${qtd(d.repetidos, 'lançamento')} ${d.repetidos == 1 ? 'parece repetido' : 'parecem repetidos'}.',
+            'Conferir', () => janelaRepetidos(context, e), baixo: curta),
       if (d.semCategoria > 0)
         aviso('🏷️ ${qtd(d.semCategoria, 'lançamento')} sem categoria.', 'Categorizar agora', 'categorizar'),
       if (d.transferencias > 0)
@@ -516,6 +523,10 @@ class InicioComputador extends StatelessWidget {
                 TextSpan(
                     text: '   = $chegada: ${brl(s.saldo)}',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                if (s.daConta && s.veio < 0)
+                  TextSpan(
+                      text: '   ⚠️ $anterior fechou negativo? Confira o saldo no Calendário e os repetidos.',
+                      style: TextStyle(color: corAtencao(context), fontWeight: FontWeight.w700)),
               ])),
             ),
           ),
@@ -588,7 +599,7 @@ class AvisoTopo extends StatelessWidget {
               FilledButton(
                   style: FilledButton.styleFrom(
                       visualDensity: VisualDensity.standard,
-                      minimumSize: Size(180, baixo ? 36 : 48),
+                      minimumSize: Size(baixo ? 110 : 180, baixo ? 36 : 48),
                       textStyle: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
                   onPressed: aoTocar,
                   child: Text(botao)),

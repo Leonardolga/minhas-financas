@@ -1,4 +1,5 @@
 """Cálculos da página Insights (funções puras, testáveis sem Streamlit)."""
+from bisect import bisect_left, bisect_right
 import re
 import threading
 from datetime import date
@@ -203,13 +204,18 @@ def _conta_do_mes(itens, meses):
     melhor, picks = None, set()
     if len(meses) < 3:
         return melhor, picks
+    # cada mês ordenado por valor: só olha os de valor parecido, em vez do mês inteiro a cada compra
+    ordenados = [sorted((itens[n][2], n) for n in do_mes) for do_mes in meses]
+    valores = [[v for v, _ in do_mes] for do_mes in ordenados]
     for a in (n for do_mes in meses for n in do_mes):
         _, da, va, _ = itens[a]
         if va < 50:
             continue
         achou, confusos = [], 0
-        for do_mes in meses:
-            iguais = [n for n in do_mes if abs(itens[n][2] - va) <= va * FOLGA_VALOR]
+        folga = va * FOLGA_VALOR
+        for do_mes, vs in zip(ordenados, valores):
+            faixa = do_mes[bisect_left(vs, va - folga - 0.01):bisect_right(vs, va + folga + 0.01)]
+            iguais = [n for v, n in faixa if abs(v - va) <= folga]
             if len(iguais) > 1:
                 confusos += 1  # várias compras parecidas no mês: é compra frequente, não conta do mês
             elif iguais and abs(itens[iguais[0]][1].day - da.day) <= FOLGA_DIA:

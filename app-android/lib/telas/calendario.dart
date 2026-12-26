@@ -126,20 +126,22 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         (comMov.any((d) => d.dia == hojeD) ? hojeD : (comMov.isNotEmpty ? comMov.last.dia : cal.dias.first.dia));
     final doDia = cal.dias.firstWhere((d) => d.dia == escolhido, orElse: () => cal.dias.first);
     final rotulo = cal.saldoDaConta ? 'Saldo da conta' : 'Saldo acumulado';
+    final semSaldo = !cal.saldoDaConta; // sem o saldo do banco, qualquer "saldo" seria chute
     return [
       _Totais([
         ('Entrou', cal.entradas, corEntrada(context)),
         ('Saiu', cal.saidas, null),
-        (rotulo, cal.saldoFim, cal.saldoFim >= 0 ? corOk(context) : corAlerta(context)),
+        if (semSaldo)
+          ('Entrou menos saiu', cal.entradas - cal.saidas, null)
+        else
+          (rotulo, cal.saldoFim, cal.saldoFim >= 0 ? corOk(context) : corAlerta(context)),
       ]),
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Text(
-            cal.saldoDaConta
-                ? 'Toque num dia para ver os lançamentos.'
-                : 'O app ainda não sabe o saldo de verdade da conta. Por isso o mês começa com ${brl(cal.saldoInicio)}, '
-                    'que é tudo o que entrou menos tudo o que saiu nos lançamentos anteriores, e pode não bater com o '
-                    'banco. Informe o saldo de hoje (ou importe o extrato em OFX ou PDF do Itaú ou do BB).',
+            semSaldo
+                ? '🏦 Para ver o saldo de cada dia, informe o saldo de hoje da conta.'
+                : 'Toque num dia para ver os lançamentos.',
             style: Theme.of(context).textTheme.bodySmall),
       ),
       Align(
@@ -149,8 +151,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
             icon: const Icon(Icons.account_balance),
             label: const Text('Informar o saldo de hoje da conta')),
       ),
-      _Grade(cal.dias, hoje: hojeD, escolhido: escolhido, aoTocar: (d) => setState(() => _dia = d)),
-      if (cal.menor != null && cal.menor!.$2 < 0)
+      _Grade(cal.dias, semSaldo: semSaldo, hoje: hojeD, escolhido: escolhido, aoTocar: (d) => setState(() => _dia = d)),
+      if (!semSaldo && cal.menor != null && cal.menor!.$2 < 0)
         _Aviso('O saldo ficou negativo no mês. O pior dia foi ${_dm(cal.menor!.$1)} (${brl(cal.menor!.$2)}).'),
       const SizedBox(height: 12),
       Text('${_dm(escolhido)} · ${_diaSemana(escolhido)}', style: Theme.of(context).textTheme.titleMedium),
@@ -170,7 +172,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
                   fontWeight: FontWeight.w600, color: l.tipo == 'entrada' ? corEntrada(context) : null)),
         ),
       for (final p in doDia.postos) _linhaPrevisto(context, p),
-      if (doDia.saldo != null)
+      if (!semSaldo && doDia.saldo != null)
         Text('$rotulo no fim do dia${doDia.projetado ? ' (previsto)' : ''}: ${brl(doDia.saldo!)}',
             style: Theme.of(context).textTheme.bodySmall),
       const SizedBox(height: 8),
@@ -339,33 +341,36 @@ class _TelaCalendarioState extends State<TelaCalendario> {
       Text(
           'Feita com $base. As contas que se repetem caem no dia de costume; o dia a dia completa o que '
           'você costuma gastar num mês, um pouco por dia. '
-          'Começa com o saldo de ${brl(p.saldoInicio)}${cal.saldoDaConta ? ' (saldo da conta).' : ' (saldo acumulado dos meses anteriores).'}',
+          '${cal.saldoDaConta ? 'Começa com o saldo de ${brl(p.saldoInicio)} (saldo da conta).' : ''}',
           style: tema.bodySmall),
       const SizedBox(height: 8),
       _Totais([
         ('Deve entrar', p.entradas, corEntrada(context)),
         ('🔒 Fixas', p.fixas, null),
         ('🔀 Variáveis', p.variaveis, null),
-        ('Saldo no fim', p.saldoFim,
-            p.saldoFim >= 0 ? corOk(context) : corAlerta(context)),
+        if (cal.saldoDaConta)
+          ('Saldo no fim', p.saldoFim, p.saldoFim >= 0 ? corOk(context) : corAlerta(context))
+        else
+          ('Deve sobrar', p.entradas - p.fixas - p.variaveis, null),
       ]),
-      if (p.negativoEm != null)
+      if (cal.saldoDaConta && p.negativoEm != null)
         _Aviso('Pela projeção, o saldo fica negativo a partir do dia ${_dm(p.negativoEm!)}. '
             'O pior dia é ${_dm(p.menor!.$1)} (${brl(p.menor!.$2)}).'),
       const SizedBox(height: 8),
-      _Grade(p.dias, projetado: true, escolhido: _dia, aoTocar: (d) => setState(() => _dia = d)),
+      _Grade(p.dias, semSaldo: !cal.saldoDaConta, projetado: true, escolhido: _dia, aoTocar: (d) => setState(() => _dia = d)),
       Padding(
         padding: const EdgeInsets.only(top: 4),
         child: Text('É uma projeção: nada disso aconteceu ainda. '
-            'Os gastos do dia a dia não aparecem em cada quadrinho, mas já estão descontados do saldo. '
+            '${cal.saldoDaConta ? 'Os gastos do dia a dia não aparecem em cada quadrinho, mas já estão descontados do saldo. ' : ''}'
             'Sabe de algo que vai entrar ou sair? Toque no dia e adicione.', style: tema.bodySmall),
       ),
       if (_dia != null && _dia!.month == p.mes) ...[
         const SizedBox(height: 8),
         Text('${_dm(_dia!)} · ${_diaSemana(_dia!)}', style: tema.titleMedium),
         for (final x in p.dias.firstWhere((d) => d.dia.day == _dia!.day).postos) _linhaPrevisto(context, x),
-        Text('Saldo previsto no fim do dia: ${brl(p.dias.firstWhere((d) => d.dia.day == _dia!.day).saldo ?? 0)}',
-            style: tema.bodySmall),
+        if (cal.saldoDaConta)
+          Text('Saldo previsto no fim do dia: ${brl(p.dias.firstWhere((d) => d.dia.day == _dia!.day).saldo ?? 0)}',
+              style: tema.bodySmall),
         const SizedBox(height: 4),
         _botaoAdicionar(context, _dia!, real: false),
       ],
@@ -470,7 +475,9 @@ class _Totais extends StatelessWidget {
 
 /// Grade do mês (domingo a sábado), com legenda: ▲ entrou, ▼ saiu e o saldo no fim do dia.
 class _Grade extends StatelessWidget {
-  const _Grade(this.dias, {this.hoje, this.escolhido, this.projetado = false, required this.aoTocar});
+  const _Grade(this.dias,
+      {this.hoje, this.escolhido, this.projetado = false, this.semSaldo = false, required this.aoTocar});
+  final bool semSaldo;
   final List<DiaCalendario> dias;
   final DateTime? hoje, escolhido;
   final bool projetado;
@@ -502,11 +509,11 @@ class _Grade extends StatelessWidget {
             Icon(Icons.arrow_downward, size: 16, color: corAlerta(context)),
             Text(' saiu', style: negrito?.copyWith(color: corAlerta(context))),
           ]),
-          Row(mainAxisSize: MainAxisSize.min, children: [
+          if (!semSaldo) Row(mainAxisSize: MainAxisSize.min, children: [
             amostra(cores.surfaceContainerHighest, null),
             Flexible(child: Text(' quanto fica no fim do dia', style: Theme.of(context).textTheme.labelMedium)),
           ]),
-          Row(mainAxisSize: MainAxisSize.min, children: [
+          if (!semSaldo) Row(mainAxisSize: MainAxisSize.min, children: [
             amostra(corAlerta(context).withValues(alpha: .2), corAlerta(context)),
             Flexible(child: Text(' ficou negativo', style: Theme.of(context).textTheme.labelMedium)),
           ]),
@@ -548,7 +555,7 @@ class _Grade extends StatelessWidget {
   Widget _celula(BuildContext context, DiaCalendario d, ColorScheme cores, bool largo) {
     final eHoje = hoje != null && d.dia == hoje;
     final eEscolhido = escolhido != null && d.dia == escolhido;
-    final saldo = d.saldo;
+    final saldo = semSaldo ? null : d.saldo;
     final txt = Theme.of(context).textTheme;
     return Semantics(
       button: true,

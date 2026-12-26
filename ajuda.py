@@ -190,7 +190,7 @@ PAGINAS = {
         "Em dia que ainda não chegou, o que você adiciona fica como **previsto** 🗓️: entra no saldo do calendário "
         "e na projeção, mas não nos totais do mês.",
         "O saldo de verdade aparece quando o extrato tem o saldo do banco (OFX ou PDF do Banco do Brasil). "
-        "Sem ele, o mês começa com o saldo final do mês anterior (tudo o que entrou menos tudo o que saiu antes).",
+        "Sem ele, o calendário mostra só o que entrou e saiu: informe o saldo de hoje para ver o de cada dia.",
         "A aba **Projeção** usa os 6 meses anteriores: as contas que se repetem caem no dia de costume e o "
         "dia a dia completa o que você costuma gastar num mês (o gasto total do mês do meio). Despesa que não veio nos 2 últimos meses vira **💡 Sugestão**.",
         "🔒 **Fixa** = valor quase igual todo mês. 🔀 **Variável** = se repete, mas o valor muda (como a fatura "

@@ -620,9 +620,11 @@ def html_grade(dias, hoje=None, escolhido=None, projetado=False):
         celulas.append(f'<div class="{" ".join(classes)}" data-dia="{d.isoformat()}" title="Ver {d:%d/%m}">'
                        f'{"".join(linhas)}</div>')
     cab = "".join(f'<div class="cal-sem">{s}</div>' for s in SEMANA)
-    legenda = ('<div class="cal-legenda"><span class="cal-ent">▲ entrou</span><span class="cal-sai">▼ saiu</span>'
-               '<span><span class="cal-amostra cal-pos">saldo</span> quanto fica no fim do dia</span>'
-               '<span><span class="cal-amostra cal-neg">saldo</span> ficou negativo</span></div>')
+    legenda = '<div class="cal-legenda"><span class="cal-ent">▲ entrou</span><span class="cal-sai">▼ saiu</span>'
+    if any(x["saldo"] is not None for x in dias):
+        legenda += ('<span><span class="cal-amostra cal-pos">saldo</span> quanto fica no fim do dia</span>'
+                    '<span><span class="cal-amostra cal-neg">saldo</span> ficou negativo</span>')
+    legenda += "</div>"
     return f"""<style>
 .cal-legenda {{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:1rem; margin-bottom:8px;}}
 .cal-amostra {{border-radius:5px; padding:1px 8px; font-weight:700;}}

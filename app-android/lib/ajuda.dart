@@ -55,7 +55,7 @@ const perguntas = [
           'saldo no fim do dia (vermelho se negativo). Toque num dia para ver os lançamentos (toque num deles para mudar ou excluir) e em "Adicionar" '
           'para pôr uma entrada ou saída. Em dia que ainda não chegou, ela fica como prevista e já conta no saldo '
           'e na projeção. O saldo de verdade aparece quando o extrato traz o saldo '
-          'do banco (OFX ou PDF do Banco do Brasil); sem ele, o mês começa com o saldo final do mês anterior.'),
+          'do banco (OFX ou PDF do Banco do Brasil); sem ele, aparece só o que entrou e saiu: informe o saldo de hoje para ver o de cada dia.'),
   ('Como o app projeta o próximo mês?',
       'Em Calendário › Projeção, o app olha os 6 meses completos anteriores. O que se repete todo mês (salário, '
           'aluguel, internet, fatura) cai no dia certo: dia fixo, dia útil ou dia da semana (como a 2ª terça). O dia a dia completa o que você costuma gastar num mês. '

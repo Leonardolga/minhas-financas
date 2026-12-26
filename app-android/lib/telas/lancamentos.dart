@@ -26,6 +26,8 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
 
   bool get _marcando => _marcados.isNotEmpty;
   Estado? _e;
+  Future<List<Lancamento>>? _futuro; // só busca de novo quando algo muda, não a cada toque
+  Object? _chaveFuturo;
   bool _dicaAberta = false; // a dica do "Sem categoria" some de vez quando a pessoa fecha ou já usou
 
   Future<void> _carregarDica(Estado e) async {
@@ -44,6 +46,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final e = EstadoScope.of(context);
+    _futuro = null; // os dados mudaram (ou o mês, a conta)
     if (!identical(e, _e)) {
       _e?.soSemCategoria.removeListener(_semCatMudou);
       _e = e..soSemCategoria.addListener(_semCatMudou);
@@ -290,10 +293,14 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
-    final futuro = e.banco
-        .lancamentos(e.ano, e.mes, busca: _busca, anoTodo: _anoTodo, contaId: e.contaId, categoriaId: _categoria?.id);
+    final chave = (e.ano, e.mes, _busca, _anoTodo, e.contaId, _categoria?.id);
+    if (_futuro == null || chave != _chaveFuturo) {
+      _chaveFuturo = chave;
+      _futuro = e.banco
+          .lancamentos(e.ano, e.mes, busca: _busca, anoTodo: _anoTodo, contaId: e.contaId, categoriaId: _categoria?.id);
+    }
     return FutureBuilder<List<Lancamento>>(
-      future: futuro,
+      future: _futuro,
       builder: (c, s) {
         final todos = s.data ?? const <Lancamento>[];
         final soSem = e.soSemCategoria.value;
@@ -451,7 +458,8 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
       ));
     }
     itens.add(const SizedBox(height: 96));
-    return ListView(children: itens);
+    // monta só as linhas que aparecem na tela
+    return ListView.builder(itemCount: itens.length, itemBuilder: (_, i) => itens[i]);
   }
 }
 

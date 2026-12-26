@@ -162,13 +162,26 @@ typedef ItemRotina = (String? chave, DateTime data, double valor, int? marca);
   (int, double, int)? melhor;
   var achados = <int>{};
   if (meses.length < 3) return (melhor, achados);
+  // cada mês ordenado por valor: só olha os de valor parecido, em vez do mês inteiro a cada compra
+  final ordenados = [
+    for (final doMes in meses) [...doMes]..sort((a, b) => itens[a].$3.compareTo(itens[b].$3))
+  ];
   for (final a in meses.expand((m) => m)) {
     final (_, da, va, _) = itens[a];
     if (va < 50) continue;
     final achou = <int>[];
     var confusos = 0;
-    for (final doMes in meses) {
-      final iguais = [for (final n in doMes) if ((itens[n].$3 - va).abs() <= va * folgaValor) n];
+    final folga = va * folgaValor;
+    for (final doMes in ordenados) {
+      var ini = 0, fim = doMes.length;
+      while (ini < fim) {
+        final meio = (ini + fim) >> 1;
+        itens[doMes[meio]].$3 < va - folga - 0.01 ? ini = meio + 1 : fim = meio;
+      }
+      final iguais = <int>[];
+      for (var i = ini; i < doMes.length && itens[doMes[i]].$3 <= va + folga + 0.01; i++) {
+        if ((itens[doMes[i]].$3 - va).abs() <= folga) iguais.add(doMes[i]);
+      }
       if (iguais.length > 1) {
         confusos++; // várias compras parecidas no mês: é compra frequente, não conta do mês
       } else if (iguais.length == 1 && (itens[iguais.first].$2.day - da.day).abs() <= _folgaDia) {

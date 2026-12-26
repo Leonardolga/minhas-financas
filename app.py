@@ -149,6 +149,7 @@ def e_celular():
 
 
 CSS_GERAL = """<style>
+[data-testid="stMainBlockContainer"] {padding-top: 4rem}
 /* envio de arquivo em português (o Streamlit só tem o texto em inglês: "Upload", "200MB per file") */
 [data-testid="stFileUploaderDropzone"] button [data-testid="stMarkdownContainer"] {display: none !important}
 [data-testid="stFileUploaderDropzone"] button [data-has-shortcut]::after {content: "Escolher arquivo"}
@@ -247,7 +248,7 @@ def menu_lateral(atual):
             st.switch_page(PAGINAS[paginas[0]])
 
 
-def cabecalho(chave, titulo, extra=None, explicar=True):
+def cabecalho(chave, titulo, extra=None, explicar=False):
     """Título da página + botão "❓ Como usar" + uma linha dizendo para que serve a página.
     extra(coluna): desenha um botão a mais no canto de cima (ex.: baixar o PDF)."""
     sobre, dicas_pg = ajuda.PAGINAS[chave]
@@ -274,9 +275,10 @@ def cabecalho(chave, titulo, extra=None, explicar=True):
             extra()
     else:
         c1, c2 = st.columns([5, 1], vertical_alignment="center")
-    c1.title(titulo)
+    c1.subheader(titulo)
     if dicas_pg:
         with c2.popover("❓ Como usar", width="stretch"):
+            st.caption(sobre)
             for d in dicas_pg:
                 st.markdown(f"- {d}")
             st.page_link(PAGINAS["ajuda"], label="Mais perguntas na Ajuda", icon="❓")
@@ -2169,18 +2171,18 @@ def pagina_calendario():
 
     with aba_mes:
         rotulo_saldo = "Saldo da conta" if cal["modo"] == "conta" else "Saldo acumulado"
+        sem_saldo = cal["modo"] == "sobra"  # sem o saldo do banco, qualquer "saldo" seria chute
         c1, c2, c3 = st.columns(3)
         c1.metric("Entrou", brl(cal["entradas"]), border=True)
         c2.metric("Saiu", brl(cal["saidas"]), border=True)
-        c3.metric(rotulo_saldo + (" hoje" if (ano, mes) == (hoje.year, hoje.month) else " no fim do mês"),
+        if sem_saldo:
+            c3.metric("Entrou menos saiu", brl(cal["entradas"] - cal["saidas"]), border=True)
+        else:
+            c3.metric(rotulo_saldo + (" hoje" if (ano, mes) == (hoje.year, hoje.month) else " no fim do mês"),
                   brl(cal["saldo_fim"]), border=True,
                   delta="negativo" if cal["saldo_fim"] < 0 else None, delta_color="inverse", delta_arrow="off")
-        if cal["modo"] == "sobra":
-            st.warning(f"O app ainda não sabe o saldo de verdade da conta. Por isso o mês começa com "
-                       f"{brl(cal['saldo_inicio'])}, que é tudo o que entrou menos tudo o que saiu nos lançamentos "
-                       "anteriores, e pode não bater com o banco. Informe o saldo de hoje no botão abaixo (ou "
-                       "importe o extrato em OFX ou PDF do Itaú ou do Banco do Brasil, que trazem o saldo).",
-                       icon="🏦")
+        if sem_saldo:
+            st.caption("🏦 Para ver o saldo de cada dia, informe o saldo de hoje da conta aqui:")
         else:
             st.caption("**Clique num dia** para ver, editar ou adicionar lançamentos.")
         informar_saldo(b, contas, hoje)
@@ -2188,15 +2190,16 @@ def pagina_calendario():
         k = f"cal_dia_{ano}_{mes}"
         padrao = hoje if (hoje.year, hoje.month) == (ano, mes) else (com_mov[-1] if com_mov else date(ano, mes, 1))
         escolhido = st.session_state.get(k, padrao)
-        grade_clicavel(calendario.html_grade(cal["dias"], hoje=hoje, escolhido=escolhido), k, f"grade_{k}")
-        if any(x.get("projetado") for x in cal["dias"]):
+        dias_cal = [{**x, "saldo": None} for x in cal["dias"]] if sem_saldo else cal["dias"]
+        grade_clicavel(calendario.html_grade(dias_cal, hoje=hoje, escolhido=escolhido), k, f"grade_{k}")
+        if not sem_saldo and any(x.get("projetado") for x in cal["dias"]):
             st.caption("Quadrinhos tracejados = dias que ainda não chegaram: o saldo de hoje mais o que se repete "
                        "todo mês e ainda não veio (🔁) e o que você colocou como previsto "
                        f"(fim do mês: {brl(cal['saldo_previsto_fim'])}).")
-        if cal["menor"] and cal["menor"][1] < 0:
+        if not sem_saldo and cal["menor"] and cal["menor"][1] < 0:
             st.error(f"O saldo fica negativo no mês. O pior dia é **{cal['menor'][0]:%d/%m}** "
                      f"({brl(cal['menor'][1])}).", icon="🔴")
-        _detalhe_do_dia(b, cal["dias"], k, padrao, hoje, rotulo_saldo)
+        _detalhe_do_dia(b, dias_cal, k, padrao, hoje, rotulo_saldo)
 
     with aba_prox:
         inicio = cal["saldo_previsto_fim"]
@@ -2210,24 +2213,27 @@ def pagina_calendario():
         st.caption(f"Feita com **{base}**. As contas que se repetem caem no dia de costume; o dia a dia completa "
                    "o que você costuma gastar num mês, espalhado pelos dias. Entradas que não se repetem "
                    "não entram (não dá para contar com elas). "
-                   + f"Começa com o saldo de {brl(inicio)}"
-                   + (" (saldo da conta)." if cal["modo"] == "conta" else " (saldo acumulado dos meses anteriores)."))
+                   + ("" if sem_saldo else f"Começa com o saldo de {brl(inicio)} (saldo da conta)."))
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Deve entrar", brl(p["entradas"]), border=True)
         c2.metric("🔒 Contas fixas", brl(p["fixas"]), border=True)
         c3.metric("🔀 Variáveis", brl(p["variaveis"]), border=True,
                   help=f"Contas que se repetem com valor que muda ({brl(p['variaveis_recorrentes'])}) + "
                        f"gastos do dia a dia ({brl(p['dia_a_dia'])}).")
-        c4.metric("Saldo no fim do mês", brl(p["saldo_fim"]),
-                  border=True, delta="negativo" if p["saldo_fim"] < 0 else None, delta_color="inverse",
-                  delta_arrow="off")
-        if p["negativo_em"]:
+        if sem_saldo:
+            c4.metric("Deve sobrar", brl(p["entradas"] - p["fixas"] - p["variaveis"]), border=True)
+        else:
+            c4.metric("Saldo no fim do mês", brl(p["saldo_fim"]),
+                      border=True, delta="negativo" if p["saldo_fim"] < 0 else None, delta_color="inverse",
+                      delta_arrow="off")
+        if p["negativo_em"] and not sem_saldo:
             st.error(f"Pela projeção, o saldo fica **negativo a partir do dia {p['negativo_em']:%d/%m}**. O pior "
                      f"dia é {p['menor'][0]:%d/%m} ({brl(p['menor'][1])}).", icon="⚠️")
         elif p["poupanca"]:
             st.success(f"Pela projeção o mês fecha no azul, guardando {brl(p['poupanca'])}.", icon="✅")
         kp = f"cal_proj_{prox_a}_{prox_m}"
-        grade_clicavel(calendario.html_grade(p["dias"], projetado=True, escolhido=st.session_state.get(kp)), kp,
+        dias_p = [{**x, "saldo": None} for x in p["dias"]] if sem_saldo else p["dias"]
+        grade_clicavel(calendario.html_grade(dias_p, projetado=True, escolhido=st.session_state.get(kp)), kp,
                        f"grade_{kp}")
         st.caption("Quadrinhos tracejados = projeção, não aconteceu ainda. Sabe de algo que vai entrar ou sair? "
                    "Clique no dia (ou escolha na lista abaixo) e adicione: a projeção já conta com ele.")
@@ -2240,7 +2246,7 @@ def pagina_calendario():
         if p["dia_a_dia"]:
             st.caption(f"Os gastos do dia a dia (cerca de **{brl(p['dia_a_dia'] / len(p['dias']))} por dia**) não "
                        "aparecem em cada quadrinho, mas já estão descontados do saldo.")
-        _detalhe_do_dia(b, p["dias"], kp, date(prox_a, prox_m, 1), hoje, "Saldo previsto", so_previsto=True)
+        _detalhe_do_dia(b, dias_p, kp, date(prox_a, prox_m, 1), hoje, "Saldo previsto", so_previsto=True)
         titulo_quadro("🧾", "O que deve cair em cada dia",
                       "🔒 Fixa: conta de valor quase igual todo mês (aluguel, internet, plano…). "
                       "🔀 Variável: se repete, mas o valor muda (fatura do cartão, luz…). "
@@ -2617,6 +2623,16 @@ def primeiros_passos(b, lancs, tem_dados):
          "Quanto você quer gastar por mês em cada categoria. O painel avisa quando estiver perto do limite."),
     ]
     if all(feito for _, feito, _, _ in passos):
+        return
+    if tem_dados:  # quem já tem lançamentos vê os números primeiro: o guia vira uma linha
+        falta = [(t, pg_) for t, feito, pg_, _ in passos if not feito]
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([4, 0.8, 1.4], vertical_alignment="center")
+            c1.markdown("👋 **Falta um passo:** " + " · ".join(t.lower() for t, _ in falta))
+            c2.page_link(PAGINAS[falta[0][1]], label="Ir", icon="➡️")
+            if c3.button("Não mostrar mais", type="tertiary", key="guia_fechar"):
+                b.definir_config("guia_dispensado", 1)
+                st.rerun()
         return
     with st.container(border=True):
         st.subheader("👋 Primeiros passos")
@@ -3029,6 +3045,21 @@ def quadro_metas(b, metas):
     st.page_link(PAGINAS["metas"], label="Ver e editar as metas", icon="🏁")
 
 
+def abas_sob_demanda(nomes, chave):
+    """Abas que avisam qual está aberta, para montar só ela (num Streamlit antigo, monta todas como antes)."""
+    try:
+        return st.tabs(nomes, key=chave, on_change="rerun")
+    except TypeError:
+        return st.tabs(nomes)
+
+
+def se_aberta(aba):
+    """`for _ in se_aberta(aba):` roda o bloco dentro da aba só se ela estiver aberta."""
+    if getattr(aba, "open", None) is not False:
+        with aba:
+            yield
+
+
 def pagina_painel():
     b = banco()
     cabecalho("painel", "Gráficos")
@@ -3061,17 +3092,17 @@ def pagina_painel():
     if not atual["tem_dados"]:
         st.info(f"Nenhum lançamento em {MESES[mes - 1]}/{ano}.")
 
-    aba_mes, aba_contas, aba_cartao, aba_evol, aba_pix = st.tabs(
-        ["📅 Este mês", "🏦 Contas bancárias", "💳 Cartão de crédito", "📈 Evolução", "👥 PIX e pessoas"])
+    aba_mes, aba_contas, aba_cartao, aba_evol, aba_pix = abas_sob_demanda(
+        ["📅 Este mês", "🏦 Contas bancárias", "💳 Cartão de crédito", "📈 Evolução", "👥 PIX e pessoas"], "abas_painel")
 
-    with aba_contas:
+    for _ in se_aberta(aba_contas):
         secao_contas(b, ano, mes)
 
-    with aba_cartao:
+    for _ in se_aberta(aba_cartao):
         secao_cartao(b, ano, mes)
 
     # ================= Este mês =================
-    with aba_mes:
+    for _ in se_aberta(aba_mes):
         fats_p = [] if conta_filtro() else b.listar_faturas()
         gastos_p = insights.gastos_detalhados(lancs, fats_p, b.itens_fatura([f["id"] for f in fats_p]))
         if not gastos_p.empty and atual["tem_dados"]:
@@ -3119,7 +3150,7 @@ def pagina_painel():
                 ver_lancamentos(tabela["categoria"].iloc[linhas_sel[0]], ano, mes)
 
     # ================= Evolução =================
-    with aba_evol:
+    for _ in se_aberta(aba_evol):
         st.subheader("Gasto por categoria, mês a mês")
         mapa_calor(df, ano, mes)
 
@@ -3208,7 +3239,7 @@ def pagina_painel():
             }).iloc[::-1], ["Entradas", "Saídas", "Saldo", "Média de saídas/mês"]), hide_index=True, width="stretch")
 
     # ================= PIX e pessoas =================
-    with aba_pix:
+    for _ in se_aberta(aba_pix):
         periodo_pix = st.segmented_control("Período", ["Este mês", f"Ano de {ano}"], default="Este mês",
                                            key="pix_periodo", label_visibility="collapsed")
         com_pessoa = df[df["pessoa"].notna() & (df["pessoa"] != "") & (df["ano"] == ano)]

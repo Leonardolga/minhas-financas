@@ -37,7 +37,7 @@ def _apagar(b, padrao):
 
 # ---------- as contas ----------
 
-def salvar(b, nome, valor, vencimento, vezes=None, primeira=1, categoria="", conta_id=None, substitui=False):
+def salvar(b, nome, valor, vencimento, vezes=None, primeira=1, categoria="", conta_id=None, costume=None):
     """vezes: None = todo mês sem fim; 1 = só uma vez; N = faltam N meses, a partir de `vencimento`."""
     nome = (nome or "").strip()
     if not nome:
@@ -46,11 +46,14 @@ def salvar(b, nome, valor, vencimento, vezes=None, primeira=1, categoria="", con
         raise ValueError("O valor precisa ser maior que zero.")
     if vezes is not None and int(vezes) < 1:
         raise ValueError("Diga quantas parcelas faltam.")
+    if conta_id:  # mudar pelas Contas a pagar não esquece que ela entrou no lugar de um item "de costume"
+        antes = _ler(b, f"pagar_{conta_id}").get(f"pagar_{conta_id}", {})
+        costume = costume or antes.get("costume")
     conta_id = conta_id or uuid.uuid4().hex[:12]
     _gravar(b, f"pagar_{conta_id}", {"nome": nome, "valor": round(float(valor), 2),
                                      "vencimento": vencimento.isoformat(), "vezes": int(vezes) if vezes else None,
                                      "primeira": max(1, int(primeira or 1)), "categoria": categoria or "",
-                                     **({"substitui": True} if substitui else {})})
+                                     **({"substitui": True, "costume": costume} if costume else {})})
     return conta_id
 
 
@@ -318,6 +321,11 @@ def mudar_item(b, item, ano, mes, nome, valor, dia, todo_mes):
     dia = min(int(dia), calendar.monthrange(ano, mes)[1])
     ref = item["ref"]
     if "conta" in ref:
+        c = next(x for x in listar(b) if x["id"] == ref["conta"])
+        if todo_mes and c["vezes"] == 1:  # era só deste mês: passa a ser todo mês
+            if c.get("costume"):
+                _mudar_costume(b, c["costume"], m, True, {"fora": True})
+            salvar(b, c["nome"], c["valor"], c["vencimento"], None, categoria=c["categoria"], conta_id=c["id"])
         _mudar_conta(b, ref["conta"], m, todo_mes, {"nome": nome, "valor": valor, "dia": dia})
     elif "previsto" in ref:
         p = next(x for x in b.listar_previstos() if x["id"] == ref["previsto"])
@@ -330,7 +338,7 @@ def mudar_item(b, item, ano, mes, nome, valor, dia, todo_mes):
     elif ref["tipo"] == "saida":  # conta de costume que a pessoa mexeu passa a ser uma conta a pagar
         _mudar_costume(b, ref, m, todo_mes, {"fora": True})
         salvar(b, nome, valor, date(ano, mes, dia), None if todo_mes else 1, categoria=item["categoria"],
-               substitui=True)
+               costume=ref)
     else:
         _mudar_costume(b, ref, m, todo_mes, {"nome": nome, "valor": valor, "dia": dia})
 

@@ -3150,7 +3150,7 @@ def janela_repetidos():
     for g in grupos[:6]:
         ids = "_".join(str(x["id"]) for x in g)
         c1, c2, c3 = st.columns([5, 1.6, 1.2], vertical_alignment="center")
-        dia = date.fromisoformat(g[0]["data"])
+        dia = g[0]["data"]
         c1.markdown((f"**{dia:%d/%m/%Y} · {brl(g[0]['valor'])}** · {len(g)} vezes  \n:gray["
                      + " | ".join(x["descricao"] for x in g) + "]").replace("$", "\\$"))
         if c2.button("Apagar a cópia", key=f"rp_ap_{ids}", type="primary", width="stretch"):

@@ -651,6 +651,45 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     }
 
 
+def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), faturas=()):
+    """O que se espera de um mês que ainda não chegou: entradas de costume, contas fixas, boletos, o que a pessoa
+    anotou e a fatura do cartão. `faturas`: [{nome, vencimento, valor}] já importadas. None se não há nada."""
+    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, previstos=previstos, so_recentes=True)
+    lancados = [l for l in lancamentos if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna")]
+    ja = {(l["tipo"], _chave(l)) for l in lancados}
+    anotados = [x for x in previstos if (_data(x).year, _data(x).month) == (ano, mes) and not x.get("paga")]
+    do_mes = [f for f in faturas if (f["vencimento"].year, f["vencimento"].month) == (ano, mes)]
+    if p is None and not anotados and not do_mes and not lancados:
+        return None
+    entradas, contas = [], []
+
+    def por(tipo, dia, nome, valor, categoria, origem):
+        (entradas if tipo == "entrada" else contas).append(
+            {"dia": dia, "nome": nome, "valor": round(float(valor), 2), "categoria": categoria, "origem": origem})
+
+    for r in (p or {}).get("recorrentes", []):
+        if (r["tipo"], r["chave"]) in ja:
+            continue
+        if do_mes and r["tipo"] == "saida" and r["categoria"] == "Cartão de crédito":
+            continue  # a fatura de verdade vale no lugar do pagamento de costume
+        por(r["tipo"], r["dia"], r["nome"], r["valor"], r["categoria"], "todo mês")
+    for x in anotados:
+        por(x["tipo"], _data(x).day, x["descricao"], x["valor"], x.get("categoria") or "",
+            "boleto" if x.get("conta_pagar") else "anotado")
+    for l in lancados:  # já está no app com data desse mês
+        por(l["tipo"], _data(l).day, nome_exibicao(l["descricao"]), l["valor"], l.get("categoria") or "", "lançado")
+    for f in do_mes:
+        por("saida", f["vencimento"].day, f["nome"], f["valor"], "Cartão de crédito", "fatura")
+    ordem = lambda x: (x["dia"], -x["valor"])
+    entradas.sort(key=ordem)
+    contas.sort(key=ordem)
+    total_e = round(sum(x["valor"] for x in entradas), 2)
+    total_c = round(sum(x["valor"] for x in contas), 2)
+    return {"entradas": entradas, "contas": contas, "total_entradas": total_e, "total_contas": total_c,
+            "sobra": round(total_e - total_c, 2), "dia_a_dia": (p or {}).get("dia_a_dia", 0.0),
+            "base": (p or {}).get("base", [])}
+
+
 # ---------------- Desenho da grade (HTML) ----------------
 SEMANA = ("Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb")
 

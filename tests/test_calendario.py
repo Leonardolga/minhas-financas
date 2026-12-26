@@ -344,3 +344,37 @@ def test_frequencia_vale_tambem_para_entradas():
     assert previstas([entrada(11, 5, 90, fixa=1)]) == [90]  # a pessoa disse que é de todo mês
     assert previstas([*base, entrada(12, 9, 300, fixa=1, nome="ALUGUEL RECEBIDO INVENTADO") | {"pessoa": ""}]) \
         == [300, 140]  # marcada no mês corrente já vale para o próximo (ordenadas pelo dia e valor)
+
+
+def test_mes_futuro_mostra_salario_contas_fixas_boletos_e_fatura():
+    hoje = date(2026, 12, 26)
+    ls = []
+    for m in (9, 10, 11):
+        ls += [L(date(2026, m, 5), "SALARIO EMPRESA X", 2500, "entrada", "Salário"),
+               L(date(2026, m, 10), "ALUGUEL", 900, cat="Moradia"),
+               L(date(2026, m, 15), "FATURA PAGA", 1000 + m, cat="Cartão de crédito"),
+               L(date(2026, m, 20), {9: "LOJA AZUL", 10: "PADARIA SOL", 11: "FARMACIA LUA"}[m], 70)]
+    boleto = {"data": date(2027, 2, 8), "descricao": "Carro", "valor": 500.0, "tipo": "saida", "categoria": "Carro",
+              "conta_pagar": True, "id": "pagar:1:2027-02"}
+    r = calendario.mes_futuro(ls, 2027, 2, hoje, previstos=[boleto])
+    assert [x["valor"] for x in r["entradas"]] == [2500.0]
+    assert r["total_entradas"] == 2500
+    nomes = {x["origem"]: x["valor"] for x in r["contas"]}
+    assert nomes["boleto"] == 500 and len(r["contas"]) == 3
+    assert r["total_contas"] == 500 + 900 + 1010
+    assert r["sobra"] == 2500 - r["total_contas"]
+    # com a fatura do mês já importada, ela vale no lugar do pagamento de costume
+    r = calendario.mes_futuro(ls, 2027, 2, hoje, previstos=[boleto],
+                              faturas=[{"nome": "Fatura Itaú", "vencimento": date(2027, 2, 1), "valor": 333.0}])
+    assert r["total_contas"] == 500 + 900 + 333
+    assert [x["origem"] for x in r["contas"]][0] == "fatura"
+    assert calendario.mes_futuro([], 2027, 2, hoje) is None
+    so_boleto = calendario.mes_futuro([], 2027, 2, hoje, previstos=[boleto])
+    assert so_boleto["total_contas"] == 500 and so_boleto["entradas"] == []
+
+
+def test_mes_futuro_o_que_ja_esta_lancado_nao_conta_em_dobro():
+    ls = [L(date(2026, m, 10), "ALUGUEL", 900, cat="Moradia") for m in (9, 10, 11)]
+    ls.append(L(date(2027, 1, 9), "ALUGUEL", 950, cat="Moradia"))
+    r = calendario.mes_futuro(ls, 2027, 1, date(2026, 12, 26))
+    assert [(x["origem"], x["valor"]) for x in r["contas"]] == [("lançado", 950.0)]

@@ -67,17 +67,30 @@ class InicioComputador extends StatelessWidget {
     final cores = Theme.of(context).colorScheme;
     final r = d.mes;
 
-    // altura aproximada de cada quadro (em linhas), para dividir entre as colunas
-    final pesos = <Widget, int>{};
-    Widget quadro(String titulo, List<Widget> filhos, {String? botao, String? destino}) =>
-        _pesado(pesos, 2 + filhos.where((w) => w is! SizedBox).length + (botao == null ? 0 : 1), Card(
+    // cada quadro preenche o seu lugar na grade; se o conteúdo não couber, encolhe um pouco em vez de rolar
+    _Quadro quadro(String titulo, List<Widget> filhos, {String? botao, String? destino}) => _Quadro(
+        titulo,
+        Card(
           margin: EdgeInsets.zero,
           child: Padding(
-            padding: const EdgeInsets.all(14),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(titulo, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
-              const SizedBox(height: 8),
-              ...filhos,
+              const SizedBox(height: 6),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (_, l) => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                        width: l.maxWidth,
+                        child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: filhos)),
+                  ),
+                ),
+              ),
               if (botao != null) TextButton(onPressed: () => irPara(destino!), child: Text(botao)),
             ]),
           ),
@@ -120,7 +133,33 @@ class InicioComputador extends StatelessWidget {
       ('Guardado', f.poupanca, const Color(0xFF00B894)),
       (sobra >= 0 ? 'Sobrou' : 'Faltou', sobra.abs(), sobra >= 0 ? const Color(0xFF9AA5B4) : const Color(0xFFEC4647)),
     ];
-    final destino = quadro('🧾 Do que entrou, para onde foi', [
+    final falta = prev?.falta;
+    final destino = Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [
+            Expanded(
+                child: Text('🧾 Do que entrou, para onde foi',
+                    style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
+            if (falta != null)
+              FilledButton.tonalIcon(
+                  onPressed: () => _abrirFalta(context, e),
+                  icon: const Icon(Icons.receipt_long),
+                  label: Text('Falta pagar neste mês: ${brl(falta.total)}')),
+            if (f.itens.isNotEmpty) ...[
+              const SizedBox(width: 10),
+              OutlinedButton.icon(
+                  onPressed: () => _abrir(context, 'Contas fixas do mês', [
+                        for (final (nome, cat, v) in f.itens)
+                          linha('${iconeCategoria(cat)} ${nomeCurto(nome)}', brl(v)),
+                      ]),
+                  icon: const Icon(Icons.list),
+                  label: Text('Ver as ${f.itens.length} contas fixas')),
+            ],
+          ]),
+          const SizedBox(height: 8),
       if (base > 0)
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
@@ -147,15 +186,9 @@ class InicioComputador extends StatelessWidget {
             ]),
           ),
       ]),
-      if (f.itens.isNotEmpty)
-        ExpansionTile(
-          tilePadding: EdgeInsets.zero,
-          title: Text('Ver as ${f.itens.length} contas fixas do mês'),
-          children: [
-            for (final (nome, cat, v) in f.itens) linha('${iconeCategoria(cat)} ${nomeCurto(nome)}', brl(v)),
-          ],
-        ),
-    ]);
+        ]),
+      ),
+    );
 
     // ---- maiores gastos ----
     final maiores = r.saidasPorCategoria.entries.where((x) => !categoriasPoupanca.contains(x.key)).take(5);
@@ -207,7 +240,7 @@ class InicioComputador extends StatelessWidget {
     for (final x in d.ins.dicas.take(avisos.length < 3 ? 3 - avisos.length : 0)) {
       avisos.add('💰 ${x.titulo}: até ${brl(x.economia * 12)} por ano');
     }
-    final quadros = <Widget>[
+    final quadros = <_Quadro>[
       quadro('💡 Avisos', [
         if (avisos.isEmpty) const Text('✅ Nada fora do normal neste mês.'),
         for (final a in avisos) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(a)),
@@ -248,110 +281,189 @@ class InicioComputador extends StatelessWidget {
         ], botao: 'Ver as contas', destino: 'bancarias'),
     ];
 
-    Widget aviso(String texto, String botao, String para) => Card(
-          margin: const EdgeInsets.only(bottom: 10),
-          child: ListTile(
-              minTileHeight: 68,
-              title: Text(texto),
-              trailing: FilledButton(
-                  style: FilledButton.styleFrom(
-                      visualDensity: VisualDensity.standard,
-                      minimumSize: const Size(220, 48),
-                      textStyle: t.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-                  onPressed: () => irPara(para),
-                  child: Text(botao))),
-        );
-
-    return LayoutBuilder(builder: (context, lim) {
-      final colunas = lim.maxWidth >= 2000 ? 4 : lim.maxWidth >= 1400 ? 3 : 2;
-      return ListView(padding: const EdgeInsets.fromLTRB(20, 12, 20, 40), children: [
-        Row(children: [
-          Expanded(
-              child: Text('${meses[e.mes - 1]} de ${e.ano}',
-                  style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
-          OutlinedButton.icon(
-              onPressed: () => salvarRelatorio(context, e),
-              icon: const Icon(Icons.picture_as_pdf_outlined),
-              label: const Text('Relatório PDF')),
-        ]),
-        const SizedBox(height: 10),
-        if (d.semCategoria > 0)
-          aviso('🏷️ ${qtd(d.semCategoria, 'lançamento')} sem categoria. Eles vêm juntos por empresa ou pessoa.',
-              'Categorizar agora', 'categorizar'),
-        if (d.transferencias > 0)
-          aviso('🔁 ${qtd(d.transferencias, 'transferência')} entre as suas contas para confirmar.', 'Conferir', 'contas'),
-        if (d.nomesEmDuvida > 0)
-          aviso('🏪 ${d.nomesEmDuvida} par(es) de nomes parecidos para responder.', 'Responder', 'nomes'),
-        IntrinsicHeight(
-          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            numero('Entrou', r.entradas, variacao(r.entradas, d.anterior.entradas), corEntrada(context)),
-            const SizedBox(width: 10),
-            numero('Saiu', r.saidas, variacao(r.saidas, d.anterior.saidas), corSaida(context)),
-            const SizedBox(width: 10),
-            numero(r.saldo >= 0 ? 'Sobrou' : 'Faltou', r.saldo.abs(), 'entradas menos saídas',
-                r.saldo >= 0 ? cores.primary : corAlerta(context)),
-            const SizedBox(width: 10),
-            prev != null
-                ? numero('Previsão de gastos', prev.previsto, 'faltam ${brl(prev.previsto - prev.jaGasto)}',
-                    cores.onSurface)
-                : numero('Guardado no mês', f.poupanca, 'transferências para a poupança', cores.onSurface),
-          ]),
-        ),
-        const SizedBox(height: 10),
-        if (r.quantidade == 0)
-          Vazio('📝', 'Nenhum lançamento em ${meses[e.mes - 1].toLowerCase()}/${e.ano}',
-              'Importe o extrato ou anote um lançamento.')
-        else ...[
-          if (prev?.falta case final falta?)
-            Card(
-              margin: const EdgeInsets.only(bottom: 10),
-              child: ExpansionTile(
-                title: Text('🧾 Falta pagar neste mês: ${brl(falta.total)}'),
-                childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-                children: [ListaFalta(e, falta)],
-              ),
+    Widget aviso(String texto, String botao, String para) => Expanded(
+          child: Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(10),
+              child: Row(children: [
+                const SizedBox(width: 4),
+                Expanded(child: Text(texto, maxLines: 3, overflow: TextOverflow.ellipsis)),
+                const SizedBox(width: 10),
+                FilledButton(
+                    style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.standard,
+                        minimumSize: const Size(180, 48),
+                        textStyle: t.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                    onPressed: () => irPara(para),
+                    child: Text(botao)),
+              ]),
             ),
-          destino,
-          const SizedBox(height: 10),
-          _emColunas([maioresQ, orcQ, ...quadros], pesos, colunas),
-        ],
-      ]);
+          ),
+        );
+    final avisosDoTopo = <Widget>[
+      if (d.semCategoria > 0)
+        aviso('🏷️ ${qtd(d.semCategoria, 'lançamento')} sem categoria.', 'Categorizar agora', 'categorizar'),
+      if (d.transferencias > 0)
+        aviso('🔁 ${qtd(d.transferencias, 'transferência')} entre as suas contas para confirmar.', 'Conferir', 'contas'),
+      if (d.nomesEmDuvida > 0)
+        aviso('🏪 ${d.nomesEmDuvida} par(es) de nomes parecidos para responder.', 'Responder', 'nomes'),
+    ];
+
+    // A página ocupa a janela inteira, sem rolagem (só rola se a janela for muito baixa).
+    return LayoutBuilder(builder: (context, lim) {
+      final altura = lim.maxHeight < 640 ? 640.0 : lim.maxHeight;
+      return SingleChildScrollView(
+        child: SizedBox(
+          height: altura,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 14),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Row(children: [
+                Expanded(
+                    child: Text('${meses[e.mes - 1]} de ${e.ano}',
+                        style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
+                OutlinedButton.icon(
+                    onPressed: () => salvarRelatorio(context, e),
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: const Text('Relatório PDF')),
+              ]),
+              const SizedBox(height: 8),
+              if (avisosDoTopo.isNotEmpty) ...[
+                IntrinsicHeight(
+                  child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                    for (final (i, a) in avisosDoTopo.indexed) ...[if (i > 0) const SizedBox(width: 10), a],
+                  ]),
+                ),
+                const SizedBox(height: 8),
+              ],
+              IntrinsicHeight(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  numero('Entrou', r.entradas, variacao(r.entradas, d.anterior.entradas), corEntrada(context)),
+                  const SizedBox(width: 10),
+                  numero('Saiu', r.saidas, variacao(r.saidas, d.anterior.saidas), corSaida(context)),
+                  const SizedBox(width: 10),
+                  numero(r.saldo >= 0 ? 'Sobrou' : 'Faltou', r.saldo.abs(), 'entradas menos saídas',
+                      r.saldo >= 0 ? cores.primary : corAlerta(context)),
+                  const SizedBox(width: 10),
+                  prev != null
+                      ? numero('Previsão de gastos', prev.previsto, 'faltam ${brl(prev.previsto - prev.jaGasto)}',
+                          cores.onSurface)
+                      : numero('Guardado no mês', f.poupanca, 'transferências para a poupança', cores.onSurface),
+                ]),
+              ),
+              const SizedBox(height: 8),
+              if (r.quantidade == 0)
+                Expanded(
+                    child: Vazio('📝', 'Nenhum lançamento em ${meses[e.mes - 1].toLowerCase()}/${e.ano}',
+                        'Importe o extrato ou anote um lançamento.'))
+              else ...[
+                destino,
+                const SizedBox(height: 8),
+                Expanded(child: _Grade([maioresQ, orcQ, ...quadros])),
+              ],
+            ]),
+          ),
+        ),
+      );
     });
   }
-}
 
-Widget _pesado(Map<Widget, int> pesos, int peso, Widget w) {
-  pesos[w] = peso;
-  return w;
-}
-
-/// Cada quadro vai para a coluna mais curta, e o último de cada uma estica até o fim das outras,
-/// para não sobrar buraco.
-Widget _emColunas(List<Widget> quadros, Map<Widget, int> pesos, int quantas) {
-  final colunas = List.generate(quantas < quadros.length ? quantas : quadros.length, (_) => <Widget>[]);
-  final alturas = List.filled(colunas.length, 0);
-  // os maiores primeiro, para as colunas terminarem perto uma da outra
-  for (final q in [...quadros]..sort((a, b) => (pesos[b] ?? 4).compareTo(pesos[a] ?? 4))) {
-    var menor = 0;
-    for (var i = 1; i < colunas.length; i++) {
-      if (alturas[i] < alturas[menor]) menor = i;
-    }
-    colunas[menor].add(q);
-    alturas[menor] += pesos[q] ?? 4;
-  }
-  return IntrinsicHeight(
-    child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      for (var i = 0; i < colunas.length; i++) ...[
-        if (i > 0) const SizedBox(width: 10),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            for (var j = 0; j < colunas[i].length; j++) ...[
-              if (j > 0) const SizedBox(height: 10),
-              if (j == colunas[i].length - 1) Expanded(child: colunas[i][j]) else colunas[i][j],
-            ],
-          ]),
+  void _abrir(BuildContext context, String titulo, List<Widget> filhos) => showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+          scrollable: true,
+          title: Text(titulo),
+          content: SizedBox(width: 520, child: Column(mainAxisSize: MainAxisSize.min, children: filhos)),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Fechar'))],
         ),
-      ],
-    ]),
-  );
+      );
+
+  /// A lista muda enquanto a janela está aberta, por isso ela é recalculada a cada mudança.
+  void _abrirFalta(BuildContext context, Estado e) => _abrir(context, 'Falta pagar neste mês', [
+        ListenableBuilder(
+          listenable: e,
+          builder: (_, _) => FutureBuilder<Insights>(
+            future: calcularInsights(e.banco, e.ano, e.mes),
+            builder: (_, s) {
+              final falta = s.data?.previsao?.falta;
+              if (falta == null) return const Center(child: CircularProgressIndicator());
+              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Total: ${brl(falta.total)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                ListaFalta(e, falta),
+              ]);
+            },
+          ),
+        ),
+      ]);
+}
+
+class _Quadro {
+  const _Quadro(this.titulo, this.card);
+  final String titulo;
+  final Widget card;
+}
+
+/// Quadros que enchem o espaço disponível. Os que não couberem ficam atrás dos botões de cima.
+class _Grade extends StatefulWidget {
+  const _Grade(this.quadros);
+  final List<_Quadro> quadros;
+  @override
+  State<_Grade> createState() => _GradeState();
+}
+
+class _GradeState extends State<_Grade> {
+  int _pagina = 0;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, lim) {
+        final todos = widget.quadros;
+        final colunas = lim.maxWidth >= 2000 ? 4 : lim.maxWidth >= 1000 ? 3 : 2;
+        const alturaMinima = 230.0, botoes = 48.0;
+        int linhasEm(double h) => ((h + 10) / (alturaMinima + 10)).floor().clamp(1, 3);
+        final cabeTudo = todos.length <= colunas * linhasEm(lim.maxHeight);
+        final porPagina = cabeTudo ? todos.length : colunas * linhasEm(lim.maxHeight - botoes);
+        final paginas = [
+          for (var i = 0; i < todos.length; i += porPagina)
+            todos.sublist(i, i + porPagina < todos.length ? i + porPagina : todos.length)
+        ];
+        final atual = _pagina < paginas.length ? _pagina : 0;
+        final visiveis = paginas[atual];
+        final linhas = (visiveis.length / colunas).ceil();
+        // divide por igual entre as linhas, sem deixar lugar vazio
+        final porLinha = [for (var i = 0; i < linhas; i++) (visiveis.length + i) ~/ linhas].reversed.toList();
+        var k = 0;
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          if (paginas.length > 1)
+            SizedBox(
+              height: botoes,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SegmentedButton<int>(
+                    showSelectedIcon: false,
+                    segments: [
+                      for (var i = 0; i < paginas.length; i++)
+                        ButtonSegment(value: i, label: Text(paginas[i].map((q) => q.titulo).join('   '))),
+                    ],
+                    selected: {atual},
+                    onSelectionChanged: (v) => setState(() => _pagina = v.first),
+                  ),
+                ),
+              ),
+            ),
+          for (var i = 0; i < linhas; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            Expanded(
+              child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                for (var j = 0; j < porLinha[i]; j++) ...[
+                  if (j > 0) const SizedBox(width: 10),
+                  Expanded(child: visiveis[k++].card),
+                ],
+              ]),
+            ),
+          ],
+        ]);
+      });
 }

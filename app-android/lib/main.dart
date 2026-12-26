@@ -40,6 +40,10 @@ class AppFinancas extends StatelessWidget {
       builder: (_, modo, _) => MaterialApp(
         title: 'Minhas Finanças',
         debugShowCheckedModeBanner: false,
+        // calendários e botões do sistema em português
+        locale: const Locale('pt', 'BR'),
+        supportedLocales: const [Locale('pt', 'BR')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
         theme: tema(Brightness.light),
         darkTheme: tema(Brightness.dark),
         themeMode: modo,

@@ -36,6 +36,9 @@ jobs:
       - name: Testar o banco protegido
         run: flutter test test/computador_test.dart
       - name: Compilar
+        env:
+          # o leitor de digital (local_auth_windows) usa um recurso antigo que o compilador novo recusa
+          CL: /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
         run: flutter build windows --release -t tool/main_windows.dart
       - name: Juntar o programa
         shell: pwsh

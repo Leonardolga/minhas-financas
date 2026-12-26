@@ -13,6 +13,7 @@ import 'faturas.dart';
 import 'formas.dart';
 import 'formato.dart';
 import 'importador.dart';
+import 'insights.dart' show fixasPadrao;
 import 'nomes.dart';
 import 'regras.dart';
 import 'sincronia.dart' show consertarGatilhos;
@@ -1250,6 +1251,15 @@ class Banco {
   }
 
   // ---------------------------------------------------------------- contas
+  /// Categorias de contas fixas que a pessoa escolheu (a mesma configuração do programa do PC).
+  Future<Set<String>> categoriasFixas() async {
+    final salvo = await config('categorias_fixas');
+    return salvo == null || salvo.isEmpty ? fixasPadrao : (jsonDecode(salvo) as List).cast<String>().toSet();
+  }
+
+  Future<void> definirCategoriasFixas(Set<String> nomes) =>
+      definirConfig('categorias_fixas', jsonEncode(nomes.toList()..sort()));
+
   Future<List<Conta>> contas() async => [
         for (final l in await db.query('contas', orderBy: 'nome'))
           Conta(

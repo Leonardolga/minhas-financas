@@ -12,10 +12,12 @@ class TelaCategorias extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const DefaultTabController(
-      length: 3,
+      length: 4,
       child: Column(children: [
-        TabBar(tabs: [Tab(text: 'Categorias'), Tab(text: 'Regras'), Tab(text: 'Nomes')]),
-        Expanded(child: TabBarView(children: [_Categorias(), _Regras(), NomesParecidos()])),
+        TabBar(isScrollable: true, tabAlignment: TabAlignment.center, tabs: [
+          Tab(text: 'Categorias'), Tab(text: 'Regras'), Tab(text: 'Nomes'), Tab(text: 'Contas fixas'),
+        ]),
+        Expanded(child: TabBarView(children: [_Categorias(), _Regras(), NomesParecidos(), _Fixas()])),
       ]),
     );
   }
@@ -105,6 +107,40 @@ Future<void> _trocarEmoji(BuildContext context, Estado e, Categoria cat) async {
 void _aviso(BuildContext context, Object erro) {
   final msg = erro is ArgumentError ? erro.message.toString() : '$erro';
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+}
+
+/// Quais categorias são contas fixas (o resto é gasto do dia a dia). Igual ao PC.
+class _Fixas extends StatelessWidget {
+  const _Fixas();
+  @override
+  Widget build(BuildContext context) {
+    final e = EstadoScope.of(context);
+    return FutureBuilder(
+      future: Future.wait([e.banco.categorias('saida'), e.banco.categoriasFixas()]),
+      builder: (c, s) {
+        if (!s.hasData) return const Center(child: CircularProgressIndicator());
+        final cats = (s.data![0] as List<Categoria>).where((k) => !k.interna);
+        final fixas = s.data![1] as Set<String>;
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Text('Marque as contas que vêm todo mês e são difíceis de cortar (aluguel, luz, internet, assinaturas...). '
+              'O que se repete com o mesmo valor e as parcelas também contam como fixo.',
+              style: Theme.of(context).textTheme.bodyMedium),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (final k in cats)
+              FilterChip(
+                label: Text('${k.icone} ${k.nome}'),
+                selected: fixas.contains(k.nome),
+                onSelected: (v) async {
+                  await e.banco.definirCategoriasFixas(v ? {...fixas, k.nome} : fixas.difference({k.nome}));
+                  e.mudou();
+                },
+              ),
+          ]),
+        ]);
+      },
+    );
+  }
 }
 
 class _Categorias extends StatelessWidget {

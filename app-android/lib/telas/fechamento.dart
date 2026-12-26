@@ -15,7 +15,8 @@ class TelaFechamento extends StatelessWidget {
     final hoje = DateTime.now();
     if (DateTime(e.ano, e.mes).isAfter(hoje)) return null;
     return fechamento(await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: e.contaId), e.ano,
-        e.mes, hoje, previstos: await e.banco.previstos(contaId: e.contaId));
+        e.mes, hoje,
+        previstos: await e.banco.previstos(contaId: e.contaId), categoriasFixas: await e.banco.categoriasFixas());
   }
 
   @override

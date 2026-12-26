@@ -83,7 +83,8 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
       final ritmo = p * (gasto / dia) + (1 - p) * (mediaTotal / dias);
       final (tirados, valores) = await b.ajustesFalta(ano, mes);
       final falta = faltaPagar(await b.lancamentosEntre(DateTime(1900), DateTime(ano, mes + 1, 1)), ano, mes, hoje,
-          previstos: await b.previstos(), tirados: tirados, valores: valores);
+          previstos: await b.previstos(), tirados: tirados, valores: valores,
+          categoriasFixas: await b.categoriasFixas());
       prev = falta != null
           ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)
           : Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);
@@ -370,6 +371,7 @@ Future<List<MesValores>> mesesAte(Banco b, int ano, int mes, int n) async {
   final meses = [for (var i = n - 1; i >= 0; i--) DateTime(ano, mes - i, 1)];
   final gastos = [for (final d in meses) await gastosDoMes(b, d.year, d.month)];
   final todos = gastos.expand((g) => g).toList();
+  final categoriasFixas = await b.categoriasFixas();
   final rotina = separarRotina([
     for (final g in todos) (g.parcela.isNotEmpty ? null : chaveRecorrente(g), g.data, g.valor, g.marca)
   ]);
@@ -381,7 +383,7 @@ Future<List<MesValores>> mesesAte(Banco b, int ano, int mes, int n) async {
     var fixas = 0.0;
     for (var k = 0; k < gastos[i].length; k++) {
       final g = gastos[i][k];
-      if (g.parcela.isNotEmpty || (rotina[inicio + k] ?? fixasPadrao.contains(g.categoria))) fixas += g.valor;
+      if (g.parcela.isNotEmpty || (rotina[inicio + k] ?? categoriasFixas.contains(g.categoria))) fixas += g.valor;
     }
     inicio += gastos[i].length;
     r.add(MesValores(d.year, d.month, res.entradas, res.saidas, fixas));
@@ -462,4 +464,34 @@ Future<(List<double>, List<double>)> ritmoDoMes(Banco b, int ano, int mes) async
     }
   }
   return (atual, n == 0 ? <double>[] : [for (final v in media) v / n]);
+}
+
+/// Saldo no fim de cada um dos últimos 12 meses até (ano, mes), por conta, andando para trás a partir do
+/// saldo do último extrato (igual ao graficos.saldo_das_contas do PC). Só contas com saldo informado.
+Future<List<(String, List<(int, double)>)>> saldoDasContas(Banco b, int ano, int mes, {int? contaId}) async {
+  final contas = (await b.contas())
+      .where((c) => c.saldo != null && c.saldoData != null && (contaId == null || c.id == contaId))
+      .toList();
+  if (contas.isEmpty) return const [];
+  final lancs = await b.lancamentosEntre(DateTime(1900), DateTime(2200));
+  final r = <(String, List<(int, double)>)>[];
+  for (final c in contas) {
+    final dela = lancs.where((l) => l.contaId == c.id).toList();
+    if (dela.isEmpty) continue;
+    final primeiro = dela.map((l) => l.data).reduce((a, b) => a.isBefore(b) ? a : b);
+    final ref = c.saldoData!;
+    final pontos = <(int, double)>[];
+    for (var i = 0; i < 12; i++) {
+      final fim = DateTime(ano, mes - 11 + i + 1, 0);
+      if (fim.isBefore(DateTime(primeiro.year, primeiro.month, 1))) continue;
+      final depois = !fim.isBefore(ref);
+      final (de, ate) = depois ? (ref, fim) : (fim, ref);
+      final mov = dela
+          .where((l) => l.data.isAfter(de) && !l.data.isAfter(ate))
+          .fold<double>(0, (a, l) => a + l.comSinal);
+      pontos.add((i, c.saldo! + (depois ? mov : -mov)));
+    }
+    if (pontos.isNotEmpty) r.add((c.nome, pontos));
+  }
+  return r;
 }

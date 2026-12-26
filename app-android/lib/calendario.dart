@@ -697,9 +697,11 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
   final lancs = await b.lancamentosEntre(ini, fim, contaId: contaId);
   final prev = await b.previstos(contaId: contaId);
   final (tirados, valores) = await b.ajustesFalta(ano, mes);
-  final esperados = ajustarEsperados(esperadosDoMes(lancs, ano, mes, h), tirados, valores);
+  final fixas = await b.categoriasFixas();
+  final esperados = ajustarEsperados(esperadosDoMes(lancs, ano, mes, h, categoriasFixas: fixas), tirados, valores);
   final cal = diasDoMes(lancs, ano, mes, contas, hoje: h, previstos: [...prev, ...esperados]);
   final prox = DateTime(ano, mes + 1, 1);
-  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: prev, soRecentes: true);
+  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: prev, soRecentes: true,
+      categoriasFixas: fixas);
   return (cal, p);
 }

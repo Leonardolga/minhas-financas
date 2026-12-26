@@ -48,11 +48,11 @@ final _secoes = <(String, List<_Pagina>)>[
     _Pagina('importar', '📥', 'Importar', (_) => const SizedBox.shrink(), largura: 2400),
   ]),
   ('🎯 Planejar', [
-    _Pagina('calendario', '📅', 'Calendário', (_) => const TelaCalendario()),
-    _Pagina('orcamento', '🎯', 'Orçamento', (_) => const TelaOrcamento(), largura: 900),
-    _Pagina('metas', '🏁', 'Metas', (_) => const TelaMetas(), largura: 900),
-    _Pagina('calculadora', '🧮', 'Calculadora', (_) => const TelaCalculadora(), largura: 900),
-    _Pagina('fechamento', '🧾', 'Fechamento do mês', (_) => const TelaFechamento(), largura: 900),
+    _Pagina('calendario', '📅', 'Calendário', (_) => const TelaCalendario(), largura: 2400),
+    _Pagina('orcamento', '🎯', 'Orçamento', (_) => const TelaOrcamento(), largura: 2400),
+    _Pagina('metas', '🏁', 'Metas', (_) => const TelaMetas(), largura: 2400),
+    _Pagina('calculadora', '🧮', 'Calculadora', (_) => const TelaCalculadora(), largura: 2400),
+    _Pagina('fechamento', '🧾', 'Fechamento do mês', (_) => const TelaFechamento(), largura: 2400),
   ]),
   ('📊 Gráficos e avisos', [
     _Pagina('graficos', '📊', 'Gráficos', (_) => const TelaGraficos()),

@@ -1,6 +1,8 @@
 // Tabela das telas de computador: as linhas que cabem na janela, o resto em outras páginas, sem rolar.
 import 'package:material_ui/material_ui.dart';
 
+import 'como_usar.dart';
+
 /// Largura de uma coluna: número = pontos fixos; negativo = parte do que sobra (-5 = cinco partes).
 class TabelaEmPaginas extends StatefulWidget {
   const TabelaEmPaginas(
@@ -10,7 +12,11 @@ class TabelaEmPaginas extends StatefulWidget {
       required this.total,
       required this.linha,
       this.aoTocar,
-      this.chaves = const {}});
+      this.chaves = const {},
+      this.ajudas = const {}});
+
+  /// Colunas com "?" ao lado do título.
+  final Map<int, String> ajudas;
 
   /// Colunas que ordenam ao clicar no título: coluna -> o valor que se compara em cada linha.
   final Map<int, Comparable<Object> Function(int)> chaves;
@@ -69,13 +75,16 @@ class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
           child: Column(children: [
         linha([
           for (final (i, n) in widget.titulos.indexed)
-            if (widget.chaves.containsKey(i))
-              TituloOrdenavel(n, i, _ordem, (o) => setState(() {
-                    _ordem = o;
-                    _pagina = 0;
-                  }))
-            else
-              Text(n, style: forte, maxLines: 1)
+            Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(
+                  child: widget.chaves.containsKey(i)
+                      ? TituloOrdenavel(n, i, _ordem, (o) => setState(() {
+                            _ordem = o;
+                            _pagina = 0;
+                          }))
+                      : Text(n, style: forte, maxLines: 1)),
+              if (widget.ajudas[i] case final ajuda?) ...[const SizedBox(width: 4), Interrogacao(ajuda)],
+            ])
         ], fundo: cores.surfaceContainerHigh),
         for (final i in linhas.sublist(atual * cabem, fim))
           linha(widget.linha(i), aoTocar: widget.aoTocar == null ? null : () => widget.aoTocar!(i)),

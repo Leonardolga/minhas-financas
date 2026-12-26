@@ -235,7 +235,9 @@ class ItemCalculadora {
   final int? id;
   final String tipo, nome;
   final double valor;
-  const ItemCalculadora({this.id, required this.tipo, required this.nome, required this.valor});
+  final int? dia; // vencimento (só das contas)
+  final String? grupo; // 'Reserva' ou 'Gasto extra' (só do uso da sobra)
+  const ItemCalculadora({this.id, required this.tipo, required this.nome, required this.valor, this.dia, this.grupo});
 }
 
 class LinhaOrcamento {
@@ -374,6 +376,7 @@ class Banco {
                 onConfigure: (db) => trancar(db, chave!),
                 onCreate: _criar,
                 onUpgrade: atualizar));
+    await _colunasNovas(db);
     await consertarGatilhos(db);
     await _sincronizarRegrasNovas(db);
     final b = _abertos[arquivo] = Banco._(db);
@@ -382,6 +385,14 @@ class Banco {
   }
 
   static const versaoBanco = 8;
+
+  /// Colunas que entraram sem mudar a versão do banco, para a cópia de segurança continuar valendo em quem
+  /// ainda não atualizou (a restauração ignora colunas que não conhece).
+  static Future<void> _colunasNovas(Database db) async {
+    final tem = {for (final c in await db.rawQuery('PRAGMA table_info(calculadora)')) c['name']};
+    if (!tem.contains('dia')) await db.execute('ALTER TABLE calculadora ADD COLUMN dia INTEGER');
+    if (!tem.contains('grupo')) await db.execute('ALTER TABLE calculadora ADD COLUMN grupo TEXT');
+  }
 
   /// Tranca o banco fora do Android (SQLite3 Multiple Ciphers). Sem a criptografia disponível o app
   /// não abre: melhor parar do que gravar os dados abertos.
@@ -484,6 +495,7 @@ class Banco {
     await _v6(db);
     await _v7(db);
     await _v8(db);
+    await _colunasNovas(db);
   }
 
   /// O que a pessoa desmarcou ou corrigiu na lista "Falta pagar" do mês.
@@ -1770,6 +1782,21 @@ class Banco {
     return [for (final r in l) (DateTime.parse(r['quando'] as String), (r['valor'] as num).toDouble())];
   }
 
+  /// Todas as alterações do orçamento, da mais nova para a mais antiga, com o valor de antes (0 = sem limite).
+  Future<List<({DateTime quando, String categoria, double antes, double depois})>> historicoDoOrcamento() async {
+    final l = await db.rawQuery('SELECT h.quando, h.valor, h.categoria_id, c.nome FROM orcamento_historico h '
+        'JOIN categorias c ON c.id = h.categoria_id ORDER BY h.id');
+    final ultimo = <int, double>{};
+    final r = <({DateTime quando, String categoria, double antes, double depois})>[];
+    for (final x in l) {
+      final id = x['categoria_id'] as int, v = (x['valor'] as num).toDouble();
+      r.add((quando: DateTime.parse(x['quando'] as String), categoria: x['nome'] as String, antes: ultimo[id] ?? 0,
+          depois: v));
+      ultimo[id] = v;
+    }
+    return r.reversed.toList();
+  }
+
   /// Média de gasto por categoria nos 3 meses antes de (ano, mes): sugestão de orçamento.
   Future<Map<String, double>> mediaGastos(int ano, int mes) async {
     final soma = <String, double>{};
@@ -1881,6 +1908,15 @@ class Banco {
     return r;
   }
 
+  /// Transferências para a poupança desde [desde] (para o gráfico da meta).
+  Future<List<(DateTime, double)>> transferenciasParaPoupanca(DateTime? desde) async {
+    final l = await db.rawQuery(
+        "SELECT l.data, l.valor FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id "
+        "WHERE l.tipo = 'saida' AND c.nome IN ('Poupança', 'Provável poupança') AND l.data >= ? ORDER BY l.data",
+        [desde == null ? '0000-00-00' : _iso(desde)]);
+    return [for (final r in l) (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble())];
+  }
+
   Future<void> salvarMeta(Meta m) async {
     if (m.nome.trim().isEmpty) throw ArgumentError('Dê um nome para a meta.');
     if (m.alvo <= 0) throw ArgumentError('O valor da meta precisa ser maior que zero.');
@@ -1903,18 +1939,23 @@ class Banco {
 
   // ---------------------------------------------------------------- calculadora
   Future<List<ItemCalculadora>> calculadora() async {
-    final l = await db.query('calculadora', orderBy: 'id');
+    final l = await db.query('calculadora', orderBy: 'tipo, dia IS NULL, dia, id');
     return [
       for (final r in l)
         ItemCalculadora(
-            id: r['id'] as int, tipo: r['tipo'] as String, nome: r['nome'] as String, valor: (r['valor'] as num).toDouble())
+            id: r['id'] as int,
+            tipo: r['tipo'] as String,
+            nome: r['nome'] as String,
+            valor: (r['valor'] as num).toDouble(),
+            dia: r['dia'] as int?,
+            grupo: r['grupo'] as String?)
     ];
   }
 
   Future<void> salvarItemCalculadora(ItemCalculadora i) async {
     if (i.nome.trim().isEmpty) throw ArgumentError('Escreva um nome.');
     if (i.valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
-    final dados = {'tipo': i.tipo, 'nome': i.nome.trim(), 'valor': i.valor};
+    final dados = {'tipo': i.tipo, 'nome': i.nome.trim(), 'valor': i.valor, 'dia': i.dia, 'grupo': i.grupo};
     if (i.id == null) {
       await db.insert('calculadora', dados);
     } else {

@@ -26,6 +26,7 @@ import contas_pagar
 import celular
 import contas_bancarias
 import cofre
+import conferencia
 import dicas
 import encerrar
 import faturas
@@ -4095,6 +4096,54 @@ def perguntar_manuais(b, itens_lidos, posicoes, conta_de, chave):
     return juntar
 
 
+def quadro_extrato(b, lidos, conta_de, chave):
+    """O app contra o extrato: o que sobra, o que falta e se o PDF foi lido direito."""
+    for nome, _, extrato in lidos:
+        erros = conferencia.leitura(extrato.saldos, extrato.transacoes)
+        if erros:
+            dia, lido, banco_diz = erros[0]
+            st.error((f"**{nome}: a leitura não fecha com o saldo do banco** em {len(erros)} dia(s). O primeiro é "
+                      f"{dia:%d/%m/%Y}: pelo que foi lido daria {brl(lido)} e o banco diz {brl(banco_diz)}. "
+                      "Não apague nada por esta conferência e avise quem cuida do app.").replace("$", "\\$"), icon="🛑")
+            return
+    contas = {}
+    for _, _, extrato in lidos:
+        contas.setdefault(conta_de[(extrato.banco, extrato.numero or "")], []).append(extrato.transacoes)
+    for conta_id, arquivos in contas.items():
+        r = b.conferir_extrato(arquivos, conta_id)
+        if r is None:
+            continue
+        periodo_txt = f"de {r['de']:%d/%m/%Y} a {r['ate']:%d/%m/%Y}"
+        if r["bate"]:
+            st.success(f"**O app bate com o extrato** {periodo_txt}: {r['no_arquivo']} lançamento(s), "
+                       "nada sobrando e nada faltando.", icon="✅")
+        elif r["sobram"]:
+            soma = {tipo: sum(x["valor"] for x in r["sobram"] if x["tipo"] == tipo) for tipo in ("saida", "entrada")}
+            st.warning((f"**{len(r['sobram'])} lançamento(s) a mais no app** {periodo_txt}, que o extrato não tem: "
+                        f"{brl(soma['saida'])} em saídas e {brl(soma['entrada'])} em entradas. Em geral são "
+                        "cópias da mesma compra.").replace("$", "\\$"), icon="⚠️")
+            with st.expander(f"Ver e apagar os {len(r['sobram'])} que sobram"):
+                certo = st.checkbox("Este arquivo é o extrato completo desses dias", key=f"ext_ok_{chave}_{conta_id}",
+                                    help="Se o arquivo veio filtrado (só um tipo, só alguns dias), o que ficou "
+                                         "de fora apareceria aqui como sobra.")
+                if st.button(f"🗑️ Apagar os {len(r['sobram'])} que sobram", disabled=not certo,
+                             key=f"ext_apagar_{chave}_{conta_id}"):
+                    b.excluir_lancamentos([x["id"] for x in r["sobram"]])
+                    st.rerun()
+                st.dataframe(pd.DataFrame([{"Data": date.fromisoformat(str(x["data"])[:10]),
+                                            "Descrição": x["descricao"], "Categoria": x["categoria"],
+                                            "Valor": x["valor"] * (1 if x["tipo"] == "entrada" else -1)}
+                                           for x in r["sobram"]]), hide_index=True, width="stretch", height=260,
+                             column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY"),
+                                            "Valor": st.column_config.NumberColumn(format="R$ %.2f")})
+        else:
+            st.info(f"**Nada sobrando** {periodo_txt}. Faltam {len(r['faltam'])} lançamento(s) do extrato no app.",
+                    icon="🔎")
+        if r["a_mao"]:
+            st.caption(f"{len(r['a_mao'])} lançamento(s) feito(s) à mão nesses dias não estão no extrato "
+                       "(dinheiro, por exemplo). Ficam como estão.")
+
+
 def revisar_extratos(b, arquivos, pasta_extratos):
     lidos = ler_extratos(b, arquivos)
     if not lidos:
@@ -4113,7 +4162,8 @@ def revisar_extratos(b, arquivos, pasta_extratos):
     conta_de, nome_nova_de = {}, {}
     for (banco_g, numero), posicoes in grupos.items():
         extrato = lidos[posicoes[0]][2]
-        sugerida = b.conta_do_extrato(extrato.banco, extrato.numero)
+        sugerida = b.conta_do_extrato(extrato.banco, extrato.numero) or b.conta_com_os_mesmos(
+            [t for n in posicoes for t in lidos[n][2].transacoes])
         opcoes = list(nome_conta) + [NOVA_CONTA]
         de_qual = f" · {banco_g} {numero}".rstrip() if len(grupos) > 1 else ""
         c_conta, c_nome = st.columns(2)
@@ -4129,6 +4179,8 @@ def revisar_extratos(b, arquivos, pasta_extratos):
             nome_nova_de[(banco_g, numero)] = c_nome.text_input(
                 "Nome da nova conta" + de_qual, value=b.nome_sugerido_conta(extrato.banco, extrato.numero),
                 key=f"nconta_{hash_arq}_{banco_g}_{numero}", help="Ex.: Itaú Leo, Nubank, Conta salário")
+
+    conferido = st.container()  # preenchido no fim: depois de importar, mostra o resultado já atualizado
 
     # ---- todos os lançamentos numa lista só ----
     itens_lidos = []  # dicts com t, chave, grupo, poupanca, ja
@@ -4209,8 +4261,12 @@ def revisar_extratos(b, arquivos, pasta_extratos):
                                   repr(sorted(respostas.items())))
     selecionados = editado[editado["Importar"] & ~editado["Já importado"]]
     juntar = perguntar_manuais(b, itens_lidos, list(selecionados.index), conta_de, hash_arq)
-    if st.button(f"Importar {len(selecionados)} lançamento(s)", type="primary",
-                 disabled=selecionados.empty):
+    if not st.button(f"Importar {len(selecionados)} lançamento(s)", type="primary",
+                     disabled=selecionados.empty):
+        with conferido:
+            quadro_extrato(b, lidos, conta_de, hash_arq)
+        return
+    else:
         itens, erros = {}, []
         for i, linha in selecionados.iterrows():
             tipo = "entrada" if linha["Valor"] > 0 else "saida"
@@ -4285,6 +4341,8 @@ def revisar_extratos(b, arquivos, pasta_extratos):
         c1.page_link(PAGINAS["resumo"], label="Ver o resumo do mês", icon="🏠")
         c2.page_link(PAGINAS["lancamentos"], label="Ver os lançamentos", icon="📒")
         c3.page_link(PAGINAS["painel"], label="Ver os gráficos", icon="📊")
+        with conferido:
+            quadro_extrato(b, lidos, conta_de, hash_arq)
 
 
 def pagina_insights():

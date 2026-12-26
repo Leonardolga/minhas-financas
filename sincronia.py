@@ -13,6 +13,7 @@ import uuid
 from pathlib import Path
 
 import levar_celular
+import repetidos
 from importador import chave_importacao, normalizar
 
 VERSAO_ARQUIVO = 100  # alto de propósito: o "Restaurar" do celular recusa este arquivo
@@ -295,6 +296,45 @@ def unir_contas(con, base, remoto):
             con.execute("UPDATE contas SET nome = ? WHERE id = ?", (b, daqui[a]["id"]))
 
 
+_SEM_CATEGORIA = ("Outras despesas", "Outras receitas", "PIX")
+
+
+def mesmas_compras(base, local, remoto, q_remoto):
+    """A mesma compra importada nos dois aparelhos com o nome escrito diferente viraria duas: a do arquivo
+    passa a ter a chave da daqui. Só lançamentos importados, novos dos dois lados, de mesmo dia, valor e conta.
+    Devolve (base, remoto, q_remoto) ajustados."""
+    b, l = base.get("lancamentos", {}), local.get("lancamentos", {})
+    r, q = dict(remoto.get("lancamentos", {})), dict(q_remoto.get("lancamentos", {}))
+
+    def onde(v):
+        return v["data"], v["valor"], v["tipo"], v["conta"]
+
+    livres = {}
+    for c in sorted(set(l) - set(r) - set(b)):
+        if l[c]["importado"]:
+            livres.setdefault(onde(l[c]), []).append(c)
+    b, novo_nome = dict(b), {}
+    for c in sorted(set(r) - set(l) - set(b)):
+        iguais = livres.get(onde(r[c]), [])
+        par = next((x for x in iguais if repetidos.mesmo_nome(l[x]["descricao"], r[c]["descricao"])), None)
+        if not r[c]["importado"] or par is None:
+            continue
+        iguais.remove(par)
+        novo_nome[c] = par
+        v = r.pop(c)
+        q.pop(c, None)
+        daqui = l[par]
+        if daqui["categoria"][1] in _SEM_CATEGORIA and v["categoria"][1] not in _SEM_CATEGORIA:
+            b[par] = daqui  # só a categoria de lá mudou: ela vale
+            r[par] = {**daqui, "categoria": v["categoria"]}
+        else:
+            r[par] = daqui
+    for c, v in r.items():
+        if v.get("par") in novo_nome:
+            r[c] = {**v, "par": novo_nome[v["par"]]}
+    return ({**base, "lancamentos": b}, {**remoto, "lancamentos": r}, {**q_remoto, "lancamentos": q})
+
+
 def juntar(base, local, remoto, q_local, q_remoto):
     """Junta as duas versões em relação à base. Devolve (documento, quando)."""
     doc, quando = {}, {}
@@ -493,7 +533,8 @@ def sincronizar(con, arquivo, senha):
     local, linhas, q_local = ler_local(con)
     remoto = remoto or {"id": uuid.uuid4().hex, "dados": {}, "quando": {}}
     rev = uuid.uuid4().hex
-    doc, quando = juntar(base.get("dados", {}), local, remoto["dados"], q_local, remoto["quando"])
+    antes_dados, la, q_la = mesmas_compras(base.get("dados", {}), local, remoto["dados"], remoto["quando"])
+    doc, quando = juntar(antes_dados, local, la, q_local, q_la)
     _aplicar(con, local, linhas, doc)
     final = ler_local(con)[0]
     recebido, enviado = _resumo(local, final), _resumo(remoto["dados"], final)

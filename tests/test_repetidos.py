@@ -63,3 +63,46 @@ def test_banco_acha_apaga_a_copia_e_lembra_o_nao(tmp_path):
     assert len(grupo) == 2
     b.nao_sao_repetidos([x["id"] for x in grupo])
     assert b.repetidos() == []
+
+
+def test_na_mesma_conta_vale_dia_e_valor_mesmo_com_nome_todo_diferente(tmp_path):
+    existentes = [l(1, "MARIA S", 20), l(2, "PADARIA SOL", 8)]
+    novos = [(date(2026, 12, 9), "PIX QR 000123", -20.0), (date(2026, 12, 9), "FARMACIA", -20.0),
+             (date(2026, 12, 9), "PADARIA SOL", -8.0)]
+    # na conta, o banco diz quantas compras houve: só a que passa do que o app tem é nova
+    assert repetidos.ja_no_app(novos, existentes, exatas={2}, so_pelo_nome=False) == {0}
+    assert repetidos.ja_no_app(novos, existentes, exatas={2}) == set()  # conta nova: só pelo nome
+
+
+def test_banco_confere_o_extrato_da_conta(tmp_path):
+    from db import Banco
+    from importador import Transacao
+    b = Banco(tmp_path / "t.db")
+    cat = next(c["id"] for c in b.listar_categorias() if c["tipo"] == "saida")
+    conta = b.criar_conta("Banco", "Itaú")
+    t = Transacao(date(2026, 12, 9), "GARAGE PARK", -20.0)
+    for chave, desc in (("k1", "GARAGE PARK"), ("k2", "COMPRA DEBITO GARAGE 0912")):
+        b.importar([{"data_": t.data, "descricao": desc, "valor": 20, "tipo": "saida", "categoria_id": cat,
+                     "chave": chave}], "Itaú", conta_id=conta)
+    b.criar_lancamento(t.data, "Feira", 5, "saida", cat, conta_id=conta)
+    r = b.conferir_extrato([[t]], conta)
+    assert [x["descricao"] for x in r["sobram"]] == ["COMPRA DEBITO GARAGE 0912"]
+    assert [x["descricao"] for x in r["a_mao"]] == ["Feira"]
+    b.excluir_lancamentos([x["id"] for x in r["sobram"]])
+    assert b.conferir_extrato([[t]], conta)["bate"]
+    assert b.ja_com_outro_nome([Transacao(t.data, "NOME QUE NADA LEMBRA", -20.0)], conta, set()) == {0}
+    assert b.conferir_extrato([[t]], None) is None  # conta ainda não criada: nada a conferir
+
+
+def test_reconhece_a_conta_pelos_lancamentos_quando_o_arquivo_nao_diz_qual_e(tmp_path):
+    from db import Banco
+    from importador import Transacao
+    b = Banco(tmp_path / "t.db")
+    cat = next(c["id"] for c in b.listar_categorias() if c["tipo"] == "saida")
+    um, dois = b.criar_conta("Um", "Itaú"), b.criar_conta("Dois", "Outro")
+    ts = [Transacao(date(2026, 12, d), f"LOJA {d}", -float(d)) for d in (3, 4, 5, 6)]
+    b.importar([{"data_": t.data, "descricao": t.descricao, "valor": -t.valor, "tipo": "saida", "categoria_id": cat,
+                 "chave": f"k{i}"} for i, t in enumerate(ts[:3])], "Itaú", conta_id=dois)
+    assert b.conta_com_os_mesmos(ts) == dois  # 3 dos 4 já estão lá
+    assert b.conta_com_os_mesmos([Transacao(date(2026, 12, 20), "NOVA", -1.0), ts[0]]) is None
+    assert um != dois

@@ -43,6 +43,7 @@ class Extrato:
     numero: str = ""  # agência/conta, quando o arquivo informa (OFX)
     saldo: float | None = None  # saldo informado no fim do extrato
     saldo_data: date | None = None
+    saldos: dict = field(default_factory=dict)  # dia -> saldo no fim do dia, para conferir a leitura
 
     def eh_poupanca(self, t):
         """Transferência enviada sem nome com o mesmo valor da transferência agendada para a poupança."""
@@ -130,6 +131,7 @@ def ler_itau_pdf(texto):
     if saldos:  # o saldo do dia mais recente vira o saldo da conta (o calendário anda a partir dele)
         ex.saldo_data = max(saldos)
         ex.saldo = saldos[ex.saldo_data]
+        ex.saldos = saldos
     return ex
 
 

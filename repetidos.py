@@ -49,29 +49,37 @@ def _sem_numeros(descricao):
     return " ".join(re.sub(r"\d+", " ", normalizar(descricao)).split())
 
 
-def ja_no_app(novos, existentes, exatas):
+def ja_no_app(novos, existentes, exatas, so_pelo_nome=True):
     """`novos`: [(data, descrição, valor com sinal)] do arquivo; `existentes`: lançamentos importados da conta;
-    `exatas`: índices de `novos` que já casaram pela chave. Devolve os outros índices que já estão no app."""
+    `exatas`: índices de `novos` que já casaram pela chave. Devolve os outros índices que já estão no app.
+    Com `so_pelo_nome` falso (conta que já existe), o que vale é quantas compras de mesmo dia e valor o banco
+    traz e quantas o app já tem, ainda que o nome não lembre em nada."""
     livres = {}
     for x in existentes:
         livres.setdefault((str(x["data"])[:10], round(float(x["valor"]), 2), x["tipo"]), []).append(x)
 
-    def chave(data, valor):
-        return str(data)[:10], round(abs(valor), 2), "entrada" if valor > 0 else "saida"
+    def iguais(i):
+        data, _, valor = novos[i]
+        return livres.get((str(data)[:10], round(abs(valor), 2), "entrada" if valor > 0 else "saida"), [])
 
+    achados, sem_dono = set(), []
     for i in sorted(exatas):  # quem casou pela chave já tem dono
-        data, desc, valor = novos[i]
-        iguais = livres.get(chave(data, valor), [])
-        dono = next((x for x in iguais if _sem_numeros(x["descricao"]) == _sem_numeros(desc)), None)
+        dono = next((x for x in iguais(i) if _sem_numeros(x["descricao"]) == _sem_numeros(novos[i][1])), None)
         if dono is not None:
-            iguais.remove(dono)
-    achados = set()
-    for i, (data, desc, valor) in enumerate(novos):
+            iguais(i).remove(dono)
+        else:
+            sem_dono.append(i)
+    for i, (_, desc, _) in enumerate(novos):
         if i in exatas:
             continue
-        iguais = livres.get(chave(data, valor), [])
-        dono = next((x for x in iguais if mesmo_nome(x["descricao"], desc)), None)
+        dono = next((x for x in iguais(i) if mesmo_nome(x["descricao"], desc)), None)
         if dono is not None:
-            iguais.remove(dono)
+            iguais(i).remove(dono)
             achados.add(i)
+    if not so_pelo_nome:
+        for i in sem_dono + [i for i in range(len(novos)) if i not in exatas and i not in achados]:
+            if iguais(i):
+                iguais(i).pop(0)
+                if i not in exatas:
+                    achados.add(i)
     return achados

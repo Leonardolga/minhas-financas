@@ -2,6 +2,8 @@
 import json
 from datetime import date
 
+import repetidos
+
 CHAVE = "ancoras_{}"  # config: saldos já informados de uma conta, [[data, saldo], ...]
 
 
@@ -53,3 +55,63 @@ def conferir(guardado, lancamentos, conta_id):
                       if not l["conta_id"] and d0 <= _data(l) <= d1 and abs(_sinal(l) - dif) < 0.01]
     return {"de": d0, "ate": d1, "saldo_de": s0, "movimento": movimento, "esperado": round(s0 + movimento, 2),
             "banco": s1, "diferenca": dif, "quantos": len(meio), "suspeitos": suspeitos[:5]}
+
+
+# ---------- o app contra o arquivo do extrato ----------
+def _chave(data_, valor_com_sinal):
+    return data_, round(valor_com_sinal, 2)
+
+
+def extrato(arquivos, lancamentos, conta_id):
+    """Confere os lançamentos da conta com o que os arquivos do extrato trazem, nos dias que cada um cobre.
+    Vale dia e valor; o nome não importa (o mesmo banco escreve de um jeito em cada arquivo).
+    `arquivos`: uma lista de transações por arquivo. Devolve None se não há o que conferir."""
+    arquivos = [a for a in arquivos if a]
+    if not arquivos:
+        return None
+    periodos = [(min(t.data for t in a), max(t.data for t in a)) for a in arquivos]
+    do_banco = {}  # (dia, valor) -> transações; o mesmo dia em dois arquivos não conta em dobro
+    for a in arquivos:
+        deste = {}
+        for t in a:
+            deste.setdefault(_chave(t.data, t.valor), []).append(t)
+        for c, ts in deste.items():
+            if len(ts) > len(do_banco.get(c, ())):
+                do_banco[c] = ts
+    do_app, a_mao = {}, []
+    for l in lancamentos:
+        dia = _data(l)
+        if l["conta_id"] not in (conta_id, None) or not any(de <= dia <= ate for de, ate in periodos):
+            continue
+        do_app.setdefault(_chave(dia, _sinal(l)), []).append(l)
+    sobram, faltam = [], []
+    for c in sorted({*do_banco, *do_app}):
+        banco, app = list(do_banco.get(c, ())), list(do_app.get(c, ()))
+        # quem casa primeiro fica: o desta conta, com o nome do arquivo, já com categoria, o mais antigo
+        app.sort(key=lambda l: (l["conta_id"] is None,
+                                not any(repetidos.mesmo_nome(l["descricao"], t.descricao) for t in banco),
+                                l.get("categoria") in ("Outras despesas", "Outras receitas", "PIX"), l["id"]))
+        for l in app[:len(banco)]:
+            par = next((t for t in banco if repetidos.mesmo_nome(l["descricao"], t.descricao)), banco[0])
+            banco.remove(par)
+        faltam += banco
+        for l in app[len(do_banco.get(c, ())):]:
+            if not l["importado"]:
+                a_mao.append(l)
+            elif l["conta_id"] is not None or conta_id is None:
+                sobram.append(l)
+    return {"de": min(de for de, _ in periodos), "ate": max(ate for _, ate in periodos),
+            "no_arquivo": sum(map(len, do_banco.values())), "sobram": sobram, "faltam": faltam, "a_mao": a_mao,
+            "bate": not sobram and not faltam}
+
+
+def leitura(saldos, transacoes):
+    """O PDF traz o saldo de cada dia: de um para o outro, a soma do que foi lido tem que fechar.
+    Devolve [(dia, saldo esperado pela leitura, saldo do banco)] dos dias que não fecham."""
+    erros = []
+    dias = sorted(saldos)
+    for antes, dia in zip(dias, dias[1:]):
+        esperado = round(saldos[antes] + sum(t.valor for t in transacoes if antes < t.data <= dia), 2)
+        if abs(esperado - saldos[dia]) >= 0.01:
+            erros.append((dia, esperado, round(saldos[dia], 2)))
+    return erros

@@ -51,9 +51,16 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         if (s.hasError) return Center(child: Text('Não deu para montar o calendário: ${s.error}'));
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final (cal, proj) = s.data!;
-        final prox = DateTime(e.ano, e.mes + 1, 1);
-        if (telaGrande(context)) return _computador(context, cal, proj, prox);
+        // mês que ainda não chegou: só a projeção dele
+        final agora = DateTime.now();
+        final futuro = DateTime(e.ano, e.mes, 1).isAfter(DateTime(agora.year, agora.month, 1));
+        final prox = futuro ? DateTime(e.ano, e.mes, 1) : DateTime(e.ano, e.mes + 1, 1);
+        if (futuro) _projecao = true;
+        if (telaGrande(context)) return _computador(context, cal, proj, prox, futuro);
         return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
+          if (futuro)
+            Text('🔮 ${meses[prox.month - 1]}/${prox.year} ainda não chegou: veja o que se espera dele.')
+          else
           SegmentedButton<bool>(
             segments: [
               ButtonSegment(value: false, label: FittedBox(child: Text('${meses[e.mes - 1]} ${e.ano}', maxLines: 1))),
@@ -364,12 +371,12 @@ class _TelaCalendarioState extends State<TelaCalendario> {
       const SizedBox(height: 8),
       _Totais([
         ('Deve entrar', p.entradas, corEntrada(context)),
-        ('🔒 Fixas', p.fixas, null),
+        ('🔒 Fixas e boletos', p.fixas + p.previstosSaidas, null),
         ('🔀 Variáveis', p.variaveis, null),
         if (cal.saldoDaConta)
           ('Saldo no fim', p.saldoFim, p.saldoFim >= 0 ? corOk(context) : corAlerta(context))
         else
-          ('Deve sobrar', p.entradas - p.fixas - p.variaveis, null),
+          ('Deve sobrar', p.entradas - p.fixas - p.variaveis - p.previstosSaidas, null),
       ]),
       if (cal.saldoDaConta && p.negativoEm != null)
         _Aviso('Pela projeção, o saldo fica negativo a partir do dia ${_dm(p.negativoEm!)}. '
@@ -440,7 +447,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
 
   bool _lista = false; // na projeção: a tabela "o que deve cair" no lugar da grade
 
-  Widget _computador(BuildContext context, MesCalendario cal, Projecao? proj, DateTime prox) {
+  Widget _computador(BuildContext context, MesCalendario cal, Projecao? proj, DateTime prox, bool futuro) {
     final e = EstadoScope.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
@@ -448,6 +455,10 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         Row(children: [
           const TituloPagina('Calendário'),
           const SizedBox(width: 24),
+          if (futuro)
+            Flexible(
+                child: Text('🔮 ${meses[prox.month - 1]}/${prox.year} ainda não chegou: veja o que se espera dele.'))
+          else
           SegmentedButton<bool>(
             segments: [
               ButtonSegment(value: false, label: Text('📅 ${meses[e.mes - 1]}/${e.ano}')),
@@ -693,12 +704,12 @@ class _TelaCalendarioState extends State<TelaCalendario> {
       const SizedBox(height: 8),
       Numeros([
         Numero('Deve entrar', brl(p.entradas)),
-        Numero('🔒 Contas fixas', brl(p.fixas)),
+        Numero('🔒 Contas fixas e boletos', brl(p.fixas + p.previstosSaidas)),
         Numero('🔀 Variáveis', brl(p.variaveis),
             ajuda: 'Contas que se repetem com valor que muda (${brl(p.variaveisRecorrentes)}) + gastos do dia a dia '
                 '(${brl(p.diaADia)}).'),
         semSaldo
-            ? Numero('Deve sobrar', brl(p.entradas - p.fixas - p.variaveis))
+            ? Numero('Deve sobrar', brl(p.entradas - p.fixas - p.variaveis - p.previstosSaidas))
             : Numero('Saldo no fim do mês', brl(p.saldoFim),
                 sub: p.saldoFim < 0 ? 'negativo' : null, corSub: corAlerta(context)),
       ]),

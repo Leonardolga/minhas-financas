@@ -217,6 +217,8 @@ class Projecao {
       required this.poupanca, required this.outrasEntradasMedia, required this.saldoInicio,
       required this.saldoFim, required this.diaADiaPorCategoria, this.menor, this.negativoEm});
   double get variaveis => _r(variaveisRecorrentes + diaADia);
+  /// Boletos e saídas anotadas do mês (fora das contas que se repetem).
+  double get previstosSaidas => _r(postos.where((x) => x.tipo == 'saida').fold(0.0, (a, x) => a + x.valor));
 }
 
 double _mediana(List<num> v) {
@@ -769,9 +771,63 @@ List<Previsto> esperadosDoMes(List<Lancamento> lancs, int ano, int mes, DateTime
   return out;
 }
 
+typedef ItemFuturo = ({int dia, String nome, double valor, String categoria, String origem});
+
+class MesFuturo {
+  final List<ItemFuturo> entradas, contas;
+  final double diaADia;
+  const MesFuturo(this.entradas, this.contas, this.diaADia);
+  double get totalEntradas => _r(entradas.fold(0.0, (a, x) => a + x.valor));
+  double get totalContas => _r(contas.fold(0.0, (a, x) => a + x.valor));
+  double get sobra => _r(totalEntradas - totalContas);
+}
+
+/// O que se espera de um mês que ainda não chegou (igual ao calendario.mes_futuro do computador): entradas de
+/// costume, contas fixas, boletos, o que a pessoa anotou e a fatura do cartão. [faturas]: (nome, vencimento,
+/// valor) já importadas. Null se não há nada.
+MesFuturo? mesFuturo(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
+    {Set<String> categoriasFixas = fixasPadrao,
+    List<Previsto> previstos = const [],
+    List<(String, DateTime, double)> faturas = const []}) {
+  bool doMes(DateTime d) => d.year == ano && d.month == mes;
+  final p = projecao(lancs, ano, mes, hoje, categoriasFixas: categoriasFixas, previstos: previstos, soRecentes: true);
+  final lancados = [for (final l in lancs) if (doMes(l.data) && !l.interna) l];
+  final ja = {for (final l in lancados) (l.tipo, _chave(l))};
+  final anotados = [for (final x in previstos) if (doMes(x.data) && !x.paga) x];
+  final fats = [for (final f in faturas) if (doMes(f.$2)) f];
+  if (p == null && anotados.isEmpty && fats.isEmpty && lancados.isEmpty) return null;
+  final entradas = <ItemFuturo>[], contas = <ItemFuturo>[];
+  void por(String tipo, int dia, String nome, double valor, String categoria, String origem) =>
+      (tipo == 'entrada' ? entradas : contas)
+          .add((dia: dia, nome: nome, valor: _r(valor), categoria: categoria, origem: origem));
+  for (final r in p?.recorrentes ?? const <ContaPrevista>[]) {
+    if (ja.contains((r.tipo, r.chave))) continue;
+    // a fatura de verdade vale no lugar do pagamento de costume
+    if (fats.isNotEmpty && r.tipo == 'saida' && r.categoria == 'Cartão de crédito') continue;
+    por(r.tipo, r.dia, r.nome, r.valor, r.categoria, 'todo mês');
+  }
+  for (final x in anotados) {
+    por(x.tipo, x.data.day, x.descricao, x.valor, x.categoria, x.contaPagar ? 'boleto' : 'anotado');
+  }
+  for (final l in lancados) {
+    por(l.tipo, l.data.day, nomeCurto(l.descricao), l.valor, l.categoria, 'lançado');
+  }
+  for (final (nome, venc, valor) in fats) {
+    por('saida', venc.day, nome, valor, 'Cartão de crédito', 'fatura');
+  }
+  int ordem(ItemFuturo a, ItemFuturo b) => a.dia != b.dia ? a.dia - b.dia : b.valor.compareTo(a.valor);
+  entradas.sort(ordem);
+  contas.sort(ordem);
+  return MesFuturo(entradas, contas, p?.diaADia ?? 0);
+}
+
 Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {int? contaId, DateTime? hoje}) async {
   final h = hoje ?? DateTime.now();
   var contas = await b.contas();
+  final escolhido = DateTime(ano, mes, 1);
+  // o mês que ainda não chegou é mostrado pela projeção, partindo de como o mês de hoje fecha
+  final futuro = escolhido.isAfter(DateTime(h.year, h.month, 1));
+  if (futuro) (ano, mes) = (h.year, h.month);
   if (contaId != null) contas = contas.where((c) => c.id == contaId).toList();
   // desde o mais antigo entre: 4 meses antes e a data do saldo de cada conta (para andar o saldo até o mês)
   var ini = DateTime(1900, 1, 1); // tudo: sem saldo do banco, o saldo acumulado vem de todos os meses
@@ -787,16 +843,23 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
     ...await b.previstos(contaId: contaId),
     if (contaId == null) ...await cp.previstos(b, ano, mes, h)
   ];
-  final doProximo = [
-    ...await b.previstos(contaId: contaId),
-    if (contaId == null) ...await cp.previstos(b, DateTime(ano, mes + 1).year, DateTime(ano, mes + 1).month, h)
-  ];
+  Future<List<Previsto>> doMesDe(DateTime m) async => [
+        ...await b.previstos(contaId: contaId),
+        if (contaId == null) ...await cp.previstos(b, m.year, m.month, h)
+      ];
   final (tirados, valores) = await b.ajustesFalta(ano, mes);
   final fixas = await b.categoriasFixas();
   final esperados = ajustarEsperados(esperadosDoMes(lancs, ano, mes, h, categoriasFixas: fixas), tirados, valores);
   final cal = diasDoMes(lancs, ano, mes, contas, hoje: h, previstos: [...prev, ...esperados]);
-  final prox = DateTime(ano, mes + 1, 1);
-  final p = projecao(lancs, prox.year, prox.month, h, saldoInicio: cal.saldoPrevistoFim, previstos: doProximo, soRecentes: true,
-      categoriasFixas: fixas);
+  var prox = DateTime(ano, mes + 1, 1);
+  var inicio = cal.saldoPrevistoFim;
+  while (futuro && prox.isBefore(escolhido)) {
+    final meio = projecao(lancs, prox.year, prox.month, h,
+        saldoInicio: inicio, previstos: await doMesDe(prox), soRecentes: true, categoriasFixas: fixas);
+    inicio = meio?.saldoFim ?? inicio;
+    prox = DateTime(prox.year, prox.month + 1, 1);
+  }
+  final p = projecao(lancs, prox.year, prox.month, h,
+      saldoInicio: inicio, previstos: await doMesDe(prox), soRecentes: true, categoriasFixas: fixas);
   return (cal, p);
 }

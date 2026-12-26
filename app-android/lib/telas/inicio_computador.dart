@@ -15,6 +15,8 @@ import '../regras.dart';
 import 'analises.dart';
 import 'como_usar.dart';
 import 'comum.dart';
+import 'quadros.dart';
+import 'tabela.dart';
 
 class _Dados {
   late int repetidos;
@@ -88,6 +90,8 @@ class InicioComputador extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
+    final agora = DateTime.now();
+    if (DateTime(e.ano, e.mes, 1).isAfter(DateTime(agora.year, agora.month, 1))) return const InicioFuturo();
     return FutureBuilder<_Dados>(
       future: _carregar(e),
       builder: (context, s) {
@@ -580,6 +584,131 @@ class InicioComputador extends StatelessWidget {
 }
 
 /// Aviso do topo das páginas: o texto e um botão grande. Vão lado a lado numa linha.
+Future<MesFuturo?> _carregarFuturo(Estado e) async {
+  final b = e.banco;
+  final conta = e.contaId;
+  final faturas = conta != null
+      ? const <(String, DateTime, double)>[]
+      : [
+          for (final f in await b.faturas(ano: e.ano, mes: e.mes))
+            ('Fatura ${f.nome}', f.vencimento, (await b.itensFatura(f.id)).fold<double>(0, (a, i) => a + i.valor))
+        ];
+  return mesFuturo(await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: conta), e.ano, e.mes,
+      DateTime.now(),
+      categoriasFixas: await b.categoriasFixas(),
+      previstos: [
+        ...await b.previstos(contaId: conta),
+        if (conta == null) ...await cp.previstos(b, e.ano, e.mes, DateTime.now())
+      ],
+      faturas: faturas);
+}
+
+const _deOnde = {
+  'todo mês': '🔁 todo mês',
+  'boleto': '🧾 boleto',
+  'anotado': '📝 anotado',
+  'fatura': '💳 fatura',
+  'lançado': '✅ lançado'
+};
+
+/// O Início de um mês que ainda não chegou: o que deve entrar e o que já se sabe que vai sair.
+class InicioFuturo extends StatelessWidget {
+  const InicioFuturo({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final e = EstadoScope.of(context);
+    final t = Theme.of(context).textTheme;
+    Widget numero(String titulo, double valor, String ajuda, [Color? cor]) => Expanded(
+          child: Card(
+            margin: EdgeInsets.zero,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(children: [
+                  Flexible(child: Text(titulo, style: t.labelLarge)),
+                  const SizedBox(width: 6),
+                  Interrogacao(ajuda),
+                ]),
+                Text(brl(valor), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: cor)),
+              ]),
+            ),
+          ),
+        );
+    Widget lista(String titulo, List<ItemFuturo> itens) => Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Text(titulo, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 6),
+            Expanded(
+              child: itens.isEmpty
+                  ? const Text('Nada previsto.')
+                  : TabelaEmPaginas(
+                      titulos: const ['Dia', 'Nome', 'Valor', 'De onde'],
+                      larguras: const [70, -3, 130, 130],
+                      total: itens.length,
+                      chaves: {
+                        0: (n) => itens[n].dia,
+                        1: (n) => itens[n].nome.toLowerCase(),
+                        2: (n) => itens[n].valor,
+                      },
+                      linha: (n) => [
+                        celula('${itens[n].dia}'),
+                        celula(itens[n].nome),
+                        celula(brl(itens[n].valor)),
+                        celula(_deOnde[itens[n].origem]!),
+                      ],
+                    ),
+            ),
+          ]),
+        );
+    return FutureBuilder<MesFuturo?>(
+      future: _carregarFuturo(e),
+      builder: (context, s) {
+        if (s.hasError) return Center(child: Text('${s.error}'));
+        if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
+        final r = s.data;
+        return Padding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 10),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            TituloPagina('${meses[e.mes - 1]} de ${e.ano} · previsto'),
+            const SizedBox(height: 10),
+            if (r == null)
+              const Text('Ainda não dá para prever este mês: importe um extrato ou cadastre as contas em Planejar › '
+                  'Contas a pagar.')
+            else ...[
+              Row(children: [
+                numero('Deve entrar', r.totalEntradas,
+                    'Entradas que costumam vir todo mês (como o salário) e as que você anotou.', corEntrada(context)),
+                const SizedBox(width: 10),
+                numero('Contas fixas e boletos', r.totalContas,
+                    'Contas que se repetem no dia de costume, boletos das Contas a pagar, o que você anotou no '
+                        'calendário e a fatura do cartão que vence no mês.'),
+                const SizedBox(width: 10),
+                numero('Deve sobrar', r.sobra,
+                    'Antes dos gastos do dia a dia (mercado, combustível e outros que não têm dia certo).',
+                    r.sobra < 0 ? corAlerta(context) : null),
+              ]),
+              if (r.diaADia > 0) ...[
+                const SizedBox(height: 8),
+                Text('O dia a dia costuma somar cerca de ${brl(r.diaADia)} num mês e não está nas contas acima.',
+                    style: t.bodySmall),
+              ],
+              const SizedBox(height: 10),
+              Expanded(
+                child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  lista('📥 Entradas previstas', r.entradas),
+                  const SizedBox(width: 14),
+                  lista('📤 Contas e boletos previstos', r.contas),
+                ]),
+              ),
+            ],
+          ]),
+        );
+      },
+    );
+  }
+}
+
 class AvisoTopo extends StatelessWidget {
   const AvisoTopo(this.texto, this.botao, this.aoTocar, {super.key, this.baixo = false});
   final bool baixo;

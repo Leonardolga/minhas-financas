@@ -3277,11 +3277,6 @@ def quadro_fatura(b, ano, mes, a_ant, m_ant):
     venc = min(pd.Timestamp(f["vencimento"]) for f in do_mes)
     st.metric(f"Vence em {venc:%d/%m}", brl(gasto_f), delta_kpi(gasto_f, gasto_ant) if gasto_ant else None,
               delta_color="inverse")
-    for f in do_mes:  # paga em outro mês: os totais contam no mês do pagamento
-        if f["conta_em"][:7] != f["vencimento"][:7]:
-            quando = pd.Timestamp(f["conta_em"])
-            st.caption(f"Paga em {quando:%d/%m}: {brl(f['total_lancamentos'])} contam em "
-                       f"{MESES[quando.month - 1].lower()} nos totais.")
     itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
     if not itens.empty:
         top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)
@@ -3682,7 +3677,7 @@ def importar_faturas():
     b = banco()
     st.caption("Faturas do cartão em PDF, uma por mês, de **qualquer banco**, ou em CSV (Nubank, Inter, C6 e "
                "XP). Pode escolher várias de uma vez. As do Itaú e do Nubank em PDF são lidas com precisão; as "
-               "outras você confere antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento. Nos totais, as compras entram no mês em que a fatura foi paga (conforme o extrato); enquanto não houver pagamento, no mês do vencimento.")
+               "outras você confere antes de importar. Cada fatura é guardada em extratos/ano/mês do vencimento. Nos totais, as compras entram no mês em que a fatura vence, como no app do banco, mesmo que você pague antes.")
     arquivos = st.file_uploader("Escolha as faturas (PDF ou CSV)", type=["pdf", "csv"], accept_multiple_files=True,
                                 key=f"up_faturas_{st.session_state.get('perfil', '')}")
     if arquivos:
@@ -3774,7 +3769,7 @@ def importar_faturas():
                                    id_saida[cat]) for (k, n), cat in respostas.items()})
                 ultima = max(fat.vencimento for _, _, fat in lidas)
                 definir_periodo(ultima.year, ultima.month)
-                st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que for paga. "
+                st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que vence. "
                            "As compras aparecem na aba **💳 Cartão de crédito** dos Gráficos.", icon="✅")
                 aviso_iguais("fatura")
                 st.page_link(PAGINAS["painel"], label="Ver a fatura nos Gráficos", icon="💳")

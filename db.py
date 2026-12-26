@@ -1059,8 +1059,9 @@ class Banco:
         with self._conexao() as con:
             fats = [dict(r) for r in con.execute(sql + " ORDER BY vencimento, cartao", args)]
         pagas = self._datas_de_pagamento()
-        for f in fats:  # conta_em: quando entra nas contas (dia do pagamento; sem pagamento, o vencimento)
-            f["conta_em"] = pagas.get(f["id"], f["vencimento"])
+        for f in fats:  # as compras contam no vencimento; pago_em diz de onde sai o pagamento no extrato
+            f["conta_em"] = f["vencimento"]
+            f["pago_em"] = pagas.get(f["id"])
         return fats
 
     def _datas_de_pagamento(self):
@@ -1076,15 +1077,15 @@ class Banco:
         lancs = self.listar_lancamentos(ano, mes, conta_id=conta_id)
         if conta_id:
             return lancs
-        fats = [f for f in self.listar_faturas()
-                if ano is None or (int(f["conta_em"][:4]) == ano and (mes is None or int(f["conta_em"][5:7]) == mes))]
-        return analise.com_faturas(lancs, fats, self.itens_fatura([f["id"] for f in fats]))
+        todas = self.listar_faturas()
+        no_periodo = [f["id"] for f in todas
+                      if ano is None or (int(f["conta_em"][:4]) == ano and (mes is None or int(f["conta_em"][5:7]) == mes))]
+        return analise.com_faturas(lancs, todas, self.itens_fatura(no_periodo))
 
     def itens_fatura(self, fatura_ids):
         if not fatura_ids:
             return []
         marcas = ",".join("?" * len(fatura_ids))
-        pagas = self._datas_de_pagamento()
         with self._conexao() as con:
             itens = [dict(r) for r in con.execute(
                 "SELECT i.*, c.nome AS categoria, f.cartao, f.vencimento FROM fatura_itens i"
@@ -1093,7 +1094,7 @@ class Banco:
                 tuple(fatura_ids),
             )]
         for i in itens:
-            i["conta_em"] = pagas.get(i["fatura_id"], i["vencimento"])
+            i["conta_em"] = i["vencimento"]
         return itens
 
     def mudar_categoria_item_fatura(self, item_id, categoria_id):

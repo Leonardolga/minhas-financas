@@ -33,8 +33,15 @@ def pagamento_coberto(descricao, valor, faturas):
 
 
 def conta_em(f):
-    """Dia em que a fatura (ou o item dela) entra nas contas: o do pagamento no extrato; sem pagamento, o vencimento."""
-    return str(f.get("conta_em") or f["vencimento"])[:10]
+    """Dia em que as compras da fatura entram nas contas: o do vencimento, como no app do banco."""
+    return str(f["vencimento"])[:10]
+
+
+def mes_do_pagamento(f):
+    """(ano, mês) em que o pagamento desta fatura está no extrato (sem pagamento ainda, o do vencimento):
+    é de lá que o lançamento "Cartão de crédito" sai, para não contar em dobro com as compras."""
+    d = str(f.get("pago_em") or f["vencimento"])
+    return int(d[:4]), int(d[5:7])
 
 
 def datas_de_pagamento(faturas, lancamentos, folga=20):
@@ -59,12 +66,12 @@ def datas_de_pagamento(faturas, lancamentos, folga=20):
 
 
 def com_faturas(lancamentos, faturas, itens_fatura):
-    """Lançamentos do jeito que o app inteiro conta os gastos: no mês em que a fatura foi paga, o pagamento
-    do cartão ("Cartão de crédito") sai e entram as compras de dentro da fatura, cada uma na sua categoria,
-    no dia do pagamento (conta_em). Assim Resumo, Painel, Orçamento, Insights e relatório mostram os mesmos números."""
+    """Lançamentos do jeito que o app inteiro conta os gastos: o pagamento do cartão ("Cartão de crédito") sai e
+    entram as compras de dentro da fatura, cada uma na sua categoria, no mês em que a fatura vence. Assim Resumo,
+    Painel, Orçamento, Insights e relatório mostram os mesmos números."""
     meses = {}
     for f in faturas:
-        meses.setdefault((int(conta_em(f)[:4]), int(conta_em(f)[5:7])), []).append(f)
+        meses.setdefault(mes_do_pagamento(f), []).append(f)
     saida = []
     for l in lancamentos:
         d = str(l["data"])[:10]

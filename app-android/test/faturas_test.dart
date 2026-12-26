@@ -2,8 +2,14 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minhas_financas/faturas.dart';
+import 'package:minhas_financas/formato.dart';
 
 void main() {
+  test('a fatura é referente ao mês anterior ao vencimento', () {
+    expect(referenteA(DateTime(2027, 1, 10)), 'referente a dezembro');
+    expect(referenteA(DateTime(2026, 12, 5)), 'referente a novembro');
+  });
+
   // PDFs inventados (fatura de 3 cartões numa e em duas colunas), os mesmos dos testes do computador.
   for (final nome in ['caixa-1col.pdf', 'caixa-2col.pdf']) {
     test('fatura com 3 cartões: $nome', () async {

@@ -505,7 +505,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
         if (cartoes.length >= 2) filtro,
         Abas(const ['Gráficos', 'Tudo o que está na fatura'], _cartaoVer, (i) => setState(() => _cartaoVer = i)),
         for (final f in faturas)
-          Text('${f.banco} · cartão final ${f.cartao} · vence em ${dataLonga(f.vencimento)}',
+          Text('${f.banco} · cartão final ${f.cartao} · vence em ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)}',
               style: const TextStyle(fontWeight: FontWeight.w700)),
       ]),
       const SizedBox(height: 8),

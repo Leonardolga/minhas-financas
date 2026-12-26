@@ -100,7 +100,7 @@ class _Fatura extends StatelessWidget {
           child: ExpansionTile(
             shape: const Border(),
             title: Text(f.nome, style: Theme.of(context).textTheme.titleMedium),
-            subtitle: Text('Vence ${dataLonga(f.vencimento)} · ${brl(f.total)} · ${itens.length} itens\n'
+            subtitle: Text('Vence ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)} · ${brl(f.total)} · ${itens.length} itens\n'
                 '${top.take(3).map((t) => '${iconeCategoria(t.key)} ${t.key} ${brl(t.value)}').join('  ')}'),
             trailing: PopupMenuButton<String>(
               onSelected: (_) async {

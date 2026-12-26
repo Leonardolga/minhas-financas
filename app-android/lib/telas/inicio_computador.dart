@@ -354,7 +354,7 @@ class InicioComputador extends StatelessWidget {
       ], botao: 'Ver todos os avisos', destino: 'avisos'),
       if (d.faturas.isNotEmpty || r.cartao != 0)
         quadro('💳 Fatura do cartão', [
-          for (final x in d.faturas) linha('${x.nome} · vence ${dataCurta(x.vencimento)}', brl(x.total)),
+          for (final x in d.faturas) linha('${x.nome} · vence ${dataCurta(x.vencimento)} · ${referenteA(x.vencimento)}', brl(x.total)),
           if (d.faturas.isEmpty) linha('Já somada nas categorias', brl(r.cartao)),
         ], botao: 'Ver a fatura', destino: 'cartao'),
       if (d.investimentos case (final aplicado, final resgatado, final liquido))

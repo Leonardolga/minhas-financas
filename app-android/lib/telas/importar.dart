@@ -1225,7 +1225,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
                   if (d != null) setState(() => f.vencimento = d);
                 }),
             const Interrogacao(
-                'Nos totais, a fatura entra no mês do pagamento; sem pagamento no extrato, no mês do vencimento.'),
+                'Nos totais, a fatura entra no mês do vencimento e é referente ao mês anterior.'),
             Text(
                 '${qtd(f.itens.length, 'item', 'itens')} · soma ${brl(f.somaItens)} · total da fatura '
                 '${brl(f.totalFatura)} ${bate ? '✅ bate' : '⚠️ não bate (pode ser saldo anterior, juros ou linha faltando)'}'),

@@ -5,6 +5,9 @@ const meses = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
 ];
 
+/// A fatura que vence num mês traz as compras do mês anterior.
+String referenteA(DateTime vencimento) => 'referente a ${meses[(vencimento.month + 10) % 12].toLowerCase()}';
+
 /// 1234.5 → "R$ 1.234,50" (negativo: "-R$ 1.234,50").
 String brl(double v) {
   final negativo = v < 0;

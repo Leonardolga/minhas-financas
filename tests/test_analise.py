@@ -84,7 +84,7 @@ def test_pagamento_de_outro_cartao_continua_nos_gastos():
     assert insights.gastos_detalhados(lancs, fats, itens)["valor"].sum() == 340.0
 
 
-def test_fatura_conta_no_mes_em_que_foi_paga():
+def test_fatura_conta_no_vencimento_mesmo_paga_antes():
     import analise
     lanc = lambda d, desc, v: {"data": d, "descricao": desc, "valor": v, "tipo": "saida",  # noqa: E731
                                "categoria": "Cartão de crédito", "forma": "", "pessoa": "", "interna": 0}
@@ -93,12 +93,15 @@ def test_fatura_conta_no_mes_em_que_foi_paga():
             {"id": 2, "banco": "Itaú", "vencimento": "2027-01-01", "total_fatura": 90.0, "total_lancamentos": 90.0}]
     datas = analise.datas_de_pagamento(fats, lancs)
     assert datas == {1: "2026-11-25"}  # a de janeiro ainda não foi paga; o boleto da Porto não é dela
-    fats[0]["conta_em"] = datas[1]
-    itens = [{"vencimento": "2026-12-01", "conta_em": datas[1], "descricao": "MERCADO", "valor": 300.0,
+    fats[0]["pago_em"] = datas[1]
+    itens = [{"vencimento": "2026-12-01", "descricao": "MERCADO", "valor": 300.0,
               "categoria": "Mercado"}]
     df = analise.para_dataframe(analise.com_faturas(lancs, fats[:1], itens))
-    assert analise.totais(df, 2026, 11)["saidas"] == 300.0
-    assert analise.totais(df, 2026, 12)["saidas"] == 40.0
+    assert analise.totais(df, 2026, 11)["saidas"] == 0.0  # o pagamento adiantado sai de novembro
+    assert analise.totais(df, 2026, 12)["saidas"] == 340.0  # as compras contam no mês do vencimento, como no banco
+    import insights
+    g = insights.gastos_detalhados(lancs, fats[:1], [{**itens[0], "parcela": "", "data": "2026-11-10"}])
+    assert sorted(zip(g["mes"], g["valor"])) == [(12, 40.0), (12, 300.0)]
 
 
 def test_vencimento_pelo_nome_do_arquivo():

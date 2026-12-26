@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from analise import conta_em, pagamento_coberto
+from analise import conta_em, mes_do_pagamento, pagamento_coberto
 
 from importador import normalizar
 
@@ -33,11 +33,11 @@ def somar_meses(ano, mes, n):
 def gastos_detalhados(lancamentos, faturas, itens_fatura):
     """Saídas mês a mês, trocando o pagamento do cartão pelas compras de dentro da fatura.
 
-    No mês em que há fatura importada, o lançamento "Cartão de crédito" do extrato sai e entram
-    os itens da fatura (paga naquele mês). Assim nada conta em dobro."""
+    O pagamento ("Cartão de crédito") de uma fatura importada sai do extrato e os itens dela entram no
+    mês do vencimento. Assim nada conta em dobro."""
     meses_com_fatura = {}
     for f in faturas:
-        meses_com_fatura.setdefault((int(conta_em(f)[:4]), int(conta_em(f)[5:7])), []).append(f)
+        meses_com_fatura.setdefault(mes_do_pagamento(f), []).append(f)
     linhas = []
     for l in lancamentos:
         if l["tipo"] != "saida" or l.get("interna"):

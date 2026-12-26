@@ -312,7 +312,7 @@ class Linhas extends StatelessWidget {
 }
 
 /// A rosca do programa: no máximo 8 fatias, o total no meio e a legenda ao lado.
-class Rosca extends StatelessWidget {
+class Rosca extends StatefulWidget {
   const Rosca(this.itens, this.centro, {super.key, this.antes, this.icone});
   final List<(String, double)> itens; // do maior para o menor
   final String centro;
@@ -320,8 +320,16 @@ class Rosca extends StatelessWidget {
   final String Function(String)? icone;
 
   @override
+  State<Rosca> createState() => _RoscaState();
+}
+
+class _RoscaState extends State<Rosca> {
+  int _qual = -1; // fatia com o mouse em cima
+
+  @override
   Widget build(BuildContext context) {
-    var lista = itens;
+    final centro = widget.centro, icone = widget.icone;
+    var lista = widget.itens;
     if (lista.length > 8) {
       lista = [...lista.take(7), ('Demais', lista.skip(7).fold(0.0, (a, e) => a + e.$2))];
     }
@@ -329,6 +337,15 @@ class Rosca extends StatelessWidget {
     final cores = coresDe([for (final e in lista) e.$1]);
     String parte(double v) => total <= 0 || v / total < .01 ? '<1%' : '${(v / total * 100).round()}%';
     final t = Theme.of(context).textTheme;
+    final qual = _qual < lista.length ? _qual : -1;
+    String variacao((String, double) e) {
+      final antes = widget.antes?[e.$1];
+      if (widget.antes == null || e.$1 == 'Demais') return '';
+      if (antes == null || antes == 0) return 'novo';
+      final v = (e.$2 - antes) / antes * 100;
+      if (v.round() == 0) return 'igual ao mês anterior';
+      return '${v >= 0 ? '▲' : '▼'} ${v.abs().round()}% vs mês anterior';
+    }
     return LayoutBuilder(builder: (context, lim) {
       final lado = [lim.maxHeight, lim.maxWidth * .5].reduce((a, b) => a < b ? a : b).clamp(120.0, 320.0);
       return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
@@ -340,12 +357,41 @@ class Rosca extends StatelessWidget {
               centerSpaceRadius: lado * .29,
               sectionsSpace: 2,
               startDegreeOffset: -90,
+              pieTouchData: PieTouchData(touchCallback: (ev, r) {
+                final i = ev.isInterestedForInteractions ? r?.touchedSection?.touchedSectionIndex ?? -1 : -1;
+                if (i != _qual) setState(() => _qual = i);
+              }),
               sections: [
                 for (final (i, e) in lista.indexed)
-                  PieChartSectionData(value: e.$2, color: cores[i], radius: lado * .19, showTitle: false),
+                  PieChartSectionData(
+                      value: e.$2,
+                      color: cores[i],
+                      radius: lado * (i == qual ? .21 : .19),
+                      // a legenda em cima da própria fatia (nas fininhas não cabe)
+                      showTitle: total > 0 && e.$2 / total >= .05,
+                      title: '${icone?.call(e.$1) ?? ''}\n${parte(e.$2)}'.trim(),
+                      titleStyle: const TextStyle(
+                          fontFamily: 'SourceSans', fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white,
+                          height: 1.1, shadows: [Shadow(blurRadius: 3)])),
               ],
             )),
-            Text(centro, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            SizedBox(
+              width: lado * .54,
+              child: IgnorePointer(
+                child: qual < 0
+                    ? Text(centro,
+                        textAlign: TextAlign.center, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))
+                    : Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text(lista[qual].$1, maxLines: 2, textAlign: TextAlign.center, style: t.bodySmall),
+                        FittedBox(
+                            child: Text(brl(lista[qual].$2),
+                                style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
+                        Text('${parte(lista[qual].$2)} do total', style: t.bodySmall),
+                        if (variacao(lista[qual]).isNotEmpty)
+                          FittedBox(child: Text(variacao(lista[qual]), style: t.bodySmall)),
+                      ]),
+              ),
+            ),
           ]),
         ),
         const SizedBox(width: 16),

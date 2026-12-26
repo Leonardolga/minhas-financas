@@ -1,5 +1,6 @@
 // Leitura de extratos: OFX de qualquer banco, CSV (Nubank e qualquer banco) e PDF do Itaú e do Banco do Brasil.
 // Mesmo funcionamento do app do computador (importador.py).
+import 'planilha_excel.dart';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -558,7 +559,11 @@ Extrato lerPlanilha(String nome, String texto, [Map<String, Map<String, String>>
       sep = s;
     }
   }
-  final linhas = lerCsv(texto, sep).where((l) => l.any((c) => c.isNotEmpty)).toList();
+  return _lerTabela(nome, lerCsv(texto, sep).where((l) => l.any((c) => c.isNotEmpty)).toList(), formatos);
+}
+
+/// Linhas de um CSV ou de uma planilha do Excel: acha os títulos, as colunas e os lançamentos.
+Extrato _lerTabela(String nome, List<List<String>> linhas, Map<String, Map<String, String>> formatos) {
   if (linhas.isEmpty) throw const FormatException('A planilha está vazia.');
   var inicio = 0;
   for (var i = 0; i < linhas.length && i < 40; i++) {
@@ -640,8 +645,10 @@ Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String
     throw const FormatException('Ainda não sei ler o PDF de extrato deste banco (leio o do Itaú e o do Banco do Brasil). Baixe o extrato em OFX ou CSV '
         '(funcionam com qualquer banco). Se for fatura de cartão, use "Fatura do cartão".');
   }
-  if (ext == '.xlsx' || ext == '.xls') {
-    throw const FormatException('Planilha do Excel: no celular, baixe o extrato em CSV ou OFX.');
+  if (ext == '.xlsx') return _lerTabela(nome, lerXlsx(bytes), formatos);
+  if (ext == '.xls') {
+    throw const FormatException('Arquivo .xls (Excel antigo). Abra no Excel e use Salvar como › .xlsx ou CSV, '
+        'ou baixe o extrato em OFX.');
   }
   final texto = decodificar(bytes);
   if (ext == '.ofx' || texto.toUpperCase().contains('<OFX>')) return lerOfx(texto);

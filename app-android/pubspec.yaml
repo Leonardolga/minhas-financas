@@ -49,6 +49,8 @@ dependencies:
   cryptography_flutter: ^2.3.4
   sqflite_common: ^2.5.19
   pdf: ^3.14.0
+  archive: ^4.7.1
+  xml: ^7.2.0
 
 dev_dependencies:
   flutter_test:

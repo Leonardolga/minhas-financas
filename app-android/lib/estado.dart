@@ -19,6 +19,9 @@ class Estado extends ChangeNotifier {
   /// Categoria que a tela de Lançamentos deve mostrar ao abrir (o "Ver" do Início no computador).
   String? categoriaPedida;
 
+  /// Aba que a página Gráficos do computador deve abrir (o "Ver a fatura" e o "Ver as contas" do Início).
+  int? abaGraficos;
+
   /// Lançamentos mostrando só os que ficaram em "Outras" (sem categoria).
   final soSemCategoria = ValueNotifier<bool>(false);
 

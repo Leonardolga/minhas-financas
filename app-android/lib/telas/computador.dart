@@ -9,20 +9,18 @@ import '../formato.dart';
 import '../perfis.dart';
 import 'ajuda.dart';
 import 'ajustes.dart';
-import 'analises.dart';
 import 'calculadora.dart';
 import 'calendario.dart';
-import 'cartao.dart';
 import 'categorias.dart';
 import 'como_usar.dart';
 import 'comum.dart';
 import 'contas.dart';
-import 'contas_bancarias.dart';
 import 'copia.dart';
 import 'editar.dart';
 import 'fechamento.dart';
-import 'graficos.dart';
+import 'graficos_computador.dart';
 import 'importar_computador.dart';
+import 'avisos_computador.dart';
 import 'inicio_computador.dart';
 import 'lancamentos.dart';
 import 'lancamentos_computador.dart';
@@ -31,7 +29,6 @@ import 'nomes.dart';
 import 'orcamento.dart';
 import 'pendentes.dart';
 import 'perfis.dart';
-import 'pix.dart';
 
 class _Pagina {
   const _Pagina(this.chave, this.icone, this.nome, this.tela, {this.largura = 1200});
@@ -55,11 +52,8 @@ final _secoes = <(String, List<_Pagina>)>[
     _Pagina('fechamento', '🧾', 'Fechamento do mês', (_) => const TelaFechamento(), largura: 2400),
   ]),
   ('📊 Gráficos e avisos', [
-    _Pagina('graficos', '📊', 'Gráficos', (_) => const TelaGraficos()),
-    _Pagina('avisos', '💡', 'Avisos', (_) => const TelaAnalises(), largura: 900),
-    _Pagina('bancarias', '🏦', 'Contas bancárias', (_) => const TelaContasBancarias()),
-    _Pagina('cartao', '💳', 'Cartão de crédito', (_) => const TelaCartao()),
-    _Pagina('pix', '👥', 'PIX por pessoa', (_) => const TelaPix(), largura: 900),
+    _Pagina('graficos', '📊', 'Gráficos', (_) => const SizedBox.shrink(), largura: 2400),
+    _Pagina('avisos', '💡', 'Avisos', (_) => const SizedBox.shrink(), largura: 2400),
   ]),
   ('⚙️ Ajustes e ajuda', [
     _Pagina('categorias', '🏷️', 'Categorias e regras', (_) => const TelaCategorias(), largura: 900),
@@ -139,9 +133,16 @@ class _CasaComputadorState extends State<CasaComputador> {
     final cores = Theme.of(context).colorScheme;
     final (_, abas) = _secoes.firstWhere((s) => s.$2.any((p) => p.chave == _atual));
     final pagina = abas.firstWhere((p) => p.chave == _atual);
-    void irPara(String c) => setState(() => _atual = c);
+    void irPara(String c) {
+      // as contas e o cartão são abas da página Gráficos
+      final aba = const {'bancarias': 1, 'cartao': 2}[c];
+      if (aba != null) widget.estado.abaGraficos = aba;
+      setState(() => _atual = aba != null ? 'graficos' : c);
+    }
     final tela = switch (_atual) {
       'resumo' => InicioComputador(irPara: irPara),
+      'graficos' => GraficosComputador(irPara: irPara),
+      'avisos' => AvisosComputador(irPara: irPara),
       'lancamentos' => LancamentosComputador(irPara: irPara),
       'importar' => ImportarComputador(irPara: irPara),
       _ => pagina.tela(e),

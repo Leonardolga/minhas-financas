@@ -8,49 +8,50 @@ import '../regras.dart';
 import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
 import 'comum.dart';
 
+/// Escolher a categoria de uma compra da fatura (usada também na página Gráficos do computador).
+Future<void> trocarCategoriaDoItem(BuildContext context, Estado e, ItemSalvo it) async {
+  final cats = await e.banco.categorias('saida');
+  if (!context.mounted) return;
+  var lembrar = true;
+  var r = await abrirPainel<int>(
+    context: context,
+    isScrollControlled: true,
+    builder: (c) => StatefulBuilder(
+      builder: (c, set) => ListaDoPainel(
+ initialChildSize: .6,
+        builder: (c, sc) => ListView(controller: sc, children: [
+          ListTile(title: Text(it.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
+          CheckboxListTile(
+              value: lembrar,
+              onChanged: (v) => set(() => lembrar = v ?? false),
+              title: const Text('Lembrar para as próximas faturas')),
+          criarNaLista(c),
+          for (final o in cats)
+            ListTile(
+                leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
+                title: Text(o.nome),
+                selected: o.id == it.categoriaId,
+                onTap: () => Navigator.pop(c, o.id)),
+        ]),
+      ),
+    ),
+  );
+  if (r == null || !context.mounted) return;
+  if (r == novaCategoria) {
+    r = await criarNaHora(context, e.banco, 'saida');
+    if (r == null || !context.mounted) return;
+  }
+  final m = ScaffoldMessenger.of(context);
+  await e.banco.mudarCategoriaItem(it.id, r);
+  if (lembrar) await e.banco.aprenderRegra(it.descricao, r);
+  await e.banco.mudarIguais(it.descricao, 'saida', it.categoriaId, r, aprender: lembrar);
+  e.mudou();
+  avisarIguais(m, e.banco, e.mudou);
+}
+
 /// Faturas do cartão que vencem no mês escolhido, com os itens e a categoria de cada um.
 class TelaCartao extends StatelessWidget {
   const TelaCartao({super.key});
-
-  Future<void> _trocar(BuildContext context, Estado e, ItemSalvo it) async {
-    final cats = await e.banco.categorias('saida');
-    if (!context.mounted) return;
-    var lembrar = true;
-    var r = await abrirPainel<int>(
-      context: context,
-      isScrollControlled: true,
-      builder: (c) => StatefulBuilder(
-        builder: (c, set) => ListaDoPainel(
- initialChildSize: .6,
-          builder: (c, sc) => ListView(controller: sc, children: [
-            ListTile(title: Text(it.descricao, style: const TextStyle(fontWeight: FontWeight.w600))),
-            CheckboxListTile(
-                value: lembrar,
-                onChanged: (v) => set(() => lembrar = v ?? false),
-                title: const Text('Lembrar para as próximas faturas')),
-            criarNaLista(c),
-            for (final o in cats)
-              ListTile(
-                  leading: Text(o.icone, style: const TextStyle(fontSize: 22)),
-                  title: Text(o.nome),
-                  selected: o.id == it.categoriaId,
-                  onTap: () => Navigator.pop(c, o.id)),
-          ]),
-        ),
-      ),
-    );
-    if (r == null || !context.mounted) return;
-    if (r == novaCategoria) {
-      r = await criarNaHora(context, e.banco, 'saida');
-      if (r == null || !context.mounted) return;
-    }
-    final m = ScaffoldMessenger.of(context);
-    await e.banco.mudarCategoriaItem(it.id, r);
-    if (lembrar) await e.banco.aprenderRegra(it.descricao, r);
-    await e.banco.mudarIguais(it.descricao, 'saida', it.categoriaId, r, aprender: lembrar);
-    e.mudou();
-    avisarIguais(m, e.banco, e.mudou);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -70,7 +71,7 @@ class TelaCartao extends StatelessWidget {
                 'no lugar do pagamento da fatura.');
           }
           return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
-            for (final f in s.data!) _Fatura(f, (it) => _trocar(context, e, it)),
+            for (final f in s.data!) _Fatura(f, (it) => trocarCategoriaDoItem(context, e, it)),
           ]);
         },
       )),

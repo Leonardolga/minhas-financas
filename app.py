@@ -258,6 +258,7 @@ def cabecalho(chave, titulo, extra=None, explicar=False):
     abas_da_secao(chave)
     if chave in ("resumo", "pagar", "insights", "importar", "lancamentos"):
         aviso_ja_pagou(banco())
+        aviso_repetidos(banco())
     if e_celular():
         with st.container(key="cabecalho"):
             cols = st.columns([4, 1, 1] if extra else [4, 1], vertical_alignment="center")
@@ -2691,6 +2692,9 @@ def faixa_saldo(b, lancs, ano, mes):
                   help=f"Somando todos os meses até {nome}: investimentos (aplicações menos resgates) "
                        f"{brl(g['investido'])} e poupança {brl(g['poupanca'])}. Só conta o que está nos "
                        "lançamentos.".replace("$", "\\$"))
+        if r["modo"] == "conta" and r["veio"] < 0:
+            st.warning(f"O mês começou com saldo negativo. Se a conta não ficou no vermelho em {anterior}, confira "
+                       "o saldo (Calendário › Informar o saldo de hoje) e os lançamentos repetidos.", icon="⚠️")
 
 
 def pagina_resumo():
@@ -3130,6 +3134,50 @@ def aviso_ja_pagou(b):
         c1.markdown(f"🧾 **{n} pagamento(s) no extrato** combinam com contas a pagar.")
         if c2.button("Conferir", type="primary", width="stretch", key="cp_conferir"):
             janela_ja_pagou()
+
+
+@st.dialog("🧹 Lançamentos repetidos", width="large")
+def janela_repetidos():
+    b = banco()
+    grupos = b.repetidos()
+    if not grupos:
+        st.success("Nenhum lançamento repetido.")
+        if st.button("Fechar", key="rp_fechar"):
+            st.rerun()
+        return
+    st.caption("Mesmo dia, valor e nome. Confira: se foi uma compra só, apague a cópia. Se foram duas, diga "
+               "“São duas” e ela não aparece mais.")
+    for g in grupos[:6]:
+        ids = "_".join(str(x["id"]) for x in g)
+        c1, c2, c3 = st.columns([5, 1.6, 1.2], vertical_alignment="center")
+        dia = date.fromisoformat(g[0]["data"])
+        c1.markdown((f"**{dia:%d/%m/%Y} · {brl(g[0]['valor'])}** · {len(g)} vezes  \n:gray["
+                     + " | ".join(x["descricao"] for x in g) + "]").replace("$", "\\$"))
+        if c2.button("Apagar a cópia", key=f"rp_ap_{ids}", type="primary", width="stretch"):
+            b.apagar_copias(g)
+            st.rerun(scope="fragment")
+        if c3.button("São duas", key=f"rp_ok_{ids}", width="stretch"):
+            b.nao_sao_repetidos([x["id"] for x in g])
+            st.rerun(scope="fragment")
+    if len(grupos) > 6:
+        st.caption(f"Mais {len(grupos) - 6} depois destes.")
+    copias = sum(len(g) - 1 for g in grupos)
+    certeza = st.checkbox(f"Conferi: todas as {copias} cópias são a mesma compra", key="rp_certeza")
+    if st.button(f"Apagar as {copias} cópias de uma vez", disabled=not certeza, key="rp_todas"):
+        for g in grupos:
+            b.apagar_copias(g)
+        st.rerun()
+
+
+def aviso_repetidos(b):
+    n = sum(len(g) - 1 for g in b.repetidos())
+    if not n:
+        return
+    with st.container(border=True):
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.markdown(f"🧹 **{n} lançamento(s)** parecem repetidos e podem estar somando em dobro.")
+        if c2.button("Conferir", type="primary", width="stretch", key="rp_conferir"):
+            janela_repetidos()
 
 
 def pagina_pagar():
@@ -4097,6 +4145,9 @@ def revisar_extratos(b, arquivos, pasta_extratos):
         legado = importador.chave_importacao(extrato.transacoes)
         chaves = importador.chave_importacao(extrato.transacoes, conta_id) if conta_id else legado
         ja = b.ja_importadas(chaves, legado, conta_id)
+        outros_arquivos = [x["t"] for x in itens_lidos if x["grupo"] == grupo and (grupo, x["chave"]) in ja_vistas]
+        exatas = {i for i, ch in enumerate(chaves) if ch in ja or (grupo, ch) in ja_vistas}
+        ja = ja | {chaves[i] for i in b.ja_com_outro_nome(extrato.transacoes, conta_id, exatas, outros_arquivos)}
         if conta_id is not None and extrato.saldo is not None:  # reabrir um extrato importado atualiza o saldo
             b.preparar_conta(conta_id, extrato.numero, extrato.saldo,
                              extrato.saldo_data.isoformat() if extrato.saldo_data else None)
@@ -4108,7 +4159,7 @@ def revisar_extratos(b, arquivos, pasta_extratos):
             repetida = (grupo, ch) in ja_vistas  # dois arquivos cobrindo os mesmos dias
             repetidas += repetida and ch not in ja
             ja_vistas.add((grupo, ch))
-            itens_lidos.append({"t": t, "arquivo": n, "grupo": grupo, "poupanca": eh, "ja": ch in ja or repetida})
+            itens_lidos.append({"t": t, "arquivo": n, "grupo": grupo, "chave": ch, "poupanca": eh, "ja": ch in ja or repetida})
         ano, mes = extrato.mes_referencia()
         resumo.append({"Arquivo": nome, "Banco": extrato.banco, "Mês": date(ano, mes, 1),
                        "Transações": len(extrato.transacoes), "Já importadas": len(ja),

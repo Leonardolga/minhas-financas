@@ -1,0 +1,77 @@
+"""A mesma compra escrita de jeitos diferentes (dois arquivos do banco, ou a sincronização): acha as cópias
+que já estão no app e reconhece, ao importar, o que já entrou com outro nome. Nada é apagado sozinho."""
+import re
+
+from importador import normalizar
+
+# palavras que mudam de um arquivo para outro sem mudar o que foi comprado nem quem recebeu
+_SOBRA = {"COMPRA", "DEBITO", "ELCSS", "ELO", "VISA", "MASTER", "MASTERCARD", "CARTAO", "PAGAMENTO", "PAG", "DEB",
+          "PIX", "TRANSF", "TRANSFERENCIA", "ENVIADO", "RECEBIDO", "QR", "CODE", "DE", "DA", "DO", "NO", "NA"}
+
+
+def nome(descricao):
+    """O que sobra da descrição sem números, pontuação e palavras de formalidade, tudo junto."""
+    return "".join(p for p in re.findall(r"[A-Z]+", normalizar(descricao)) if p not in _SOBRA)
+
+
+def mesmo_nome(a, b):
+    x, y = sorted((nome(a), nome(b)), key=len)
+    return bool(x) and (x == y or (len(x) >= 5 and y.startswith(x)))
+
+
+def _mesma_conta(a, b):
+    return a is None or b is None or a == b
+
+
+def achar(lancamentos, descartados=()):
+    """Grupos (2 ou mais) com mesmo dia, valor, entrada/saída, conta e nome. `descartados`: ids que a pessoa
+    disse serem compras de verdade."""
+    descartados = set(descartados)
+    mesmos = {}
+    for x in sorted(lancamentos, key=lambda x: x["id"]):
+        mesmos.setdefault((str(x["data"])[:10], round(float(x["valor"]), 2), x["tipo"]), []).append(x)
+    grupos = []
+    for itens in mesmos.values():
+        deste = []
+        for x in itens:
+            for g in deste:
+                if mesmo_nome(g[0]["descricao"], x["descricao"]) and all(
+                        _mesma_conta(y.get("conta_id"), x.get("conta_id")) for y in g):
+                    g.append(x)
+                    break
+            else:
+                deste.append([x])
+        grupos += [g for g in deste if len(g) > 1 and not all(y["id"] in descartados for y in g)]
+    return sorted(grupos, key=lambda g: (str(g[0]["data"]), g[0]["id"]))
+
+
+def _sem_numeros(descricao):
+    return " ".join(re.sub(r"\d+", " ", normalizar(descricao)).split())
+
+
+def ja_no_app(novos, existentes, exatas):
+    """`novos`: [(data, descrição, valor com sinal)] do arquivo; `existentes`: lançamentos importados da conta;
+    `exatas`: índices de `novos` que já casaram pela chave. Devolve os outros índices que já estão no app."""
+    livres = {}
+    for x in existentes:
+        livres.setdefault((str(x["data"])[:10], round(float(x["valor"]), 2), x["tipo"]), []).append(x)
+
+    def chave(data, valor):
+        return str(data)[:10], round(abs(valor), 2), "entrada" if valor > 0 else "saida"
+
+    for i in sorted(exatas):  # quem casou pela chave já tem dono
+        data, desc, valor = novos[i]
+        iguais = livres.get(chave(data, valor), [])
+        dono = next((x for x in iguais if _sem_numeros(x["descricao"]) == _sem_numeros(desc)), None)
+        if dono is not None:
+            iguais.remove(dono)
+    achados = set()
+    for i, (data, desc, valor) in enumerate(novos):
+        if i in exatas:
+            continue
+        iguais = livres.get(chave(data, valor), [])
+        dono = next((x for x in iguais if mesmo_nome(x["descricao"], desc)), None)
+        if dono is not None:
+            iguais.remove(dono)
+            achados.add(i)
+    return achados

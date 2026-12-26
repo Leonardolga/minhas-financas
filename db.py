@@ -8,6 +8,7 @@ from datetime import date
 from pathlib import Path
 
 import conferencia
+import repetidos
 import segredo
 
 DB_PADRAO = Path(__file__).parent / "dados" / "financas.db"
@@ -603,6 +604,33 @@ class Banco:
                 f"SELECT chave_importacao FROM lancamentos WHERE chave_importacao IN ({marc})"
                 " AND (conta_id IS NULL OR conta_id = ?)", list(chaves_antigas) + [conta_id])}
         return existentes | {n for n, a in zip(chaves, chaves_antigas) if a in antigas}
+
+    # ---------- A mesma compra lançada duas vezes ----------
+    def ja_com_outro_nome(self, transacoes, conta_id, exatas, vistos=()):
+        """Índices das transações do arquivo que já estão no app com a descrição escrita de outro jeito.
+        `vistos`: as de outros arquivos da mesma importação, que ainda não foram gravadas."""
+        with self._conexao() as con:
+            existentes = [dict(r) for r in con.execute(
+                "SELECT data, descricao, valor, tipo FROM lancamentos WHERE chave_importacao IS NOT NULL"
+                " AND (conta_id IS NULL OR conta_id IS ?)", (conta_id,))]
+        existentes += [{"data": t.data.isoformat(), "descricao": t.descricao, "valor": abs(t.valor),
+                        "tipo": "entrada" if t.valor > 0 else "saida"} for t in vistos]
+        return repetidos.ja_no_app([(t.data, t.descricao, t.valor) for t in transacoes], existentes, exatas)
+
+    def repetidos(self):
+        """Grupos de lançamentos que parecem a mesma compra (a pessoa confirma antes de apagar)."""
+        return repetidos.achar(self.listar_lancamentos(),
+                               json.loads(self.obter_config("repetidos_ok", "[]")))
+
+    def nao_sao_repetidos(self, ids):
+        ja = set(json.loads(self.obter_config("repetidos_ok", "[]")))
+        self.definir_config("repetidos_ok", json.dumps(sorted(ja | set(ids))))
+
+    def apagar_copias(self, grupo):
+        """Fica um de cada grupo: de preferência o que já tem categoria certa, senão o mais antigo."""
+        fica = next((x for x in grupo if x["categoria"] not in ("Outras despesas", "Outras receitas", "PIX")),
+                    grupo[0])
+        self.excluir_lancamentos([x["id"] for x in grupo if x["id"] != fica["id"]])
 
     # ---------- Transferências entre as próprias contas ----------
     def transferencias_entre_contas(self, dias=2):

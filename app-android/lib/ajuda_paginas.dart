@@ -84,6 +84,11 @@ const comoUsar = <String, (String, List<String>)>{
     'Crie contas sem extrato, como Dinheiro, para os gastos anotados à mão.',
     'Para ver só uma conta em todas as páginas, use o filtro Conta na barra da esquerda.',
   ]),
+  'sincronizar': ('O computador e o celular se atualizam sozinhos pelo seu Google Drive.', [
+    'Entre com o Google uma vez e crie a senha do arquivo: use a mesma no celular.',
+    'Juntar com um arquivo que já existe mistura os dados dos dois.',
+    'Se algo vier errado, use Desfazer a última sincronização.',
+  ]),
   'copia': ('Cópias de segurança dos seus dados e atualização do app.', [
     'O backup é feito sozinho, todo dia, ao abrir o app.',
     'Para levar os dados para outro computador ou para o celular, use Gerar arquivo (.mfbk).',

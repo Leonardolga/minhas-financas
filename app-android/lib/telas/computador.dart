@@ -28,6 +28,7 @@ import 'metas.dart';
 import 'orcamento.dart';
 import 'pendentes.dart';
 import 'perfis.dart';
+import 'sincronizar_computador.dart';
 
 class _Pagina {
   const _Pagina(this.chave, this.icone, this.nome, this.tela, {this.largura = 1200});
@@ -57,6 +58,7 @@ final _secoes = <(String, List<_Pagina>)>[
   ('⚙️ Ajustes e ajuda', [
     _Pagina('categorias', '🏷️', 'Categorias', (_) => const CategoriasComputador(), largura: 2400),
     _Pagina('contas', '🏛️', 'Contas', (_) => const ContasComputador(), largura: 2400),
+    _Pagina('sincronizar', '🔄', 'Sincronizar', (_) => const SincronizarComputador(), largura: 2400),
     _Pagina('copia', '💾', 'Backup', (_) => const BackupComputador(), largura: 2400),
     _Pagina('perfis', '👤', 'Perfis', (_) => const TelaPerfis(), largura: 900),
     _Pagina('aparencia', '🔒', 'Aparência e PIN', (_) => const TelaAjustes(), largura: 900),

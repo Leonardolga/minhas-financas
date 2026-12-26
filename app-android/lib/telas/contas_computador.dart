@@ -147,7 +147,7 @@ class _ContasComputadorState extends State<ContasComputador> {
               if (s.connectionState != ConnectionState.done && !s.hasData) return const SizedBox.shrink();
               final r = s.data;
               if (r == null) {
-                return Text('🔎 Para conferir: informe o saldo de hoje (abaixo) ou importe mais um extrato com saldo.',
+                return Text('🔎 Para conferir: informe o saldo de hoje (acima) ou importe mais um extrato com saldo.',
                     style: pequeno);
               }
               // o que não couber aparece na janela
@@ -188,6 +188,28 @@ class _ContasComputadorState extends State<ContasComputador> {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const TituloPagina('Contas'),
+            const SizedBox(height: 12),
+            Row(children: [
+              if (contas.isNotEmpty) ...[
+                OutlinedButton(
+                    onPressed: () => _informarSaldo(e, contas),
+                    child: const Text('🏦 Informar o saldo de hoje da conta')),
+                const SizedBox(width: 32),
+              ],
+              Expanded(
+                child: TextField(
+                  controller: _nova,
+                  decoration: const InputDecoration(
+                      labelText: 'Nova conta',
+                      hintText: 'Ex.: Dinheiro, Caixa da Vó',
+                      isDense: true,
+                      border: OutlineInputBorder()),
+                  onSubmitted: (_) => _criar(e),
+                ),
+              ),
+              const SizedBox(width: 12),
+              OutlinedButton(onPressed: () => _criar(e), child: const Text('Criar conta')),
+            ]),
             const SizedBox(height: 12),
             if (contas.isEmpty)
               const Text('🏦 Ainda não há contas. Elas aparecem sozinhas quando você importa o extrato de um banco. '
@@ -231,28 +253,6 @@ class _ContasComputadorState extends State<ContasComputador> {
                 ]);
               }),
             ),
-            const SizedBox(height: 12),
-            Row(children: [
-              if (contas.isNotEmpty) ...[
-                OutlinedButton(
-                    onPressed: () => _informarSaldo(e, contas),
-                    child: const Text('🏦 Informar o saldo de hoje da conta')),
-                const SizedBox(width: 32),
-              ],
-              Expanded(
-                child: TextField(
-                  controller: _nova,
-                  decoration: const InputDecoration(
-                      labelText: 'Nova conta',
-                      hintText: 'Ex.: Dinheiro, Caixa da Vó',
-                      isDense: true,
-                      border: OutlineInputBorder()),
-                  onSubmitted: (_) => _criar(e),
-                ),
-              ),
-              const SizedBox(width: 12),
-              OutlinedButton(onPressed: () => _criar(e), child: const Text('Criar conta')),
-            ]),
           ]),
         );
       },

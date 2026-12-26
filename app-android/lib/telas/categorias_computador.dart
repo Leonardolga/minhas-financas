@@ -415,6 +415,13 @@ class _Nomes extends StatelessWidget {
           _legenda(context,
               'O app junta sozinho quando o nome só foi cortado, abreviado ou grudado. Na dúvida, pergunta. '
               'Trocar a categoria de um vale para o grupo.'),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+                onPressed: () => _juntar(context, e),
+                child: const Text('Juntar dois nomes que o app não percebeu')),
+          ),
+          const SizedBox(height: 12),
           Expanded(
             child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
               Expanded(
@@ -470,13 +477,6 @@ class _Nomes extends StatelessWidget {
                     )),
               ),
             ]),
-          ),
-          const SizedBox(height: 10),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton(
-                onPressed: () => _juntar(context, e),
-                child: const Text('Juntar dois nomes que o app não percebeu')),
           ),
         ]);
       },
@@ -655,41 +655,48 @@ class _FixasState extends State<_Fixas> {
           ..sort((a, b) => a.nome.compareTo(b.nome));
         final salvas = s.data![1] as Set<String>;
         final escolha = _escolha ?? salvas;
-        return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           _legenda(context,
               'Categorias de contas que vêm todo mês e são difíceis de cortar (aluguel, luz, internet, '
               'assinaturas...). Além delas, o app conta como fixo o que se repete todo mês com o mesmo valor e as '
               'parcelas. O resto é gasto do dia a dia.'),
-          Text('Categorias de contas fixas', style: Theme.of(context).textTheme.labelLarge),
-          const SizedBox(height: 8),
+          Row(children: [
+            Expanded(child: Text('Categorias de contas fixas', style: Theme.of(context).textTheme.labelLarge)),
+            FilledButton(
+                onPressed: () async {
+                  await e.banco.definirCategoriasFixas(escolha);
+                  e.mudou();
+                  if (context.mounted) avisar(context, '✅ Contas fixas salvas.');
+                },
+                child: const Text('Salvar contas fixas')),
+          ]),
+          const SizedBox(height: 12),
           Expanded(
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: 1000,
-                  child: Wrap(spacing: 10, runSpacing: 10, children: [
-                    for (final k in cats)
-                      FilterChip(
-                        label: Text('${k.icone} ${k.nome}'),
-                        selected: escolha.contains(k.nome),
-                        onSelected: (v) => setState(
-                            () => _escolha = v ? {...escolha, k.nome} : escolha.difference({k.nome})),
-                      ),
-                  ]),
-                ),
-              ),
-            ),
+            child: LayoutBuilder(builder: (context, lim) {
+              // colunas iguais ocupando toda a largura; as linhas apertam se não couberem
+              const vao = 10.0;
+              final colunas = (lim.maxWidth / 200).floor().clamp(1, 8);
+              final linhas = (cats.length / colunas).ceil();
+              final altura = ((lim.maxHeight - vao * (linhas - 1)) / linhas).clamp(28.0, 52.0);
+              return GridView.count(
+                crossAxisCount: colunas,
+                mainAxisSpacing: vao,
+                crossAxisSpacing: vao,
+                childAspectRatio: (lim.maxWidth - vao * (colunas - 1)) / colunas / altura,
+                children: [
+                  for (final k in cats)
+                    FilterChip(
+                      label: SizedBox(
+                          width: double.infinity,
+                          child: Text('${k.icone} ${k.nome}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      selected: escolha.contains(k.nome),
+                      onSelected: (v) => setState(
+                          () => _escolha = v ? {...escolha, k.nome} : escolha.difference({k.nome})),
+                    ),
+                ],
+              );
+            }),
           ),
-          FilledButton(
-              onPressed: () async {
-                await e.banco.definirCategoriasFixas(escolha);
-                e.mudou();
-                if (context.mounted) avisar(context, '✅ Contas fixas salvas.');
-              },
-              child: const Text('Salvar contas fixas')),
         ]);
       },
     );
@@ -721,26 +728,6 @@ class _InternosState extends State<_Internos> {
               'PIX e transferências para estes nomes vão para "Transferência entre contas" e não contam como '
               'entrada nem saída (é o dinheiro mudando de conta). O nome do titular é preenchido sozinho a partir '
               'do extrato.'),
-          Expanded(
-            child: ListaEmPaginas(
-              altura: 48,
-              itens: [
-                for (final n in nomes)
-                  Row(children: [
-                    Expanded(child: Text('👤 $n')),
-                    IconButton(
-                        tooltip: 'Voltar a contar como entrada/saída',
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () async {
-                          await e.banco.removerNomeInterno(n);
-                          e.mudou();
-                          if (context.mounted) avisar(context, '$n voltou a contar nos totais.');
-                        }),
-                  ]),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
           Row(children: [
             Expanded(
               child: DropdownButtonFormField<String>(
@@ -765,6 +752,26 @@ class _InternosState extends State<_Internos> {
                 },
                 child: const Text('Adicionar')),
           ]),
+          const SizedBox(height: 12),
+          Expanded(
+            child: ListaEmPaginas(
+              altura: 48,
+              itens: [
+                for (final n in nomes)
+                  Row(children: [
+                    Expanded(child: Text('👤 $n')),
+                    IconButton(
+                        tooltip: 'Voltar a contar como entrada/saída',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          await e.banco.removerNomeInterno(n);
+                          e.mudou();
+                          if (context.mounted) avisar(context, '$n voltou a contar nos totais.');
+                        }),
+                  ]),
+              ],
+            ),
+          ),
         ]);
       },
     );

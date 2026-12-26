@@ -39,7 +39,12 @@ jobs:
         env:
           # o leitor de digital (local_auth_windows) usa um recurso antigo que o compilador novo recusa
           CL: -D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-        run: flutter build windows --release -t tool/main_windows.dart
+        run: |
+          # o mesmo identificador do app usado pelo programa do PC (google_drive.py), para ver o mesmo arquivo
+          CLIENTE=$(grep -oP '^CLIENTE = "\K[^"]+' ../google_drive.py)
+          SEGREDO=$(grep -oP '^SEGREDO = "\K[^"]+' ../google_drive.py)
+          flutter build windows --release -t tool/main_windows.dart \
+            --dart-define=GOOGLE_CLIENTE="$CLIENTE" --dart-define=GOOGLE_SEGREDO="$SEGREDO"
       - name: Juntar o programa
         shell: pwsh
         run: |

@@ -7,7 +7,7 @@ const perguntasComputador = [
   ('Começando', 'Como levo meus dados para o app do celular (Android)?',
       'Em **⚙️ Ajustes e ajuda › 💾 Backup › 📱 Levar para o celular**, clique em **Gerar arquivo** e crie uma senha. Passe o arquivo .mfbk para o celular (cabo USB ou seu Google Drive; não mande por WhatsApp nem e-mail). No app do celular: **Mais › Cópia de segurança › Restaurar**, escolha o arquivo e digite a senha. Restaurar troca tudo o que estava no perfil aberto do celular.'),
   ('Começando', 'Meus dados vão para a internet?',
-      'Não. Tudo fica no seu computador, num arquivo criptografado. Nesta versão de teste o app não envia nada pela internet.'),
+      'Não, a não ser que você ligue a sincronização: aí um arquivo trancado com a sua senha vai para o **seu** Google Drive. Sem isso, tudo fica só no seu computador, criptografado.'),
   ('Começando', 'O que é um perfil?',
       'Cada pessoa da casa pode ter o seu perfil, com gastos, categorias e orçamento separados. Crie e troque em **⚙️ Ajustes e ajuda › 👤 Perfis**.'),
   ('Bancos', 'Em que formato eu baixo o extrato?',

@@ -6,10 +6,13 @@ import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'copia.dart';
 import 'plataforma.dart';
 import 'estado.dart';
+import 'google_login.dart';
+import 'perfis.dart';
 import 'sincronia.dart';
 
 /// Sincronizar sozinho pelo Google Drive da pessoa (mesma lógica do google_drive.py do computador).
@@ -41,10 +44,34 @@ abstract class Nuvem {
   Future<void> atualizar(String id, Uint8List conteudo);
 }
 
+const _cofre = FlutterSecureStorage();
+
+/// No computador o acesso de cada perfil fica no cofre do Windows: não vai no banco, nem na cópia, nem no arquivo.
+String get _chaveGoogle => 'google_${perfilAtual.value.arquivo}';
+
+Future<void> esquecerGoogle() => _cofre.delete(key: _chaveGoogle);
+
+Future<Nuvem> _abrirNoComputador(bool interativo, Future<void>? cancelar) async {
+  final chave = _chaveGoogle;
+  try {
+    var refresh = await _cofre.read(key: chave);
+    if (interativo) {
+      refresh = await entrarComGoogle(cancelar: cancelar);
+      await _cofre.write(key: chave, value: refresh);
+    }
+    if (refresh == null) throw const FalhaSinc('O acesso ao Google não foi autorizado. Entre de novo.');
+    final r = await pedirToken({'refresh_token': refresh, 'grant_type': 'refresh_token'});
+    return Drive(r['access_token'] as String);
+  } on FalhaLogin catch (x) {
+    throw FalhaSinc(x.texto);
+  }
+}
+
 /// Pede ao Android o acesso ao Drive. Com [interativo], abre a tela do Google se ainda não foi autorizado.
-Future<Nuvem> abrirDrive({bool interativo = false}) async {
+/// No computador, [interativo] abre o navegador; [cancelar] desiste da espera.
+Future<Nuvem> abrirDrive({bool interativo = false, Future<void>? cancelar}) async {
   String? token;
-  if (noComputador) throw const FalhaSinc('A versão de teste para Windows ainda não sincroniza.');
+  if (noComputador) return _abrirNoComputador(interativo, cancelar);
   try {
     token = await _canal.invokeMethod<String>('token', {'interativo': interativo});
   } on PlatformException catch (x) {

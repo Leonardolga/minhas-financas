@@ -148,6 +148,7 @@ PAGINAS = {
         "Nada aqui muda os seus dados: são só leituras.",
     ]),
     "lancamentos": ("Todos os seus gastos e recebimentos. Aqui você busca, corrige e cadastra à mão.", [
+        "Se a mesma compra entrar duas vezes (dois arquivos do banco escrevem o nome de jeitos diferentes), aparece o aviso de repetidos com o botão Conferir.",
         "**Clique na categoria** de uma linha para trocar na hora, ou criar uma nova na própria lista.",
         "**Marque na coluna ✔** e clique em **✏️ Editar**: com um abre o lançamento, com vários muda todos juntos.",
         "Use a **busca** para achar um gasto pelo nome, pessoa ou categoria.",

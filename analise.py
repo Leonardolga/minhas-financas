@@ -33,8 +33,11 @@ def pagamento_coberto(descricao, valor, faturas):
 
 
 def conta_em(f):
-    """Dia em que as compras da fatura entram nas contas: o do vencimento, como no app do banco."""
-    return str(f["vencimento"])[:10]
+    """Dia em que as compras da fatura entram nas contas: o do vencimento, como no app do banco. Paga num mês
+    anterior ao do vencimento, o dia do pagamento: o dinheiro já saiu lá."""
+    venc = str(f["vencimento"])[:10]
+    pago = str(f.get("pago_em") or "")[:10]
+    return pago if pago and pago[:7] < venc[:7] else venc
 
 
 def mes_do_pagamento(f):
@@ -67,7 +70,7 @@ def datas_de_pagamento(faturas, lancamentos, folga=20):
 
 def com_faturas(lancamentos, faturas, itens_fatura):
     """Lançamentos do jeito que o app inteiro conta os gastos: o pagamento do cartão ("Cartão de crédito") sai e
-    entram as compras de dentro da fatura, cada uma na sua categoria, no mês em que a fatura vence. Assim Resumo,
+    entram as compras de dentro da fatura, cada uma na sua categoria, no mês em que a fatura vence (ou no do pagamento, se paga antes: conta_em). Assim Resumo,
     Painel, Orçamento, Insights e relatório mostram os mesmos números."""
     meses = {}
     for f in faturas:

@@ -44,6 +44,14 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
 
   void _semCatMudou() => setState(() {});
 
+  Future<void> _aplicarPedido(Estado e) async {
+    final nome = e.categoriaPedida;
+    if (nome == null) return;
+    e.categoriaPedida = null;
+    final cats = await e.banco.categorias('saida');
+    if (mounted) setState(() => _categoria = cats.where((c) => c.nome == nome).firstOrNull);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -53,6 +61,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
       _e?.soSemCategoria.removeListener(_semCatMudou);
       _e = e..soSemCategoria.addListener(_semCatMudou);
       _carregarDica(e);
+      _aplicarPedido(e);
     }
   }
 

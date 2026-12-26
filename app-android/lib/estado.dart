@@ -16,6 +16,9 @@ class Estado extends ChangeNotifier {
   int? contaId; // filtro "Conta" (null = todas)
   final aba = ValueNotifier<int>(0); // aba de baixo aberta (Início, Lançamentos, Planejar, Gráficos, Ajustes)
 
+  /// Categoria que a tela de Lançamentos deve mostrar ao abrir (o "Ver" do Início no computador).
+  String? categoriaPedida;
+
   /// Lançamentos mostrando só os que ficaram em "Outras" (sem categoria).
   final soSemCategoria = ValueNotifier<bool>(false);
 

@@ -12,6 +12,7 @@ import 'calculadora.dart';
 import 'calendario.dart';
 import 'cartao.dart';
 import 'categorias.dart';
+import 'como_usar.dart';
 import 'comum.dart';
 import 'contas.dart';
 import 'contas_bancarias.dart';
@@ -181,14 +182,19 @@ class _CasaComputadorState extends State<CasaComputador> {
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Wrap(spacing: 8, runSpacing: 8, children: [
-                  for (final p in abas)
-                    ChoiceChip(
-                      label: Text('${p.icone} ${p.nome}'),
-                      selected: p.chave == _atual,
-                      showCheckmark: false,
-                      onSelected: (_) => setState(() => _atual = p.chave),
-                    ),
+                child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Expanded(
+                    child: Wrap(spacing: 8, runSpacing: 8, children: [
+                      for (final p in abas)
+                        ChoiceChip(
+                          label: Text('${p.icone} ${p.nome}'),
+                          selected: p.chave == _atual,
+                          showCheckmark: false,
+                          onSelected: (_) => setState(() => _atual = p.chave),
+                        ),
+                    ]),
+                  ),
+                  ComoUsar(_atual),
                 ]),
               ),
             Expanded(

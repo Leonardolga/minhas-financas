@@ -1,0 +1,92 @@
+// Os textos do "Como usar" de cada página, os mesmos do programa do PC (ajuda.py).
+const comoUsar = <String, (String, List<String>)>{
+  'resumo': ('O mês numa olhada só: quanto entrou, quanto saiu, para onde foi e se está dentro do orçamento.', [
+    'Troque o mês nas setas ◀ ▶ da barra da esquerda.',
+    'Clique em Ver, ao lado de uma categoria, para ver os gastos dela.',
+    'A linha pequena dentro de cada número mostra os últimos 6 meses.',
+    '📄 Relatório PDF, no canto de cima, baixa o resumo do mês para guardar ou imprimir.',
+  ]),
+  'lancamentos': ('Todos os seus gastos e recebimentos. Aqui você busca, corrige e cadastra à mão.', [
+    'Clique na categoria de uma linha para trocar na hora, ou criar uma nova na própria lista.',
+    'Marque na coluna ✔ e clique em ✏️ Editar: com um abre o lançamento, com vários muda todos juntos.',
+    'Use a busca para achar um gasto pelo nome, pessoa ou categoria.',
+    'Em ⚙️ Mais filtros dá para ver o ano inteiro ou buscar em todos os meses.',
+    'Itens em Outras são os que o app não soube classificar: vale revisar.',
+  ]),
+  'categorizar': ('Dar categoria ao que ficou sem, um grupo de cada vez.', [
+    'Em "Esse gasto é", diga se a compra é de todo mês, do dia a dia ou só desta vez. Num grupo com várias compras, abra "Alguma dessas compras foge da rotina?" e mude só as diferentes. Sem mexer, o app decide.',
+    'Os lançamentos da mesma empresa ou pessoa vêm juntos, começando por quem tem mais.',
+    'Toque na categoria: vale para o grupo todo e para as próximas importações. Dá para desfazer.',
+    'Não sabe? Use Pular este e volte depois.',
+  ]),
+  'importar': ('Traga os lançamentos do banco sem digitar nada: extrato (OFX, CSV ou Excel de qualquer banco) ou fatura.', [
+    'Baixe o extrato no site ou app do banco (de preferência em OFX) e escolha o arquivo aqui.',
+    'Planilha de formato novo? Na primeira vez, o app pergunta quais colunas são data, descrição e valor.',
+    'Antes de gravar, o app mostra tudo numa tabela para você conferir.',
+    'Fatura de banco que não é o Itaú: o app tenta ler sozinho e pede para você conferir os itens antes.',
+    'Importar o mesmo extrato duas vezes não duplica nada.',
+    'O arquivo original fica guardado na pasta do seu perfil.',
+  ]),
+  'calendario': ('Os dias do mês com o que entrou e saiu em cada um e o saldo da conta, mais a projeção do mês seguinte.', [
+    'Cada quadrinho é um dia: ▲ verde é o que entrou, ▼ vermelho é o que saiu e o quadro saldo é quanto fica na conta no fim do dia (vermelho quando fica negativo).',
+    'Clique no quadrinho do dia (ou escolha o dia embaixo do calendário) para ver cada lançamento dele. Dá para adicionar, editar (✏️) ou excluir (🗑️) em qualquer dia.',
+    'Em dia que ainda não chegou, o que você adiciona fica como previsto 🗓️: entra no saldo do calendário e na projeção, mas não nos totais do mês.',
+    'O saldo de verdade aparece quando o extrato tem o saldo do banco (OFX ou PDF do Banco do Brasil). Sem ele, o calendário mostra só o que entrou e saiu: informe o saldo de hoje para ver o de cada dia.',
+    'A aba Projeção usa os 6 meses anteriores: as contas que se repetem caem no dia de costume e o dia a dia completa o que você costuma gastar num mês (o gasto total do mês do meio). Despesa que não veio nos 2 últimos meses vira 💡 Sugestão.',
+    '🔒 Fixa = valor quase igual todo mês. 🔀 Variável = se repete, mas o valor muda (como a fatura do cartão), ou é gasto do dia a dia.',
+  ]),
+  'orcamento': ('Quanto você quer gastar por mês em cada categoria. O app avisa quando passar do limite.', [
+    'A coluna Média gasta/mês ajuda a escolher um valor realista; Usado mostra quanto já foi neste mês.',
+    'Categorias sem gasto ficam guardadas em Categorias sem gastos, embaixo da tabela.',
+    'Deixe 0 nas categorias que não quer controlar.',
+    'Toda mudança fica guardada no histórico.',
+  ]),
+  'metas': ('Objetivos de dinheiro, como uma viagem ou uma reserva. O app mostra quanto já juntou e quanto guardar por mês.', [
+    'Dê um nome, o valor e, se quiser, o prazo.',
+    'Marque Somar as transferências para a poupança para o progresso andar sozinho.',
+    'O progresso também aparece no Início e no relatório em PDF.',
+  ]),
+  'calculadora': ('Planeje o mês: cadastre o dinheiro que tem e as contas que precisa pagar, e veja na hora quanto sobra ou falta.', [
+    'Em Saldo e entradas, coloque o saldo da conta, o salário ou outro dinheiro que vai usar.',
+    'Em Contas do mês, coloque aluguel, luz, internet, cartão… O dia do vencimento é opcional.',
+    'Para mudar um valor, clique em Editar; para tirar da lista, clique na 🗑️.',
+    'Já importou extratos? Abra Contas que se repetem nos seus extratos e traga as contas fixas.',
+    'Na aba Usar a sobra, diga para onde vai o que sobrou: reservas (guardar) ou gastos extras. O gráfico mostra quanto já tem destino e quanto ainda está livre.',
+    'A calculadora é só para planejar: ela não mexe nos seus lançamentos.',
+  ]),
+  'fechamento': ('O que o app previa para o mês x o que aconteceu, conta por conta.', [
+    'A previsão é a que o app faria no dia 1º, com os meses anteriores.',
+    'Marque Só desta vez no que não vai se repetir: continua nos totais, mas sai das próximas projeções.',
+    'Desmarcar desfaz.',
+  ]),
+  'graficos': ('Gráficos dos seus gastos e a comparação com o mês e o ano anteriores.', [
+    'Verde quer dizer que melhorou (gastou menos ou recebeu mais). Vermelho, que piorou.',
+    'Clique numa linha da tabela para ver os lançamentos daquela categoria.',
+    'A aba 💳 Cartão de crédito mostra o que tem dentro da fatura (precisa importar a fatura). Com mais de um cartão, escolha Todos ou um cartão só no filtro Cartão.',
+    'A aba 🏦 Contas bancárias separa cada conta: o que entrou, saiu e sobrou, o saldo e no que foi gasto. Em Todas lado a lado você compara as contas.',
+    'Ritmo do mês: se a linha azul passa da cinza, você está gastando mais rápido que o normal.',
+    'No mapa de calor, laranja é mês acima da média daquela categoria e azul, abaixo.',
+  ]),
+  'avisos': ('Avisos automáticos: gastos acima do normal, contas que se repetem e onde dá para economizar.', [
+    'Os avisos comparam o mês escolhido com a média dos 3 meses anteriores.',
+    'Quanto mais meses importados, melhores os avisos.',
+    'Nada aqui muda os seus dados: são só leituras.',
+  ]),
+  'categorias': ('Crie categorias e ensine o app a reconhecer seus gastos automaticamente.', [
+    'Regra = "quando a descrição tiver tal palavra, use tal categoria".',
+    'Ao criar uma regra, os lançamentos já importados também são corrigidos.',
+    'Nomes parecidos junta a mesma empresa escrita de jeitos diferentes: revise, separe ou troque a categoria do grupo todo.',
+    'Use as abas: categorias, nomes parecidos, regras (com busca), contas fixas, contas próprias e exportar / importar categorias.',
+    'Transferências para você mesmo não contam como gasto: confira a aba Entre contas próprias.',
+  ]),
+  'contas': ('Cada banco ou conta que você usa. Dê nomes fáceis e veja o que entrou e saiu em cada uma.', [
+    'As contas aparecem sozinhas ao importar o extrato de um banco.',
+    'Crie contas sem extrato, como Dinheiro, para os gastos anotados à mão.',
+    'Para ver só uma conta em todas as páginas, use o filtro Conta na barra da esquerda.',
+  ]),
+  'copia': ('Cópias de segurança dos seus dados e atualização do app.', [
+    'O backup é feito sozinho, todo dia, ao abrir o app.',
+    'Para levar os dados para outro computador, copie o arquivo .zip do backup.',
+    'O app se atualiza sozinho quando sai uma versão nova.',
+  ]),
+};

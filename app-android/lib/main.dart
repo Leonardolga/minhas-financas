@@ -240,7 +240,7 @@ ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) => The
       useMaterial3: true,
       visualDensity: noComputador ? VisualDensity.compact : null,
       fontFamily: fonte ?? (noComputador ? 'SourceSans' : null),
-      fontFamilyFallback: reserva,
+      fontFamilyFallback: reserva ?? (noComputador ? const ['Segoe UI Emoji'] : null),
       navigationBarTheme: const NavigationBarThemeData(
           labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 10, letterSpacing: -0.1, fontWeight: FontWeight.w500))),
     );

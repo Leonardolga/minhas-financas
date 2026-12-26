@@ -8,6 +8,7 @@ import '../formato.dart';
 import '../insights.dart';
 import '../regras.dart';
 import 'analises.dart';
+import 'como_usar.dart';
 import 'comum.dart';
 
 class _Dados {
@@ -20,7 +21,10 @@ class _Dados {
   late List<Meta> metas;
   late Map<String, (double, double)> porConta;
   (double, double, double)? investimentos;
-  late int semCategoria, nomesEmDuvida, transferencias;
+  late bool investimentosContam;
+  late int semCategoria, transferencias;
+  late List<ResumoMes> serie; // os últimos 6 meses, para as linhas dos cartões
+  late List<double> acumulado; // gasto do mês somado dia a dia
 }
 
 Future<_Dados> _carregar(Estado e) async {
@@ -37,8 +41,24 @@ Future<_Dados> _carregar(Estado e) async {
   d.metas = await b.metas();
   d.porConta = await b.porConta(e.ano, e.mes);
   d.investimentos = await b.resumoInvestimentos(e.ano, e.mes);
-  d.semCategoria = (await b.lancamentos(e.ano, e.mes, contaId: e.contaId)).where(semCategoria).length;
-  d.nomesEmDuvida = (await b.nomesParecidos()).$2.length;
+  d.investimentosContam = await b.investimentosNosTotais();
+  // como no programa do PC: conta o que ficou sem categoria em qualquer mês, inclusive nas faturas
+  final soltos = await b.db.rawQuery(
+      "SELECT (SELECT COUNT(*) FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id WHERE c.nome IN (?, ?)) "
+      "+ (SELECT COUNT(*) FROM fatura_itens i JOIN categorias c ON c.id = i.categoria_id WHERE c.nome IN (?, ?)) AS n",
+      ['Outras despesas', 'Outras receitas', 'Outras despesas', 'Outras receitas']);
+  d.semCategoria = soltos.first['n'] as int;
+  d.serie = [
+    for (var i = 5; i >= 0; i--)
+      await b.resumo(DateTime(e.ano, e.mes - i, 1).year, DateTime(e.ano, e.mes - i, 1).month, contaId: e.contaId)
+  ];
+  final porDia = <int, double>{};
+  for (final g in await gastosDoMes(b, e.ano, e.mes)) {
+    if (!categoriasPoupanca.contains(g.categoria)) porDia[g.data.day] = (porDia[g.data.day] ?? 0) + g.valor;
+  }
+  var soma = 0.0;
+  final ultimo = porDia.keys.fold(1, (a, x) => x > a ? x : a);
+  d.acumulado = [for (var dia = 1; dia <= ultimo; dia++) soma += porDia[dia] ?? 0];
   d.transferencias = (await b.transferenciasEntreContas()).length;
   return d;
 }
@@ -68,14 +88,17 @@ class InicioComputador extends StatelessWidget {
     final r = d.mes;
 
     // cada quadro preenche o seu lugar na grade; se o conteúdo não couber, encolhe um pouco em vez de rolar
-    _Quadro quadro(String titulo, List<Widget> filhos, {String? botao, String? destino}) => _Quadro(
+    _Quadro quadro(String titulo, List<Widget> filhos, {String? botao, String? destino, String? ajuda}) => _Quadro(
         titulo,
         Card(
           margin: EdgeInsets.zero,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(titulo, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Row(children: [
+                Flexible(child: Text(titulo, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
+                if (ajuda != null) ...[const SizedBox(width: 6), Interrogacao(ajuda)],
+              ]),
               const SizedBox(height: 6),
               Expanded(
                 child: LayoutBuilder(
@@ -104,19 +127,47 @@ class InicioComputador extends StatelessWidget {
           ]),
         );
 
-    String variacao(double v, double antes) =>
-        antes <= 0 ? '' : '${v >= antes ? '▲' : '▼'} ${((v - antes).abs() / antes * 100).round()}% vs mês anterior';
-    Widget numero(String titulo, double valor, String sub, Color cor) => Expanded(
+    // diferença para o mês anterior: verde quando melhorou, vermelho quando piorou
+    (String, Color)? delta(double atual, double antes, {bool menorMelhor = false}) {
+      if (antes == 0) return null;
+      final v = (atual - antes) / antes.abs() * 100;
+      final texto = v.abs() > 200
+          ? '${atual > antes ? '+' : '−'}${brl((atual - antes).abs())}'
+          : '${v >= 0 ? '+' : ''}${v.toStringAsFixed(1).replaceAll('.', ',')}%';
+      final melhorou = menorMelhor ? atual <= antes : atual >= antes;
+      return ('${atual >= antes ? '↑' : '↓'} $texto', melhorou ? corEntrada(context) : corAlerta(context));
+    }
+
+    Widget numero(String titulo, double valor, Color cor,
+            {required String ajuda, (String, Color)? mudou, String? sub, List<double> linha = const []}) =>
+        Expanded(
           child: Card(
             margin: EdgeInsets.zero,
             child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(titulo, style: t.labelLarge),
-                FittedBox(
-                    child: Text(brl(valor),
-                        style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: cor))),
-                Text(sub, style: t.bodySmall, maxLines: 1, overflow: TextOverflow.ellipsis),
+              padding: const EdgeInsets.all(12),
+              child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                Expanded(
+                  flex: 2,
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Row(children: [
+                      Flexible(child: Text(titulo, style: t.labelLarge, maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      const SizedBox(width: 6),
+                      Interrogacao(ajuda),
+                    ]),
+                    FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(brl(valor),
+                            style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: cor))),
+                    Text(sub ?? mudou?.$1 ?? ' ',
+                        style: t.bodySmall?.copyWith(color: sub == null ? mudou?.$2 : null),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis),
+                  ]),
+                ),
+                if (linha.length > 1) ...[
+                  const SizedBox(width: 8),
+                  Expanded(child: SizedBox(height: 46, child: CustomPaint(painter: _Linha(linha, cor)))),
+                ],
               ]),
             ),
           ),
@@ -140,9 +191,11 @@ class InicioComputador extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 12),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Row(children: [
-            Expanded(
-                child: Text('🧾 Do que entrou, para onde foi',
-                    style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700))),
+            Text('🧾 Do que entrou, para onde foi', style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(width: 6),
+            const Interrogacao('Contas fixas: aluguel, contas, assinaturas, parcelas e o que se repete todo mês. '
+                'Dia a dia: o que dá para controlar. Escolha quais categorias são fixas em Categorias.'),
+            const Spacer(),
             if (falta != null)
               FilledButton.tonalIcon(
                   onPressed: () => _abrirFalta(context, e),
@@ -195,7 +248,19 @@ class InicioComputador extends StatelessWidget {
     final maioresQ = quadro('📊 Maiores gastos', [
       if (maiores.isEmpty) const Text('Sem despesas neste mês.'),
       for (final c in maiores) ...[
-        linha('${iconeCategoria(c.key)} ${c.key}', '${brl(c.value)} · ${(c.value / r.saidas * 100).round()}%'),
+        Row(children: [
+          Expanded(
+              child: linha('${iconeCategoria(c.key)} ${c.key}', '${brl(c.value)} · ${(c.value / r.saidas * 100).round()}%')),
+          const SizedBox(width: 6),
+          InkWell(
+              onTap: () {
+                e.categoriaPedida = c.key;
+                irPara('lancamentos');
+              },
+              child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text('Ver', style: TextStyle(color: cores.primary, fontWeight: FontWeight.w600)))),
+        ]),
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
           child: LinearProgressIndicator(value: (c.value / r.saidas).clamp(0, 1), minHeight: 6),
@@ -231,19 +296,27 @@ class InicioComputador extends StatelessWidget {
         destino: 'orcamento');
 
     // ---- avisos, fatura, investimentos, metas, contas ----
-    final avisos = <String>[
+    // (ícone, o que vai em negrito, o resto)
+    final avisos = <(String, String, String)>[
       for (final c in d.cobrancas.take(2))
-        '${c.tipo == 'dobro' ? '👯' : c.tipo == 'acima' ? '⚡' : '🆕'} ${nomeCurto(c.nome)} (${brl(c.valor)}): ${c.texto}',
+        (c.tipo == 'dobro' ? '👯' : c.tipo == 'acima' ? '⚡' : '🆕', nomeCurto(c.nome), ' (${brl(c.valor)}): ${c.texto}'),
       for (final x in d.ins.foraDoNormal.take(2))
-        '🚨 ${x.categoria} acima do normal: ${brl(x.gasto)} (+${(x.pct * 100).round()}%)',
+        ('🚨', x.categoria, ' acima do normal: ${brl(x.gasto)} (+${(x.pct * 100).round()}%)'),
     ];
     for (final x in d.ins.dicas.take(avisos.length < 3 ? 3 - avisos.length : 0)) {
-      avisos.add('💰 ${x.titulo}: até ${brl(x.economia * 12)} por ano');
+      avisos.add(('💰', x.titulo, ': até ${brl(x.economia * 12)} por ano'));
     }
     final quadros = <_Quadro>[
       quadro('💡 Avisos', [
         if (avisos.isEmpty) const Text('✅ Nada fora do normal neste mês.'),
-        for (final a in avisos) Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(a)),
+        for (final (icone, forte, resto) in avisos)
+          Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text.rich(TextSpan(children: [
+                TextSpan(text: '$icone '),
+                TextSpan(text: forte, style: const TextStyle(fontWeight: FontWeight.w700)),
+                TextSpan(text: resto),
+              ]))),
       ], botao: 'Ver todos os avisos', destino: 'avisos'),
       if (d.faturas.isNotEmpty || r.cartao != 0)
         quadro('💳 Fatura do cartão', [
@@ -251,10 +324,21 @@ class InicioComputador extends StatelessWidget {
           if (d.faturas.isEmpty) linha('Já somada nas categorias', brl(r.cartao)),
         ], botao: 'Ver a fatura', destino: 'cartao'),
       if (d.investimentos case (final aplicado, final resgatado, final liquido))
-        quadro('📈 Investimentos', [
+        quadro('📈 Investimentos',
+            ajuda: 'Aplicações e resgates de CDB reconhecidos nos extratos. O rendimento (juros) continua como entrada.',
+            [
           linha('Aplicado no mês', brl(aplicado)),
           linha('Resgatado no mês', brl(resgatado)),
           linha(liquido >= 0 ? 'Continua aplicado' : 'Resgatou a mais', brl(liquido.abs())),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              dense: true,
+              title: const Text('Contar aplicação como gasto e resgate como renda'),
+              value: d.investimentosContam,
+              onChanged: (v) async {
+                await e.banco.definirInvestimentosNosTotais(v);
+                e.mudou();
+              }),
         ]),
       quadro(
           '🏁 Metas',
@@ -263,9 +347,8 @@ class InicioComputador extends StatelessWidget {
               const Text('Junte dinheiro para uma viagem, uma reserva ou uma compra grande.'),
             for (final m in d.metas.take(3)) ...[
               linha(m.nome, '${brl(m.juntado)} de ${brl(m.alvo)}'),
-              Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: LinearProgressIndicator(value: m.progresso.clamp(0, 1), minHeight: 6)),
+              LinearProgressIndicator(value: m.progresso.clamp(0, 1), minHeight: 6),
+              Padding(padding: const EdgeInsets.only(bottom: 6), child: Text(_textoMeta(m), style: t.bodySmall)),
             ],
           ],
           botao: d.metas.isEmpty ? 'Criar uma meta' : 'Ver e editar as metas',
@@ -306,8 +389,6 @@ class InicioComputador extends StatelessWidget {
         aviso('🏷️ ${qtd(d.semCategoria, 'lançamento')} sem categoria.', 'Categorizar agora', 'categorizar'),
       if (d.transferencias > 0)
         aviso('🔁 ${qtd(d.transferencias, 'transferência')} entre as suas contas para confirmar.', 'Conferir', 'contas'),
-      if (d.nomesEmDuvida > 0)
-        aviso('🏪 ${d.nomesEmDuvida} par(es) de nomes parecidos para responder.', 'Responder', 'nomes'),
     ];
 
     // A página ocupa a janela inteira, sem rolagem (só rola se a janela for muito baixa).
@@ -323,6 +404,8 @@ class InicioComputador extends StatelessWidget {
                 Expanded(
                     child: Text('${meses[e.mes - 1]} de ${e.ano}',
                         style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
+                const ComoUsar('resumo'),
+                const SizedBox(width: 10),
                 OutlinedButton.icon(
                     onPressed: () => salvarRelatorio(context, e),
                     icon: const Icon(Icons.picture_as_pdf_outlined),
@@ -339,17 +422,32 @@ class InicioComputador extends StatelessWidget {
               ],
               IntrinsicHeight(
                 child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  numero('Entrou', r.entradas, variacao(r.entradas, d.anterior.entradas), corEntrada(context)),
+                  numero('Entradas', r.entradas, corEntrada(context),
+                      ajuda: 'A linha mostra os últimos 6 meses.',
+                      mudou: delta(r.entradas, d.anterior.entradas),
+                      linha: [for (final m in d.serie) m.entradas]),
                   const SizedBox(width: 10),
-                  numero('Saiu', r.saidas, variacao(r.saidas, d.anterior.saidas), corSaida(context)),
+                  numero('Saídas', r.saidas, corSaida(context),
+                      ajuda: 'A linha mostra os últimos 6 meses. Nos meses com fatura importada, contam as compras do '
+                          'cartão no lugar do pagamento da fatura.',
+                      mudou: delta(r.saidas, d.anterior.saidas, menorMelhor: true),
+                      linha: [for (final m in d.serie) m.saidas]),
                   const SizedBox(width: 10),
-                  numero(r.saldo >= 0 ? 'Sobrou' : 'Faltou', r.saldo.abs(), 'entradas menos saídas',
-                      r.saldo >= 0 ? cores.primary : corAlerta(context)),
+                  numero(r.saldo >= 0 ? 'Sobrou no mês' : 'Faltou no mês', r.saldo.abs(),
+                      r.saldo >= 0 ? cores.primary : corAlerta(context),
+                      ajuda: 'Entradas menos saídas do mês. A linha mostra os últimos 6 meses.',
+                      mudou: delta(r.saldo, d.anterior.saldo),
+                      linha: [for (final m in d.serie) m.saldo]),
                   const SizedBox(width: 10),
                   prev != null
-                      ? numero('Previsão de gastos', prev.previsto, 'faltam ${brl(prev.previsto - prev.jaGasto)}',
-                          cores.onSurface)
-                      : numero('Guardado no mês', f.poupanca, 'transferências para a poupança', cores.onSurface),
+                      ? numero('Previsão de gastos', prev.previsto, cores.onSurface,
+                          ajuda: 'Já gasto: ${brl(prev.jaGasto)}, mais o que falta pagar: '
+                              '${brl(prev.previsto - prev.jaGasto)}. Confira a lista em Falta pagar neste mês. O dia a '
+                              'dia dos dias que faltam não entra. A linha mostra o gasto somado dia a dia.',
+                          sub: 'faltam ${brl(prev.previsto - prev.jaGasto)}',
+                          linha: d.acumulado)
+                      : numero('Guardado no mês', f.poupanca, cores.onSurface,
+                          ajuda: 'Transferências para a poupança neste mês.'),
                 ]),
               ),
               const SizedBox(height: 8),
@@ -466,4 +564,49 @@ class _GradeState extends State<_Grade> {
           ],
         ]);
       });
+}
+
+String _textoMeta(Meta m) {
+  if (m.falta <= 0) return '🎉 Meta alcançada!';
+  final prazo = m.prazo;
+  if (prazo == null) return 'Faltam ${brl(m.falta)}.';
+  final hoje = DateTime.now();
+  if (prazo.isBefore(DateTime(hoje.year, hoje.month, hoje.day))) return 'O prazo passou. Faltam ${brl(m.falta)}.';
+  final quantos = (prazo.year - hoje.year) * 12 + prazo.month - hoje.month;
+  final quando = '${meses[prazo.month - 1].toLowerCase()} de ${prazo.year}';
+  if (quantos <= 0) return 'Faltam ${brl(m.falta)} até o fim de $quando.';
+  return 'Guarde ${brl(m.falta / quantos)} por mês até $quando ($quantos ${quantos == 1 ? 'mês' : 'meses'}).';
+}
+
+/// A linha pequena de dentro dos cartões, com o preenchimento embaixo.
+class _Linha extends CustomPainter {
+  const _Linha(this.valores, this.cor);
+  final List<double> valores;
+  final Color cor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final menor = valores.reduce((a, b) => a < b ? a : b), maior = valores.reduce((a, b) => a > b ? a : b);
+    final faixa = maior - menor == 0 ? 1.0 : maior - menor;
+    final linha = Path();
+    for (var i = 0; i < valores.length; i++) {
+      final x = size.width * i / (valores.length - 1);
+      final y = 2 + (size.height - 4) * (1 - (valores[i] - menor) / faixa);
+      i == 0 ? linha.moveTo(x, y) : linha.lineTo(x, y);
+    }
+    final area = Path.from(linha)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(area, Paint()..color = cor.withValues(alpha: .18));
+    canvas.drawPath(
+        linha,
+        Paint()
+          ..color = cor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+  }
+
+  @override
+  bool shouldRepaint(_Linha antes) => antes.valores != valores || antes.cor != cor;
 }

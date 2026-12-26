@@ -92,6 +92,6 @@ const comoUsar = <String, (String, List<String>)>{
   'copia': ('Cópias de segurança dos seus dados e atualização do app.', [
     'O backup é feito sozinho, todo dia, ao abrir o app.',
     'Para levar os dados para outro computador ou para o celular, use Gerar arquivo (.mfbk).',
-    'Nesta versão de teste, a atualização é baixando o arquivo novo.',
+    'O app se atualiza sozinho ao abrir quando sai uma versão nova.',
   ]),
 };

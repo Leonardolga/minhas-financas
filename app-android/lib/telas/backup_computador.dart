@@ -1,6 +1,7 @@
 // Ajustes › Backup e atualizações no computador, como no programa.
 import 'package:material_ui/material_ui.dart';
 
+import '../atualizacao.dart';
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -127,15 +128,64 @@ class _BackupComputadorState extends State<BackupComputador> {
             ),
             const SizedBox(width: 16),
             Expanded(
-              child: Quadro('🔄 Atualizações',
-                  child: Text(
-                      'Nesta versão de teste, para atualizar baixe o arquivo novo. A atualização automática vem '
-                      'junto com o instalador. Seus perfis e dados não são alterados pela atualização.',
-                      style: pequeno)),
+              child: Quadro('🔄 Atualizações', child: const _Atualizacoes()),
             ),
           ]),
         ),
       ]),
     );
+  }
+}
+
+class _Atualizacoes extends StatefulWidget {
+  const _Atualizacoes();
+  @override
+  State<_Atualizacoes> createState() => _AtualizacoesState();
+}
+
+class _AtualizacoesState extends State<_Atualizacoes> {
+  bool _procurando = false;
+  String? _aviso;
+
+  Future<void> _procurar() async {
+    setState(() {
+      _procurando = true;
+      _aviso = null;
+    });
+    try {
+      final nova = await procurarAtualizacao(espera: const Duration(seconds: 20));
+      if (nova == null) {
+        _aviso = 'Você já está com a versão mais nova.';
+      } else {
+        if (mounted) setState(() => _aviso = 'Baixando a versão nova. O app vai fechar e abrir de novo.');
+        await instalar(await baixarInstalador(nova));
+      }
+    } on FalhaAtualizacao catch (x) {
+      _aviso = x.texto;
+    } catch (x) {
+      _aviso = 'Não consegui atualizar: $x';
+    }
+    if (mounted) setState(() => _procurando = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pequeno = Theme.of(context).textTheme.bodySmall;
+    final sozinho = versaoWindows > 0 && instalado;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(
+          sozinho
+              ? 'Versão instalada: $versaoWindows. Ao abrir, o app procura uma versão nova no GitHub e se atualiza '
+                  'sozinho. Seus perfis e dados nunca são enviados nem alterados pela atualização.'
+              : 'Esta cópia não se atualiza sozinha. Instale pelo arquivo Instalar-Minhas-Financas-teste.exe: os '
+                  'seus dados continuam os mesmos.',
+          style: pequeno),
+      if (sozinho) ...[
+        const SizedBox(height: 12),
+        OutlinedButton(
+            onPressed: _procurando ? null : _procurar, child: const Text('Procurar atualização agora')),
+      ],
+      if (_aviso != null) ...[const SizedBox(height: 10), Text(_aviso!)],
+    ]);
   }
 }

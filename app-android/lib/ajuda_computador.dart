@@ -97,7 +97,7 @@ const perguntasComputador = [
   ('Uso', 'Como fecho o app?',
       'Feche a janela no **X**. Tudo já fica salvo a cada mudança.'),
   ('Uso', 'Como atualizo o app?',
-      'Nesta versão de teste, baixe o arquivo novo e abra por ele: os seus dados não são tocados. A atualização automática vem junto com o instalador.'),
+      'Não precisa fazer nada: instalado pelo instalador, o app procura e instala a versão nova ao abrir. Seus dados não são tocados.'),
   ('Uso', 'O app não abre. O que faço?',
       'Abra de novo e espere alguns segundos. Se não abrir, reinicie o computador. Os seus dados ficam guardados fora da pasta do programa.'),
   ('Planejar', 'Como sei se o dinheiro vai dar para as contas do mês?',

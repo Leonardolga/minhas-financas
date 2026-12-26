@@ -13,6 +13,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: app-android
@@ -44,6 +45,7 @@ jobs:
           CLIENTE=$(grep -oP '^CLIENTE = "\K[^"]+' ../google_drive.py)
           SEGREDO=$(grep -oP '^SEGREDO = "\K[^"]+' ../google_drive.py)
           flutter build windows --release -t tool/main_windows.dart \
+            --dart-define=VERSAO_WINDOWS=${{ github.run_number }} \
             --dart-define=GOOGLE_CLIENTE="$CLIENTE" --dart-define=GOOGLE_SEGREDO="$SEGREDO"
       - name: Juntar o programa
         shell: pwsh
@@ -53,6 +55,49 @@ jobs:
           New-Item -ItemType Directory saida | Out-Null
           Copy-Item -Recurse $pasta "saida/Minhas Financas (teste)"
           Compress-Archive -Path "saida/Minhas Financas (teste)" -DestinationPath ../Minhas-Financas-Windows-teste.zip
+      - name: Montar o instalador
+        shell: pwsh
+        working-directory: .
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DMyAppVersion=1.0.${{ github.run_number }}" instalador\AppWindows.iss
+          if ($LASTEXITCODE -ne 0) { throw "O instalador não compilou" }
+          $exe = "instalador/saida/Instalar-Minhas-Financas-teste.exe"
+          $soma = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          @{ versao = ${{ github.run_number }}; arquivo = "Instalar-Minhas-Financas-teste.exe"; sha256 = $soma } |
+            ConvertTo-Json | Set-Content -Encoding ascii versao-windows.json
+      - name: Instalar, abrir e atualizar por cima
+        shell: pwsh
+        working-directory: .
+        run: |
+          $exe = "instalador/saida/Instalar-Minhas-Financas-teste.exe"
+          $args_ = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-", "/CLOSEAPPLICATIONS"
+          $programa = "$env:LOCALAPPDATA\Programs\Minhas Financas Teste\minhas_financas.exe"
+          # (o -Wait do Start-Process esperaria também o app que o instalador abre)
+          function Instalar {
+            $i = Start-Process $exe -ArgumentList $args_ -PassThru
+            if (-not $i.WaitForExit(180000)) { throw "O instalador não terminou" }
+          }
+          function Esperar-App {
+            for ($i = 0; $i -lt 30; $i++) {
+              $p = Get-Process minhas_financas -ErrorAction SilentlyContinue
+              if ($p) { return $p }
+              Start-Sleep -Seconds 1
+            }
+            throw "O programa não abriu depois de instalar"
+          }
+          Instalar
+          if (-not (Test-Path $programa)) { throw "Não instalou" }
+          $primeiro = Esperar-App
+          Start-Sleep -Seconds 15
+          if ($primeiro.HasExited) { throw "O programa instalado fechou sozinho" }
+          # atualização: o instalador roda com o app aberto, fecha e abre de novo
+          Instalar
+          $segundo = Esperar-App
+          if ($segundo.Id -eq $primeiro.Id) { throw "O programa antigo não foi fechado" }
+          Start-Sleep -Seconds 10
+          if ($segundo.HasExited) { throw "Depois de atualizar o programa fechou sozinho" }
+          Stop-Process -Id $segundo.Id
       - name: Abrir e fotografar
         shell: pwsh
         run: |
@@ -81,9 +126,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view windows-teste >/dev/null 2>&1; then
-            gh release upload windows-teste Minhas-Financas-Windows-teste.zip --clobber
+            gh release upload windows-teste Minhas-Financas-Windows-teste.zip instalador/saida/Instalar-Minhas-Financas-teste.exe --clobber
+            # por último: só anuncia a versão depois que o instalador dela está no lugar
+            gh release upload windows-teste versao-windows.json --clobber
           else
-            gh release create windows-teste Minhas-Financas-Windows-teste.zip --target "$GITHUB_SHA" \
+            gh release create windows-teste Minhas-Financas-Windows-teste.zip instalador/saida/Instalar-Minhas-Financas-teste.exe versao-windows.json --target "$GITHUB_SHA" \
               --prerelease --latest=false --title "Teste: app para Windows" \
               --notes "Versão de teste. Extraia o .zip e abra minhas_financas.exe. Não mexe no programa atual nem nos dados dele."
           fi

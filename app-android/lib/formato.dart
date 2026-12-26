@@ -27,12 +27,14 @@ String diaSemana(DateTime d) =>
     '${const ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'][d.weekday - 1]}, ${d.day} de '
     '${meses[d.month - 1].substring(0, 3).toLowerCase()}';
 
-/// "1.234,56", "1234,56", "1234.56" ou "R$ 12" → número (null se não der).
+/// "1.234,56", "1234,56", "1234.56", "2.500" ou "R$ 12" → número (null se não der).
 double? lerValor(String txt) {
   var t = txt.replaceAll('R\$', '').replaceAll(RegExp(r'[\s\u00A0]'), '').trim();
   if (t.isEmpty) return null;
   if (t.contains(',')) {
     t = t.replaceAll('.', '').replaceAll(',', '.');
+  } else if (RegExp(r'^-?[1-9]\d{0,2}(\.\d{3})+$').hasMatch(t)) {
+    t = t.replaceAll('.', ''); // "2.500" é dois mil e quinhentos, não 2,5
   }
   return double.tryParse(t);
 }

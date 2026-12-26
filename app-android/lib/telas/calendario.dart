@@ -576,6 +576,13 @@ class _TelaCalendarioState extends State<TelaCalendario> {
           ...botoes,
         ]);
     final itens = <Widget>[
+      // na projeção: as contas que se repetem e caem neste dia
+      for (final r in x.previstas)
+        linha(
+            '🔁 ${r.nome}',
+            '${_grupos[r.grupo]!.$1} ${_grupos[r.grupo]!.$2} · ${r.categoria}'
+                '${r.quando.isEmpty ? '' : ' · ${r.quando}'}',
+            r.comSinal),
       for (final l in x.itens)
         linha(
             '${iconeCategoria(l.categoria)} '
@@ -631,7 +638,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
                 DropdownMenuItem(
                     value: d.dia,
                     child: Text('${_dm(d.dia)} (${_diaSemana(d.dia)})'
-                        '${d.itens.isNotEmpty || d.postos.isNotEmpty ? '  •' : ''}')),
+                        '${d.itens.isNotEmpty || d.postos.isNotEmpty || d.previstas.isNotEmpty ? '  •' : ''}')),
             ],
             onChanged: (d) => setState(() => _dia = d)),
         const SizedBox(height: 6),

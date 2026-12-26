@@ -296,7 +296,8 @@ class _ComputadorState extends State<_Computador> {
                   },
                   linha: (i) {
                     final l = lista[i];
-                    final uso = l.orcado == null ? null : l.gasto / l.orcado!;
+                    final limite = _valor(l); // o que está digitado já conta, antes de salvar
+                    final uso = limite == null ? null : l.gasto / limite;
                     return [
                       celula('${l.categoria.icone} ${l.categoria.nome}'),
                       celula(brl(d.media[l.categoria.nome] ?? 0)),
@@ -314,14 +315,11 @@ class _ComputadorState extends State<_Computador> {
                                 ]),
                               ),
                             ),
-                      TextFormField(
+                      _CampoValor(
                         key: ValueKey('orc ${l.categoria.id} ${l.orcado}'),
-                        initialValue: _digitado[l.categoria.id] ?? _numero(l.orcado),
-                        keyboardType: const TextInputType.numberWithOptions(decimal: true),
-                        textAlign: TextAlign.right,
-                        decoration: const InputDecoration(isDense: true, hintText: '0,00', border: OutlineInputBorder()),
-                        onChanged: (v) => setState(() => _digitado[l.categoria.id] = v),
-                        onFieldSubmitted: (_) => _salvar(d),
+                        inicial: _digitado[l.categoria.id] ?? _numero(l.orcado),
+                        aoMudar: (v) => setState(() => _digitado[l.categoria.id] = v),
+                        aoConfirmar: () => _salvar(d),
                       ),
                     ];
                   }),
@@ -332,6 +330,10 @@ class _ComputadorState extends State<_Computador> {
                 child: Text.rich(TextSpan(children: [
                   const TextSpan(text: 'Total do orçamento: ', style: TextStyle(fontWeight: FontWeight.w700)),
                   TextSpan(text: '${brl(total)} por mês'),
+                  if (d.linhas.any((l) => _valor(l) != l.orcado))
+                    TextSpan(
+                        text: '   ⚠️ Há valores ainda não salvos.',
+                        style: TextStyle(color: corAlerta(context), fontWeight: FontWeight.w600)),
                 ])),
               ),
               if (d.historico.isNotEmpty) ...[
@@ -346,4 +348,63 @@ class _ComputadorState extends State<_Computador> {
       },
     );
   }
+}
+
+/// Campo de reais da tabela: ao entrar, o que estava fica marcado (é só digitar por cima); ao sair, um número
+/// inteiro vira reais ("2500" → "2.500,00"), como na tabela do programa.
+class _CampoValor extends StatefulWidget {
+  const _CampoValor({super.key, required this.inicial, required this.aoMudar, required this.aoConfirmar});
+  final String inicial;
+  final ValueChanged<String> aoMudar;
+  final VoidCallback aoConfirmar;
+
+  @override
+  State<_CampoValor> createState() => _CampoValorState();
+}
+
+class _CampoValorState extends State<_CampoValor> {
+  late final _texto = TextEditingController(text: widget.inicial);
+  final _foco = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _foco.addListener(() {
+      if (_foco.hasFocus) {
+        // depois do clique, que põe o cursor no lugar tocado
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _texto.selection = TextSelection(baseOffset: 0, extentOffset: _texto.text.length);
+        });
+      } else {
+        _formatar();
+      }
+    });
+  }
+
+  void _formatar() {
+    final v = lerValor(_texto.text);
+    if (v != null) _texto.text = brl(v).replaceAll('R\$', '').trim();
+  }
+
+  @override
+  void dispose() {
+    _texto.dispose();
+    _foco.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => TextField(
+        controller: _texto,
+        focusNode: _foco,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textAlign: TextAlign.right,
+        decoration: const InputDecoration(isDense: true, hintText: '0,00', border: OutlineInputBorder()),
+        onChanged: widget.aoMudar,
+        onTapOutside: (_) => _foco.unfocus(),
+        onSubmitted: (_) {
+          _formatar();
+          widget.aoConfirmar();
+        },
+      );
 }

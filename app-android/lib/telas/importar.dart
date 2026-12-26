@@ -4,6 +4,7 @@ import 'painel.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'comum.dart';
+import 'como_usar.dart';
 import 'contas.dart' show ResultadoConferencia;
 
 import '../cores.dart';
@@ -229,7 +230,12 @@ Future<Map<String, String>?> _ensinarColunas(BuildContext context, PrecisaColuna
                 child: DropdownButtonFormField<String>(
                   initialValue: p.colunas.contains(mapa[e.key]) ? mapa[e.key] : null,
                   isExpanded: true,
-                  decoration: InputDecoration(labelText: e.value),
+                  decoration: InputDecoration(
+                      labelText: e.value,
+                      helperText: e.key == 'descricao'
+                          ? 'O texto que diz o que foi o gasto: histórico, lançamento, estabelecimento...'
+                          : null,
+                      helperMaxLines: 2),
                   items: [for (final col in p.colunas) DropdownMenuItem(value: col, child: Text(col))],
                   onChanged: (v) => set(() => mapa[e.key] = v!),
                 ),
@@ -321,6 +327,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
         [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i])) (i, ts[i])], _conta);
   }
 
+  String? _nomeDigitado; // "Nome da nova conta", escrito pela pessoa
   String get _nomeContaNova {
     final base = widget.extrato.banco;
     var nome = base;
@@ -451,7 +458,7 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
     final ts = ext.transacoes;
     final novos = [for (var i = 0; i < ts.length; i++) if (!_ja.contains(_chaves[i]) && !_fora.contains(i)) i];
     final contaId = _conta ??
-        await widget.banco.salvarConta(Conta(nome: _nomeContaNova, banco: ext.banco, numero: ext.numero));
+        await widget.banco.salvarConta(Conta(nome: (_nomeDigitado ?? '').trim().isEmpty ? _nomeContaNova : _nomeDigitado!.trim(), banco: ext.banco, numero: ext.numero));
     _contaGravada = contaId;
     final chaves = chavesImportacao(ts, contaId);
     final juntar = [for (final i in novos) if (_manuais.containsKey(i) && !_naoJuntar.contains(i)) i];
@@ -561,7 +568,9 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
                       });
                       set(() {});
                     },
-                    child: Text('💡 Usar os ${comPalpite.length} palpite(s)')),
+                    child: Tooltip(
+                        message: 'Preenche só os que ainda estão sem resposta. Dá para trocar depois.',
+                        child: Text('💡 Usar os ${comPalpite.length} palpite(s)'))),
               ),
             for (final x in grupos.skip(pagina * 5).take(5)) ...[
               const Divider(height: 12),
@@ -694,6 +703,23 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
                 },
               ),
             ),
+            const SizedBox(width: 4),
+            const Interrogacao('Cada banco (ou cada conta) fica separado. Assim dá para ver os gastos por conta e o '
+                'app reconhece as transferências entre as suas próprias contas.'),
+            if (_conta == null) ...[
+              const SizedBox(width: 12),
+              SizedBox(
+                width: 220,
+                child: TextFormField(
+                  initialValue: _nomeDigitado ?? _nomeContaNova,
+                  onChanged: (v) => _nomeDigitado = v,
+                  decoration: const InputDecoration(
+                      isDense: true, labelText: 'Nome da nova conta', border: OutlineInputBorder()),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const Interrogacao('Ex.: Itaú Leo, Nubank, Conta salário'),
+            ],
           ]),
           if (avisos.isNotEmpty) ...[
             const SizedBox(height: 8),
@@ -1036,12 +1062,13 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
               TextField(controller: desc, decoration: const InputDecoration(labelText: 'Descrição')),
               TextField(
                   controller: valor,
-                  decoration: const InputDecoration(labelText: 'Valor (R\$)', helperText: 'Estorno ou crédito: negativo')),
+                  decoration: const InputDecoration(labelText: 'Valor (R\$)', helperText: 'Compra positiva; estorno ou crédito negativo.')),
               TextField(
-                  controller: parcela, decoration: const InputDecoration(labelText: 'Parcela (ex.: 03/10, ou vazio)')),
+                  controller: parcela, decoration: const InputDecoration(labelText: 'Parcela', helperText: 'Ex.: 03/10. Deixe vazio se não é parcelado.')),
               TextField(
                   controller: cartao,
-                  decoration: const InputDecoration(labelText: 'Final do cartão desta compra (vazio = o da fatura)')),
+                  decoration: const InputDecoration(
+                      labelText: 'Cartão', helperText: 'Final do cartão desta compra. Vazio = o informado acima.')),
             ]),
           ),
           actions: [
@@ -1097,6 +1124,7 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
             if (f.generica) ...[
               campo('Banco', f.banco, 30, (v) => f.banco = v.isEmpty ? 'Cartão' : v),
               campo('Final do cartão', f.cartao, 4, (v) => f.cartao = v),
+              const Interrogacao('Serve para separar um cartão do outro.'),
             ] else
               Text('${f.banco}${f.cartao.isEmpty ? '' : ' · final ${f.cartao}'}', style: t.titleMedium),
             OutlinedButton.icon(
@@ -1110,6 +1138,8 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
                       lastDate: DateTime(2100));
                   if (d != null) setState(() => f.vencimento = d);
                 }),
+            const Interrogacao(
+                'Nos totais, a fatura entra no mês do pagamento; sem pagamento no extrato, no mês do vencimento.'),
             Text(
                 '${qtd(f.itens.length, 'item', 'itens')} · soma ${brl(f.somaItens)} · total da fatura '
                 '${brl(f.totalFatura)} ${bate ? '✅ bate' : '⚠️ não bate (pode ser saldo anterior, juros ou linha faltando)'}'),

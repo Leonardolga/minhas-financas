@@ -10,7 +10,7 @@ import '../estado.dart';
 import 'categorias.dart' show criarNaHora, novaCategoria;
 import '../formas.dart';
 import '../formato.dart';
-import '../insights.dart' show frequencias;
+import '../insights.dart' show ajudaFrequencia, frequencias;
 
 /// Abre a tela de novo lançamento (ou de edição, se [l] vier).
 /// [data]: dia já escolhido para um lançamento novo (ex.: o dia tocado no calendário).
@@ -279,7 +279,7 @@ class _TelaEditarState extends State<TelaEditar> {
                 final d = _lerData(v);
                 if (d != null) _data = d;
               }),
-          TextField(
+          comAjuda(TextField(
               controller: _valor,
               autofocus: !editando,
               keyboardType: const TextInputType.numberWithOptions(decimal: true),
@@ -288,6 +288,7 @@ class _TelaEditarState extends State<TelaEditar> {
                     IconButton(tooltip: 'Menos 10', icon: const Icon(Icons.remove), onPressed: () => _somar(-10)),
                     IconButton(tooltip: 'Mais 10', icon: const Icon(Icons.add), onPressed: () => _somar(10)),
                   ]))),
+              'Sempre positivo. O tipo (saída ou entrada) já diz se é gasto ou ganho.'),
         ),
         const SizedBox(height: 14),
         TextField(
@@ -323,8 +324,9 @@ class _TelaEditarState extends State<TelaEditar> {
                 onChanged: (v) => setState(() => _fixa = v),
               ),
               _tipo == 'entrada'
-                  ? 'A previsão só conta com as de todo mês (ou que o app reconhece sozinho).'
-                  : 'Todo mês e Dia a dia valem também para os de valor parecido da mesma loja.'),
+                  ? ajudaFrequencia(_tipo)
+                  : '${ajudaFrequencia(_tipo)} Todo mês e Dia a dia valem também para os de valor parecido da mesma '
+                      'loja.'),
           editando
               ? TextField(controller: _pessoa, decoration: campo('Pessoa / empresa (PIX e transferências)'))
               : null,
@@ -336,12 +338,15 @@ class _TelaEditarState extends State<TelaEditar> {
         Wrap(spacing: 10, runSpacing: 8, children: [
           FilledButton(onPressed: _salvar, child: const Text('Salvar')),
           if (widget.lancamento?.parId != null)
-            OutlinedButton(
-                onPressed: () async {
-                  await widget.banco.desfazerTransferencia(widget.lancamento!.id!);
-                  if (context.mounted) Navigator.pop(context, true);
-                },
-                child: const Text('↩️ Não é transferência entre minhas contas')),
+            Tooltip(
+              message: 'Volta este lançamento e o do outro banco para a categoria de antes.',
+              child: OutlinedButton(
+                  onPressed: () async {
+                    await widget.banco.desfazerTransferencia(widget.lancamento!.id!);
+                    if (context.mounted) Navigator.pop(context, true);
+                  },
+                  child: const Text('↩️ Não é transferência entre minhas contas')),
+            ),
           if (editando) OutlinedButton(onPressed: _excluir, child: const Text('🗑️ Excluir este lançamento')),
         ]),
       ]),

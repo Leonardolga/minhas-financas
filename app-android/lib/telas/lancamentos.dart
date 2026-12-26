@@ -5,10 +5,11 @@ import '../banco.dart';
 import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
-import '../insights.dart' show frequencias;
+import '../insights.dart' show ajudaFrequencia, frequencias;
 import '../regras.dart';
 import 'categorias.dart' show criarNaHora, novaCategoria;
 import 'comum.dart';
+import 'como_usar.dart';
 import 'pendentes.dart';
 import 'editar.dart';
 
@@ -438,6 +439,7 @@ Future<bool> editarVarios(BuildContext context, Estado e, List<Lancamento> sel) 
                   isExpanded: true,
                   decoration: InputDecoration(
                       labelText: tipo == 'entrada' ? 'Essa entrada é' : 'Esse gasto é',
+                      suffixIcon: Interrogacao(ajudaFrequencia('saida')),
                       border: const OutlineInputBorder()),
                   items: [
                     const DropdownMenuItem(value: -1, child: Text('Não mudar')),

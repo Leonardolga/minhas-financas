@@ -129,6 +129,13 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
 const excecao = 2; // lancamentos.fixa: foi exceção (fica fora das projeções)
 
 /// A mesma pergunta ("Esse gasto é"), com as mesmas respostas, em todas as telas.
+/// A explicação do "?" ao lado de "Esse gasto é" / "Essa entrada é", igual à do programa.
+String ajudaFrequencia(String tipo) => tipo == 'entrada'
+    ? 'Todo mês: a previsão conta com esse dinheiro. Dia a dia ou Só desta vez: fica nos totais, mas a previsão '
+        'não conta com ele.'
+    : 'Todo mês: conta fixa, a previsão espera que venha de novo. Dia a dia: compra fora da rotina. Só desta vez: '
+        'fica nos totais, mas fora das previsões.';
+
 const frequencias = <(int?, String)>[
   (null, 'Deixar o app decidir'),
   (1, 'Todo mês'),

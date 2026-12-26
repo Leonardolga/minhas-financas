@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
+import 'como_usar.dart';
 import 'importar.dart';
 import 'tabela.dart';
 
@@ -86,6 +87,10 @@ class _ImportarComputadorState extends State<ImportarComputador> {
               onPressed: () => extrato ? _extrato(e) : _fatura(e),
               icon: const Icon(Icons.upload_file),
               label: Text(extrato ? 'Escolher o extrato' : 'Escolher a fatura')),
+          if (extrato)
+            const Interrogacao('Baixe o extrato no site ou app do banco; pode escolher vários meses de uma vez. O '
+                'formato que funciona melhor é o OFX (às vezes chamado de Money ou Quicken). CSV e Excel também '
+                'servem. PDF, por enquanto, só do Itaú e do Banco do Brasil.'),
           if (extrato)
             TextButton(
                 onPressed: () => widget.irPara('ajuda'),

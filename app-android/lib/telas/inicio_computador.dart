@@ -252,14 +252,17 @@ class InicioComputador extends StatelessWidget {
           Expanded(
               child: linha('${iconeCategoria(c.key)} ${c.key}', '${brl(c.value)} · ${(c.value / r.saidas * 100).round()}%')),
           const SizedBox(width: 6),
-          InkWell(
-              onTap: () {
-                e.categoriaPedida = c.key;
-                irPara('lancamentos');
-              },
-              child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text('Ver', style: TextStyle(color: cores.primary, fontWeight: FontWeight.w600)))),
+          Tooltip(
+            message: 'Ver os lançamentos de ${c.key} neste mês',
+            child: InkWell(
+                onTap: () {
+                  e.categoriaPedida = c.key;
+                  irPara('lancamentos');
+                },
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    child: Text('Ver', style: TextStyle(color: cores.primary, fontWeight: FontWeight.w600)))),
+          ),
         ]),
         Padding(
           padding: const EdgeInsets.only(bottom: 6),
@@ -389,10 +392,14 @@ class InicioComputador extends StatelessWidget {
                 const SizedBox(width: 10),
                 const ComoUsar('resumo'),
                 const SizedBox(width: 10),
-                OutlinedButton.icon(
-                    onPressed: () => salvarRelatorio(context, e),
-                    icon: const Icon(Icons.picture_as_pdf_outlined),
-                    label: const Text('Relatório PDF')),
+                Tooltip(
+                  message: 'Uma página com o resumo, os gráficos, o orçamento e as metas do mês, para guardar ou '
+                      'imprimir.',
+                  child: OutlinedButton.icon(
+                      onPressed: () => salvarRelatorio(context, e),
+                      icon: const Icon(Icons.picture_as_pdf_outlined),
+                      label: const Text('Relatório PDF')),
+                ),
               ]),
               const SizedBox(height: 8),
               if (avisosDoTopo.isNotEmpty) ...[

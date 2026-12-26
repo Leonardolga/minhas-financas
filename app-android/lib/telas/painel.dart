@@ -12,6 +12,7 @@ Future<T?> abrirPainel<T>({
   required WidgetBuilder builder,
   bool isScrollControlled = false,
   bool showDragHandle = false,
+  double largura = 560, // só da janela do computador
 }) {
   if (!telaGrande(context)) {
     return showModalBottomSheet<T>(
@@ -27,7 +28,7 @@ Future<T?> abrirPainel<T>({
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(c).height * .84),
           child: SizedBox(
-            width: 560,
+            width: largura,
             child: Padding(padding: const EdgeInsets.symmetric(vertical: 16), child: Builder(builder: builder)),
           ),
         ),

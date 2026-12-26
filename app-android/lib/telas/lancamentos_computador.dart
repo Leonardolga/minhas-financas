@@ -9,6 +9,7 @@ import '../formas.dart';
 import '../formato.dart';
 import '../regras.dart';
 import 'categorias.dart';
+import 'como_usar.dart';
 import 'comum.dart';
 import 'editar.dart';
 import 'empresas.dart';
@@ -126,7 +127,11 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
             Text('Mais filtros', style: Theme.of(c).textTheme.titleLarge),
             SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: Text('Ver ${e.ano} inteiro'),
+                title: Row(children: [
+                  Text('Ver ${e.ano} inteiro'),
+                  const SizedBox(width: 6),
+                  const Interrogacao('Desligado: só o mês escolhido na barra lateral.'),
+                ]),
                 value: _filtro.anoTodo,
                 onChanged: (v) => mudar(() => _filtro.anoTodo = v)),
             SwitchListTile(
@@ -553,7 +558,7 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
 
       return Column(children: [
         linha(
-            const SizedBox.shrink(),
+            const Tooltip(message: 'Marque e clique em ✏️ Editar, acima.', child: Center(child: Text('✔'))),
             [
               for (final (i, n) in const ['Data', 'Descrição', 'Valor', 'Categoria', 'Conta'].indexed)
                 Align(

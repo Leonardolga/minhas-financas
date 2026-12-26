@@ -7,6 +7,7 @@ import '../formato.dart';
 import '../regras.dart';
 import 'quadros.dart';
 import 'tabela.dart';
+import 'futuro_computador.dart';
 
 String _dm(DateTime d) => '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
 String _dma(DateTime d) => '${_dm(d)}/${d.year}';
@@ -163,7 +164,8 @@ Future<void> janelaConta(BuildContext context, Estado e, [cp.ContaPagar? conta])
   );
 }
 
-Future<void> janelaPaguei(BuildContext context, Estado e, cp.Ocorrencia o) async {
+/// [item]: linha de contas_pagar.aVir, que vira conta cadastrada só quando a pessoa confirma.
+Future<void> janelaPaguei(BuildContext context, Estado e, cp.Ocorrencia o, [cp.AVir? item]) async {
   var dinheiro = false;
   var quando = DateTime.now();
   final valor = TextEditingController(text: _numero(o.conta.valor));
@@ -205,7 +207,8 @@ Future<void> janelaPaguei(BuildContext context, Estado e, cp.Ocorrencia o) async
               onPressed: () async {
                 final v = lerValor(valor.text) ?? 0;
                 if (v <= 0) return;
-                await cp.pagar(e.banco, o.conta.id, o.mes, quando, v, dinheiro ? 'dinheiro' : 'banco');
+                final id = item == null ? o.conta.id : await cp.assumir(e.banco, item);
+                await cp.pagar(e.banco, id, o.mes, quando, v, dinheiro ? 'dinheiro' : 'banco');
                 e.mudou();
                 if (c.mounted) Navigator.pop(c);
               },
@@ -313,6 +316,43 @@ class AvisoJaPagou extends StatelessWidget {
   }
 }
 
+const _comoVem = {
+  'todo mês': ('todo mês', '🔁 Se repete'),
+  'anotado': ('uma vez', '📝 Anotada'),
+  'fatura': ('fatura', '💳 Fatura'),
+};
+
+/// Uma linha do que vai vir e ainda não foi cadastrado.
+List<Widget> _linhaAVir(BuildContext context, Estado e, cp.AVir v) {
+  final x = v.item;
+  final (parcela, situacao) = _comoVem[x.origem]!;
+  final categoria = x.categoria.isEmpty ? 'Outras despesas' : x.categoria;
+  return [
+    celula('${iconeCategoria(categoria)} ${x.nome}', const TextStyle(fontWeight: FontWeight.w700)),
+    celula(_dm(v.vencimento)),
+    celula(brl(x.valor)),
+    celula(parcela),
+    celula(situacao),
+    // o pagamento da fatura vem no extrato
+    x.origem == 'fatura'
+        ? const SizedBox.shrink()
+        : Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            FilledButton(
+                onPressed: () {
+                  final conta = cp.ContaPagar('', x.nome, x.valor, v.vencimento, 1, 1, x.categoria);
+                  final mes = '${e.ano}-${e.mes.toString().padLeft(2, '0')}';
+                  janelaPaguei(context, e, cp.Ocorrencia(conta, mes, v.vencimento, '', null, 'a_vencer', 0), v);
+                },
+                child: const Text('Paguei')),
+            if (x.ref != null)
+              IconButton(
+                  tooltip: 'Mudar ou tirar',
+                  onPressed: () => janelaItemFuturo(context, e, x),
+                  icon: const Text('✏️')),
+          ]),
+  ];
+}
+
 class ContasPagarComputador extends StatelessWidget {
   const ContasPagarComputador({super.key});
 
@@ -323,14 +363,32 @@ class ContasPagarComputador extends StatelessWidget {
     return Scaffold(
       body: FutureBuilder(
         future: () async {
-          return (await cp.doMes(e.banco, e.ano, e.mes, hoje), (await cp.listar(e.banco)).isNotEmpty);
+          // o que se repete, o anotado e a fatura aparecem junto, sem precisar cadastrar
+          final vem = e.contaId != null
+              ? const <cp.AVir>[]
+              : await cp.aVir(e.banco, e.ano, e.mes, hoje,
+                  await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200)), faturas: [
+                  for (final f in await e.banco.faturas(ano: e.ano, mes: e.mes))
+                    ('Fatura ${f.nome}', f.vencimento,
+                        (await e.banco.itensFatura(f.id)).fold<double>(0, (a, i) => a + i.valor))
+                ]);
+          return (await cp.doMes(e.banco, e.ano, e.mes, hoje), (await cp.listar(e.banco)).isNotEmpty, vem);
         }(),
         builder: (context, s) {
           if (s.hasError) return Center(child: Text('${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          final (lista, temContas) = s.data!;
+          final (lista, temContas, vem) = s.data!;
+          // cadastradas e o que vai vir, pela data; as atrasadas primeiro
+          final linhas = <({cp.Ocorrencia? o, cp.AVir? v, DateTime venc})>[
+            for (final o in lista) (o: o, v: null, venc: o.vencimento),
+            for (final v in vem) (o: null, v: v, venc: v.vencimento),
+          ]..sort((a, b) {
+              final x = a.o?.situacao == 'atrasada' ? 0 : 1, y = b.o?.situacao == 'atrasada' ? 0 : 1;
+              return x != y ? x - y : a.venc.compareTo(b.venc);
+            });
           final pago = lista.fold(0.0, (a, o) => a + (o.paga?.valor ?? 0));
-          final falta = lista.fold(0.0, (a, o) => a + (o.paga == null ? o.conta.valor : 0));
+          final falta = lista.fold(0.0, (a, o) => a + (o.paga == null ? o.conta.valor : 0)) +
+              vem.fold(0.0, (a, v) => a + v.item.valor);
           return Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -357,7 +415,7 @@ class ContasPagarComputador extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Expanded(
-                child: lista.isEmpty
+                child: linhas.isEmpty
                     ? Text(temContas
                         ? 'Nenhuma conta vence neste mês.'
                         : '🧾 Nenhuma conta neste mês. Cadastre o que você tem para pagar: internet, água, parcelas, boletos.')
@@ -365,14 +423,15 @@ class ContasPagarComputador extends StatelessWidget {
                         key: ValueKey('pagar ${e.ano} ${e.mes}'),
                         titulos: const ['Conta', 'Vence', 'Valor', 'Parcela', 'Situação', ''],
                         larguras: const [-4, -1, -2, -2, -3, 190],
-                        total: lista.length,
+                        total: linhas.length,
                         chaves: {
-                          0: (i) => normalizar(lista[i].conta.nome),
-                          1: (i) => lista[i].vencimento,
-                          2: (i) => lista[i].conta.valor,
+                          0: (i) => normalizar(linhas[i].o?.conta.nome ?? linhas[i].v!.item.nome),
+                          1: (i) => linhas[i].venc,
+                          2: (i) => linhas[i].o?.conta.valor ?? linhas[i].v!.item.valor,
                         },
                         linha: (i) {
-                          final o = lista[i];
+                          if (linhas[i].v case final v?) return _linhaAVir(context, e, v);
+                          final o = linhas[i].o!;
                           final (texto, cor) = situacaoDaConta(o);
                           return [
                             celula(

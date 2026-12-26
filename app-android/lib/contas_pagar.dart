@@ -5,7 +5,7 @@ import 'dart:convert';
 import 'dart:math';
 
 import 'banco.dart';
-import 'calendario.dart' show ItemFuturo;
+import 'calendario.dart';
 import 'formato.dart';
 
 const pertoDias = 7; // "vence em N dias" e os avisos
@@ -439,4 +439,68 @@ Future<void> tirarItem(Banco b, ItemFuturo item, int ano, int mes, {required boo
   } else {
     await _mudarCostume(b, ref, m, todoMes, {'fora': true});
   }
+}
+
+// ---------- o que vai vir e ainda não é uma conta cadastrada ----------
+
+/// Uma linha do que vai vir: o item (como no mês futuro) e o dia em que vence.
+typedef AVir = ({ItemFuturo item, DateTime vencimento});
+
+/// O que ainda vai sair no mês e não está cadastrado: o que se repete, o que foi anotado no calendário e a fatura
+/// do cartão. No mês de hoje vale a mesma lista do "Falta pagar neste mês"; mês que já passou, nada.
+Future<List<AVir>> aVir(Banco b, int ano, int mes, DateTime hoje, List<Lancamento> lancs,
+    {List<(String, DateTime, double)> faturas = const []}) async {
+  final k = ano * 12 + mes, agora = hoje.year * 12 + hoje.month;
+  if (k < agora) return const [];
+  final todos = [...await b.previstos(), ...await previstos(b, ano, mes, hoje)];
+  final fixas = await b.categoriasFixas(), muda = await mudancas(b);
+  AVir linha(ItemFuturo x) => (item: x, vencimento: _noMes(ano, mes, x.dia));
+  if (k > agora) {
+    final r = mesFuturo(lancs, ano, mes, hoje,
+        categoriasFixas: fixas, previstos: todos, faturas: faturas, mudancas: muda);
+    return [
+      for (final x in r?.contas ?? const <ItemFuturo>[])
+        if (x.origem == 'todo mês' || x.origem == 'anotado' || x.origem == 'fatura') linha(x)
+    ];
+  }
+  final (tirados, valores) = await b.ajustesFalta(ano, mes);
+  final falta = faltaPagar(lancs, ano, mes, hoje,
+      categoriasFixas: fixas, previstos: todos, tirados: tirados, valores: valores, mudancas: muda);
+  final saida = <AVir>[];
+  for (final i in falta?.itens ?? const <ItemFalta>[]) {
+    if (!i.marcado || i.chave.startsWith('previsto|pagar:')) continue;
+    final corte = i.chave.lastIndexOf('|');
+    final chave = i.chave.substring(0, corte), resto = i.chave.substring(corte + 1);
+    final diaMeio = int.tryParse(resto);
+    final anotado = chave == 'previsto';
+    saida.add(linha((
+      dia: i.dia,
+      nome: i.nome,
+      valor: _r(i.valor),
+      categoria: i.categoria,
+      origem: anotado ? 'anotado' : 'todo mês',
+      tipo: 'saida',
+      ref: anotado
+          ? {'previsto': diaMeio}
+          : diaMeio == null
+              ? null
+              : {'tipo': 'saida', 'chave': chave, 'dia_meio': diaMeio},
+    )));
+  }
+  return saida;
+}
+
+/// Passa uma linha de [aVir] para as contas cadastradas (para marcar como paga). Devolve o id da conta.
+Future<String> assumir(Banco b, AVir x) async {
+  final item = x.item, ref = item.ref;
+  Map<String, dynamic>? costume;
+  int? vezes = 1;
+  if (ref != null && ref.containsKey('previsto')) {
+    await b.excluirPrevisto(ref['previsto'] as int);
+  } else if (ref != null) {
+    costume = ref;
+    vezes = null;
+    await _mudarCostume(b, ref, _mes(x.vencimento), true, {'fora': true});
+  }
+  return salvar(b, item.nome, item.valor, x.vencimento, vezes: vezes, categoria: item.categoria, costume: costume);
 }

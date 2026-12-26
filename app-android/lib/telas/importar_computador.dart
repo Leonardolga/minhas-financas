@@ -130,6 +130,11 @@ class _ImportarComputadorState extends State<ImportarComputador> {
                   titulos: const ['Vencimento', 'Cartão', 'Valor da fatura', ''],
                   larguras: const [150, -1, 180, 60],
                   total: lista.length,
+                  chaves: {
+                    0: (i) => lista[i].vencimento,
+                    1: (i) => lista[i].nome,
+                    2: (i) => lista[i].total,
+                  },
                   linha: (i) => [
                         celula(dataLonga(lista[i].vencimento)),
                         celula(lista[i].nome),

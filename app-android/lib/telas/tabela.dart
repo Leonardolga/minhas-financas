@@ -4,7 +4,16 @@ import 'package:material_ui/material_ui.dart';
 /// Largura de uma coluna: número = pontos fixos; negativo = parte do que sobra (-5 = cinco partes).
 class TabelaEmPaginas extends StatefulWidget {
   const TabelaEmPaginas(
-      {super.key, required this.titulos, required this.larguras, required this.total, required this.linha, this.aoTocar});
+      {super.key,
+      required this.titulos,
+      required this.larguras,
+      required this.total,
+      required this.linha,
+      this.aoTocar,
+      this.chaves = const {}});
+
+  /// Colunas que ordenam ao clicar no título: coluna -> o valor que se compara em cada linha.
+  final Map<int, Comparable<Object> Function(int)> chaves;
   final List<String> titulos;
   final List<double> larguras;
   final int total;
@@ -17,6 +26,7 @@ class TabelaEmPaginas extends StatefulWidget {
 
 class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
   int _pagina = 0;
+  Ordem _ordem = const Ordem();
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +53,8 @@ class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
           ),
         );
 
+    final linhas = _ordem.aplicar(List.generate(widget.total, (i) => i), widget.chaves[_ordem.coluna]);
+
     return LayoutBuilder(builder: (context, lim) {
       var cabem = ((lim.maxHeight - altura) / altura).floor();
       if (widget.total > cabem) cabem = ((lim.maxHeight - altura - barra) / altura).floor();
@@ -51,8 +63,17 @@ class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
       final atual = _pagina < paginas ? _pagina : paginas - 1;
       final fim = (atual + 1) * cabem < widget.total ? (atual + 1) * cabem : widget.total;
       return Column(children: [
-        linha([for (final n in widget.titulos) Text(n, style: forte, maxLines: 1)], fundo: cores.surfaceContainerHigh),
-        for (var i = atual * cabem; i < fim; i++)
+        linha([
+          for (final (i, n) in widget.titulos.indexed)
+            if (widget.chaves.containsKey(i))
+              TituloOrdenavel(n, i, _ordem, (o) => setState(() {
+                    _ordem = o;
+                    _pagina = 0;
+                  }))
+            else
+              Text(n, style: forte, maxLines: 1)
+        ], fundo: cores.surfaceContainerHigh),
+        for (final i in linhas.sublist(atual * cabem, fim))
           linha(widget.linha(i), aoTocar: widget.aoTocar == null ? null : () => widget.aoTocar!(i)),
         if (paginas > 1) ...[
           const Spacer(),
@@ -75,6 +96,52 @@ class _TabelaEmPaginasState extends State<TabelaEmPaginas> {
         ],
       ]);
     });
+  }
+}
+
+/// Ordenação escolhida no título da coluna: um clique sobe, outro desce, o terceiro volta ao normal.
+class Ordem {
+  const Ordem([this.coluna, this.sobe = true]);
+  final int? coluna;
+  final bool sobe;
+
+  Ordem clicar(int c) => coluna != c ? Ordem(c) : (sobe ? Ordem(c, false) : const Ordem());
+
+  List<T> aplicar<T>(List<T> lista, Comparable<Object> Function(T)? chave) {
+    if (coluna == null || chave == null) return lista;
+    final posicao = {for (final (i, x) in lista.indexed) x: i}; // empates ficam na ordem de antes
+    return [...lista]..sort((a, b) {
+        final r = chave(a).compareTo(chave(b));
+        return r == 0 ? posicao[a]!.compareTo(posicao[b]!) : (sobe ? r : -r);
+      });
+  }
+}
+
+class TituloOrdenavel extends StatelessWidget {
+  const TituloOrdenavel(this.nome, this.coluna, this.ordem, this.aoMudar, {super.key});
+  final String nome;
+  final int coluna;
+  final Ordem ordem;
+  final void Function(Ordem) aoMudar;
+
+  @override
+  Widget build(BuildContext context) {
+    final cores = Theme.of(context).colorScheme;
+    final ativa = ordem.coluna == coluna;
+    return InkWell(
+      onTap: () => aoMudar(ordem.clicar(coluna)),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 8),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Flexible(
+              child: Text(nome,
+                  maxLines: 1,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(color: ativa ? cores.primary : null))),
+          Icon(!ativa ? Icons.unfold_more : (ordem.sobe ? Icons.arrow_upward : Icons.arrow_downward),
+              size: 15, color: ativa ? cores.primary : cores.outline),
+        ]),
+      ),
+    );
   }
 }
 

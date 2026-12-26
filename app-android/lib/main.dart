@@ -234,9 +234,39 @@ class _CasaState extends State<Casa> with WidgetsBindingObserver {
   }
 }
 
+/// As mesmas cores do programa do computador (.streamlit/config.toml): azul forte e fundos claro e escuro.
+ColorScheme _coresDoPc(Brightness b) {
+  final claro = b == Brightness.light;
+  Color cor(int c, int e) => Color(claro ? c : e);
+  return ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b).copyWith(
+    primary: corPrincipal,
+    onPrimary: Colors.white,
+    secondaryContainer: cor(0xFFCFE3FA, 0xFF1D4A80),
+    onSecondaryContainer: cor(0xFF0B3A6E, 0xFFEAF3FF),
+    surface: cor(0xFFF6F8FB, 0xFF0F141B),
+    onSurface: cor(0xFF1D2633, 0xFFE8EDF3),
+    surfaceContainerLowest: cor(0xFFFFFFFF, 0xFF0B0F15),
+    surfaceContainerLow: cor(0xFFFFFFFF, 0xFF141B24),
+    surfaceContainer: cor(0xFFFFFFFF, 0xFF19212C),
+    surfaceContainerHigh: cor(0xFFEAF0F7, 0xFF19212C),
+    surfaceContainerHighest: cor(0xFFE2EAF4, 0xFF222C3A),
+    outlineVariant: cor(0xFFD5DDE8, 0xFF2A3543),
+  );
+}
+
+final _segmentos = SegmentedButtonThemeData(
+  style: ButtonStyle(
+    backgroundColor: WidgetStateProperty.resolveWith(
+        (s) => s.contains(WidgetState.selected) ? corPrincipal : null),
+    foregroundColor:
+        WidgetStateProperty.resolveWith((s) => s.contains(WidgetState.selected) ? Colors.white : null),
+  ),
+);
+
 /// Tema do app. A barra de baixo usa letra um pouco menor para "Lançamentos" caber com letra grande.
 ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) => ThemeData(
-      colorScheme: ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
+      colorScheme: noComputador ? _coresDoPc(b) : ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
+      segmentedButtonTheme: noComputador ? _segmentos : null,
       useMaterial3: true,
       visualDensity: noComputador ? VisualDensity.compact : null,
       fontFamily: fonte ?? (noComputador ? 'SourceSans' : null),

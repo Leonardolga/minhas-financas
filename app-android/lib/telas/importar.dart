@@ -143,6 +143,8 @@ class _Aguarde extends StatelessWidget {
 }
 
 Future<T?> _carregando<T>(BuildContext context, String texto, Future<T> Function() f) async {
+  // o aviso abre por cima de tudo: é desse Navigator que ele sai (no computador as telas têm um próprio)
+  final aviso = Navigator.of(context, rootNavigator: true);
   showDialog(
       context: context,
       barrierDismissible: false,
@@ -150,10 +152,10 @@ Future<T?> _carregando<T>(BuildContext context, String texto, Future<T> Function
   try {
     await Future<void>.delayed(const Duration(milliseconds: 80)); // o aviso aparece antes do trabalho pesado
     final r = await f();
-    if (context.mounted) Navigator.pop(context);
+    aviso.pop();
     return r;
   } catch (e) {
-    if (context.mounted) Navigator.pop(context);
+    aviso.pop();
     if (e is PrecisaColunas) rethrow;
     if (context.mounted) {
       await showDialog(
@@ -733,6 +735,14 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
                     titulos: const ['Importar', 'Data', 'Descrição', 'Valor', 'Categoria', 'Tipo', 'Pessoa / empresa'],
                     larguras: const [90, 90, -5, 140, -3, -2, -3],
                     total: ordem.length,
+                    chaves: {
+                      1: (n) => ts[ordem[n]].data,
+                      2: (n) => normalizar(ts[ordem[n]].descricao),
+                      3: (n) => ts[ordem[n]].valor,
+                      4: (n) => normalizar(_todas[_cats[ordem[n]]]?.nome ?? ''),
+                      5: (n) => classificarForma(ts[ordem[n]].descricao).$1,
+                      6: (n) => normalizar(classificarForma(ts[ordem[n]].descricao).$2 ?? ''),
+                    },
                     linha: (n) {
                       final i = ordem[n];
                       final ja = _ja.contains(_chaves[i]);
@@ -754,6 +764,12 @@ class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
                     titulos: const ['Importar', 'Grupo', 'Qtd.', 'Total', 'Categoria'],
                     larguras: const [90, -6, 80, 160, -3],
                     total: grupos.length,
+                    chaves: {
+                      1: (n) => normalizar(_nomeGrupo(grupos[n])),
+                      2: (n) => grupos[n].length,
+                      3: (n) => grupos[n].fold<double>(0, (a, i) => a + ts[i].valor),
+                      4: (n) => normalizar(_todas[_cats[grupos[n].first]]?.nome ?? ''),
+                    },
                     linha: (n) {
                       final g = grupos[n];
                       final total = g.fold<double>(0, (a, i) => a + ts[i].valor);
@@ -1142,6 +1158,13 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
                 titulos: const ['Data', 'Descrição', 'Parcela', 'Valor', 'Categoria', ''],
                 larguras: const [90, -5, 90, 130, -3, 96],
                 total: f.itens.length,
+                chaves: {
+                  0: (i) => f.itens[i].data,
+                  1: (i) => normalizar(f.itens[i].descricao),
+                  2: (i) => f.itens[i].parcela,
+                  3: (i) => f.itens[i].valor,
+                  4: (i) => normalizar(_todas[_cats[i]]?.nome ?? ''),
+                },
                 linha: (i) {
                   final it = f.itens[i];
                   final c = _todas[_cats[i]];

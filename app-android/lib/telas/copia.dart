@@ -63,6 +63,7 @@ Future<String?> _pedirSenha(BuildContext context, {required bool nova}) {
 }
 
 Future<T?> _esperando<T>(BuildContext context, String texto, Future<T> Function() f) async {
+  final aviso = Navigator.of(context, rootNavigator: true); // o mesmo em que o showDialog abre
   showDialog(
       context: context,
       barrierDismissible: false,
@@ -76,7 +77,7 @@ Future<T?> _esperando<T>(BuildContext context, String texto, Future<T> Function(
   try {
     return await f();
   } finally {
-    if (context.mounted) Navigator.pop(context);
+    aviso.pop();
   }
 }
 

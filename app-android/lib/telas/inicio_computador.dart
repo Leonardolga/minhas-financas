@@ -385,6 +385,8 @@ class InicioComputador extends StatelessWidget {
                 Expanded(
                     child: Text('${meses[e.mes - 1]} de ${e.ano}',
                         style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700))),
+                const BotaoTema(),
+                const SizedBox(width: 10),
                 const ComoUsar('resumo'),
                 const SizedBox(width: 10),
                 OutlinedButton.icon(

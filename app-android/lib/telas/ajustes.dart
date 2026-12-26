@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../cores.dart';
+import '../plataforma.dart';
 
 import '../bloqueio.dart';
 import '../perfis.dart';
@@ -59,10 +60,13 @@ class _TelaAjustesState extends State<TelaAjustes> {
         child: ValueListenableBuilder<ThemeMode>(
           valueListenable: temaApp,
           builder: (_, modo, _) => SegmentedButton<ThemeMode>(
-            segments: const [
-              ButtonSegment(value: ThemeMode.system, label: Text('Igual ao celular'), icon: Icon(Icons.phone_android)),
-              ButtonSegment(value: ThemeMode.light, label: Text('Claro'), icon: Icon(Icons.light_mode_outlined)),
-              ButtonSegment(value: ThemeMode.dark, label: Text('Escuro'), icon: Icon(Icons.dark_mode_outlined)),
+            segments: [
+              ButtonSegment(
+                  value: ThemeMode.system,
+                  label: Text(noComputador ? 'Igual ao computador' : 'Igual ao celular'),
+                  icon: Icon(noComputador ? Icons.computer : Icons.phone_android)),
+              const ButtonSegment(value: ThemeMode.light, label: Text('Claro'), icon: Icon(Icons.light_mode_outlined)),
+              const ButtonSegment(value: ThemeMode.dark, label: Text('Escuro'), icon: Icon(Icons.dark_mode_outlined)),
             ],
             selected: {modo},
             showSelectedIcon: false,

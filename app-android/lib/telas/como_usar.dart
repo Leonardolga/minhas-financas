@@ -2,6 +2,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../ajuda_paginas.dart';
+import '../cores.dart';
 
 class ComoUsar extends StatelessWidget {
   const ComoUsar(this.chave, {super.key});
@@ -49,5 +50,32 @@ class Interrogacao extends StatelessWidget {
         padding: const EdgeInsets.all(12),
         textStyle: TextStyle(fontSize: 14, color: Theme.of(context).colorScheme.onInverseSurface),
         child: Icon(Icons.help_outline, size: 17, color: Theme.of(context).colorScheme.onSurfaceVariant),
+      );
+}
+
+/// Tema claro, escuro ou o mesmo do computador, ao lado do "Como usar".
+class BotaoTema extends StatelessWidget {
+  const BotaoTema({super.key});
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<ThemeMode>(
+        valueListenable: temaApp,
+        builder: (context, modo, _) => PopupMenuButton<ThemeMode>(
+          tooltip: 'Tema claro ou escuro',
+          initialValue: modo,
+          onSelected: definirTema,
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: ThemeMode.system, child: Text('💻 Igual ao computador')),
+            PopupMenuItem(value: ThemeMode.light, child: Text('☀️ Claro')),
+            PopupMenuItem(value: ThemeMode.dark, child: Text('🌙 Escuro')),
+          ],
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+                border: Border.all(color: Theme.of(context).colorScheme.outline),
+                borderRadius: BorderRadius.circular(20)),
+            child: const Text('🌓 Tema'),
+          ),
+        ),
       );
 }

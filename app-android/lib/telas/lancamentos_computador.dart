@@ -15,6 +15,7 @@ import 'empresas.dart';
 import 'inicio_computador.dart';
 import 'lancamentos.dart';
 import 'painel.dart';
+import 'tabela.dart';
 
 const _diasSemana = ['seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'];
 
@@ -45,6 +46,7 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
   final _filtro = _Filtro();
   final _marcados = <int>{};
   int _pagina = 0;
+  Ordem _ordem = const Ordem();
   Future<_Dados>? _futuro;
   Object? _chave;
 
@@ -449,7 +451,10 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
                             setState(_marcados.clear);
                           }
                         },
-                  icon: const Icon(Icons.edit_outlined),
+                  style: FilledButton.styleFrom(
+                      disabledBackgroundColor: cores.primary.withValues(alpha: .28),
+                      disabledForegroundColor: cores.onSurface.withValues(alpha: .75)),
+                  icon: const Text('✏️'),
                   label: Text(_marcados.length > 1 ? 'Editar (${_marcados.length})' : 'Editar')),
               const SizedBox(width: 12),
               if (_marcados.isEmpty)
@@ -464,7 +469,7 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
                     onPressed: () async {
                       if (await excluirVarios(context, e, _marcados.toList()) && mounted) setState(_marcados.clear);
                     },
-                    icon: const Icon(Icons.delete_outline),
+                    icon: const Text('🗑️'),
                     label: const Text('Excluir')),
               ],
               const Spacer(),
@@ -491,9 +496,18 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
     );
   }
 
-  Widget _tabela(BuildContext context, Estado e, List<Lancamento> lista, bool comConta, ColorScheme cores) {
+  Comparable<Object> Function(Lancamento)? get _chaveOrdem => switch (_ordem.coluna) {
+        1 => (l) => l.data,
+        2 => (l) => normalizar(l.descricao),
+        3 => (l) => l.comSinal,
+        4 => (l) => normalizar(l.categoria),
+        5 => (l) => normalizar(l.conta),
+        _ => null,
+      };
+
+  Widget _tabela(BuildContext context, Estado e, List<Lancamento> filtrada, bool comConta, ColorScheme cores) {
+    final lista = _ordem.aplicar(filtrada, _chaveOrdem);
     const altura = 36.0, barra = 40.0;
-    final forte = Theme.of(context).textTheme.labelLarge;
     return LayoutBuilder(builder: (context, lim) {
       // quantas linhas cabem; o resto fica nas outras páginas
       var cabem = ((lim.maxHeight - altura) / altura).floor();
@@ -526,14 +540,23 @@ class _LancamentosComputadorState extends State<LancamentosComputador> {
       Widget txt(String s, [TextStyle? estilo]) => Text(s, maxLines: 1, overflow: TextOverflow.ellipsis, style: estilo);
       String data(DateTime x) {
         final dm = '${x.day.toString().padLeft(2, '0')}/${x.month.toString().padLeft(2, '0')}';
-        final variosAnos = lista.first.data.year != lista.last.data.year;
+        final variosAnos = filtrada.first.data.year != filtrada.last.data.year;
         return variosAnos ? '$dm/${x.year}' : '${_diasSemana[x.weekday - 1]} $dm';
       }
 
       return Column(children: [
         linha(
             const SizedBox.shrink(),
-            [for (final n in const ['Data', 'Descrição', 'Valor', 'Categoria', 'Conta']) txt(n, forte)],
+            [
+              for (final (i, n) in const ['Data', 'Descrição', 'Valor', 'Categoria', 'Conta'].indexed)
+                Align(
+                  alignment: i == 2 ? Alignment.centerRight : Alignment.centerLeft,
+                  child: TituloOrdenavel(n, i + 1, _ordem, (o) => setState(() {
+                        _ordem = o;
+                        _pagina = 0;
+                      })),
+                )
+            ],
             fundo: cores.surfaceContainerHigh),
         for (final l in daPagina)
           linha(

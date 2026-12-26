@@ -53,6 +53,8 @@ def _item_previsto(p):
     item = {"descricao": p["descricao"], "nome": p["descricao"], "categoria": p.get("categoria") or "",
             "valor": float(p["valor"]), "tipo": p["tipo"], "interna": False, "pessoa": "", "previsto": True,
             "id": p.get("id"), "data": _data(p), "conta_id": p.get("conta_id")}
+    if p.get("conta_pagar"):  # se marca e edita em Contas a pagar, não por aqui
+        item.update(previsto=False, esperado=True, conta_pagar=True)
     if p.get("esperado"):  # vem da média dos meses anteriores, não foi a pessoa que pôs
         item.update(previsto=False, esperado=True, grupo=p.get("grupo"), dia_costume=p.get("dia_costume"), quando=p.get("quando"))
     return item
@@ -60,6 +62,19 @@ def _item_previsto(p):
 
 EXCECAO = 2  # lancamentos.fixa: a pessoa disse que foi exceção (não entra na projeção)
 FOLGA = 4  # dias: conta que era para ter vindo antes disso provavelmente não vem (ou mudou de nome)
+
+
+def sem_repetidas(itens, contas, campo="nome"):
+    """Tira do que "costuma se repetir" o que já está em Contas a pagar (um por conta), para não contar duas
+    vezes. Devolve (o que sobrou, o que saiu)."""
+    from contas_pagar import parecida
+    resto, fora = list(itens), []
+    for c in contas:
+        iguais = [i for i, r in enumerate(resto) if r["tipo"] == "saida" and parecida(
+            c["valor"], c["descricao"], c["categoria"], r["valor"], r[campo], r["categoria"])]
+        if iguais:
+            fora.append(resto.pop(min(iguais, key=lambda i: abs(resto[i]["valor"] - c["valor"]))))
+    return resto, fora
 
 
 def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), ajustes=None):
@@ -88,7 +103,9 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
                       "dia": dia, "categoria": categoria, "marcado": chave not in tirados,
                       "previsto_id": previsto_id})
 
-    for r in p["recorrentes"]:
+    contas_do_mes = [x for x in previstos if x.get("conta_pagar")
+                     and (_data(x).year, _data(x).month) == (ano, mes)]
+    for r in sem_repetidas(p["recorrentes"], contas_do_mes)[0]:
         if r["tipo"] != "saida" or r["grupo"] == "poupanca":
             continue
         if feitos.get(r["chave"], 0) > 0:
@@ -119,9 +136,12 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
             item(f"{chave}|x{n}", f"PIX para {ultimo_pix['pessoa']}", comum, fim,
                  ultimo_pix.get("categoria") or "")
     usados = set()
+    for x in contas_do_mes:  # o que está em Contas a pagar e sem marcar, falta (seja qual for o dia)
+        if not x["paga"]:
+            item(f"previsto|{x['id']}", x["descricao"], x["valor"], _data(x).day, x.get("categoria") or "", x["id"])
     for x in previstos:
         d = _data(x)
-        if x["tipo"] != "saida" or (d.year, d.month) != (ano, mes) or d.day < ultimo - FOLGA:
+        if x.get("conta_pagar") or x["tipo"] != "saida" or (d.year, d.month) != (ano, mes) or d.day < ultimo - FOLGA:
             continue
         pago = next((i for i, l in enumerate(saidas) if i not in usados and _data(l).day >= d.day - 2
                      and abs(float(l["valor"]) - float(x["valor"])) < 0.01), None)
@@ -289,7 +309,9 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
         por_dia.setdefault(_data(l).day, []).append(l)
     # previstos só contam nos dias que ainda não chegaram (depois disso vale o lançamento de verdade)
     prev_dia = {}
-    for p in list(previstos) + [dict(e, esperado=True) for e in esperados]:
+    contas_do_mes = [p for p in previstos if p.get("conta_pagar")]
+    esperados = sem_repetidas(esperados, contas_do_mes, "descricao")[0]
+    for p in [p for p in previstos if not p.get("paga")] + [dict(e, esperado=True) for e in esperados]:
         d = _data(p)
         if d.year == ano and d.month == mes and (hoje is None or d > hoje):
             prev_dia.setdefault(d.day, []).append(p)
@@ -512,6 +534,12 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
             recorrentes.append(conta)
     recorrentes.sort(key=lambda r: (r["dia"], r["tipo"] != "entrada", -r["valor"]))
 
+    do_mes_contas = [p for p in previstos
+                     if p.get("conta_pagar") and (_data(p).year, _data(p).month) == (ano, mes)]
+    recorrentes, repetidas = sem_repetidas(recorrentes, do_mes_contas)
+    sugestoes, repetidas_sug = sem_repetidas(sugestoes, do_mes_contas)
+    ja_contadas = sum(r["valor"] for r in repetidas + repetidas_sug)
+
     # compra grande que não se repete (um conserto, uma entrada de algo) não é "dia a dia": fica de fora
     valores = [float(l["valor"]) for l in soltas_saida]
     corte = max(500.0, 4 * statistics.median(valores)) if valores else 0.0
@@ -527,15 +555,17 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                                        if l["tipo"] == "saida" and (_data(l).year, _data(l).month) == m)
                                    for m in com_dados)
         # o que virou sugestão não pode voltar pelo dia a dia
-        resto = max(0.0, tipico - sum(r["valor"] for r in recorrentes + sugestoes if r["tipo"] == "saida"))
+        resto = max(0.0, tipico - sum(r["valor"] for r in recorrentes + sugestoes if r["tipo"] == "saida")
+                    - ja_contadas)
         escala = resto / dia_a_dia if dia_a_dia else 0.0
         por_cat = {c: v * escala for c, v in por_cat.items()} if dia_a_dia else ({"": resto} if resto else {})
         dia_a_dia = resto
     por_dia_var = dia_a_dia / n_dias
     prev = [{"dia": _data(p).day, "nome": p["descricao"], "categoria": p.get("categoria") or "",
              "valor": round(float(p["valor"]), 2), "tipo": p["tipo"], "grupo": "previsto", "previsto": True,
-             "id": p.get("id")}
-            for p in previstos if _data(p).year == ano and _data(p).month == mes]
+             "id": p.get("id"),
+             **({"conta_pagar": True, "previsto": False, "esperado": True} if p.get("conta_pagar") else {})}
+            for p in previstos if _data(p).year == ano and _data(p).month == mes and not p.get("paga")]
 
     anotados = {p["nome"].casefold() for p in prev}
     sugestoes = sorted((r for r in sugestoes if r["nome"].casefold() not in anotados),

@@ -110,6 +110,15 @@ NOVIDADES = (
 
 # ---- "Para que serve" e "como usar" de cada página ----
 PAGINAS = {
+    "pagar": ("O que você tem para pagar no mês: o que já foi pago, o que falta e o que atrasou.", [
+        "Em **➕ Nova conta a pagar**, diga se é **só uma vez**, **todo mês** ou **por um número de meses** "
+        "(parcelas): depois da última ela some sozinha.",
+        "Clique em **Paguei**. Em **dinheiro**, o app já lança o gasto. No banco, só marca.",
+        "Quando o extrato trouxer o pagamento, o app pergunta se é essa conta. Nada é marcado sem o seu ok, "
+        "e não conta duas vezes.",
+        "As atrasadas e as que vencem em até 7 dias aparecem no **Início** e em **Avisos**.",
+        "O que falta pagar entra no calendário, na projeção e na previsão de gastos.",
+    ]),
     "fechamento": ("O que o app previa para o mês x o que aconteceu, conta por conta.", [
         "A previsão é a que o app faria no dia 1º, com os meses anteriores.",
         "Marque **Só desta vez** no que não vai se repetir: continua nos totais, mas sai das próximas projeções.",
@@ -229,6 +238,9 @@ PAGINAS = {
 
 # ---- Perguntas frequentes (tema, pergunta, resposta) ----
 FAQ = [
+    ("Começando", "Como marco o que já paguei e o que falta?",
+     "Em **🎯 Planejar › 🧾 Contas a pagar**, cadastre a conta (uma vez, todo mês ou em parcelas) e clique em "
+     "**Paguei** quando pagar. Se o extrato trouxer o pagamento, o app pergunta se é essa conta."),
     ("Começando", "Por onde eu começo?",
      "1. Na barra da esquerda, clique em **📥 Importar extrato ou fatura** e escolha o extrato do seu banco.\n"
      "2. Confira as categorias na tabela e clique em **Importar**.\n"

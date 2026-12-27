@@ -121,6 +121,16 @@ def pagas_adiantadas(faturas, ano, mes):
     return [f for f in faturas if str(f["conta_em"])[:7] == chave and str(f["vencimento"])[:7] != chave]
 
 
+def situacao_fatura(f, ano, mes):
+    """(texto, conta neste mês?) de uma fatura no quadro do Início."""
+    conta = str(f["conta_em"])[:7]
+    aqui = conta == f"{ano:04d}-{mes:02d}"
+    pago = str(f.get("pago_em") or "")[:10]
+    antes = f"✓ Paga em {pago[8:10]}/{pago[5:7]}" if pago else "Sem pagamento no extrato"
+    nomes = "janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro".split()
+    return f"{antes} · " + ("conta neste mês" if aqui else f"contou em {nomes[int(conta[5:7]) - 1]}"), aqui
+
+
 def nota_do_cartao(faturas):
     """O recado da aba do cartão: em que mês os gastos destas faturas entraram."""
     antes = [f for f in faturas if str(f["conta_em"])[:7] != str(f["vencimento"])[:7]]

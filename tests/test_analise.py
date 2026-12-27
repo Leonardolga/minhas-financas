@@ -242,3 +242,11 @@ def test_nota_da_aba_do_cartao_diz_em_que_mes_contou():
     normal = {"vencimento": "2026-12-01", "conta_em": "2026-12-01", "pago_em": None}
     assert A.nota_do_cartao([normal]) == ("Estes gastos já entram no total do mês, cada um na sua categoria. "
                                           "Aqui você vê o que tem dentro da fatura.")
+
+
+def test_situacao_da_fatura_no_quadro_do_inicio():
+    paga = {"vencimento": "2026-12-01", "conta_em": "2026-11-25", "pago_em": "2026-11-25"}
+    assert A.situacao_fatura(paga, 2026, 11) == ("✓ Paga em 25/11 · conta neste mês", True)
+    assert A.situacao_fatura(paga, 2026, 12) == ("✓ Paga em 25/11 · contou em novembro", False)
+    aberta = {"vencimento": "2026-12-10", "conta_em": "2026-12-10", "pago_em": None}
+    assert A.situacao_fatura(aberta, 2026, 12) == ("Sem pagamento no extrato · conta neste mês", True)

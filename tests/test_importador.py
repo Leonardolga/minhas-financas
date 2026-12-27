@@ -355,3 +355,27 @@ def test_numero_do_excel_com_tres_casas_nao_vira_milhar():
     from importador import _celula, valor_flex
     assert valor_flex(_celula(12.345)) == 12.35 or valor_flex(_celula(12.345)) == 12.34
     assert valor_flex(_celula(1500.0)) == 1500
+
+
+def test_arquivo_estragado_avisa_em_portugues():
+    import importador
+    import io
+    import zipfile
+
+    import faturas
+    oco = io.BytesIO()
+    with zipfile.ZipFile(oco, "w") as z:
+        z.writestr("nada.txt", "x")
+    casos = [("a.pdf", b"isto nao e um pdf"), ("a.xlsx", b"isto nao e uma planilha"), ("a.xlsx", oco.getvalue()),
+             ("a.csv", b"Data;Valor\n\x00\x00\x00")]
+    for nome, conteudo in casos:
+        try:
+            importador.ler_extrato(nome, conteudo)
+        except importador.PrecisaColunas:
+            pass
+        except ValueError as e:
+            assert "estragado" in str(e), (nome, e)
+        else:
+            raise AssertionError(f"{nome} passou sem aviso")
+    with pytest.raises(ValueError, match="estragado"):
+        faturas.ler_fatura(b"isto nao e um pdf", "a.pdf")

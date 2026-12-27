@@ -589,7 +589,29 @@ def e_fatura_csv(texto):
     return banco_fatura_csv(texto) is not None
 
 
+ESTRAGADO = ("Este arquivo está estragado ou não é do tipo que o nome diz. "
+             "Baixe de novo no site ou app do banco e tente outra vez.")
+
+
 def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
+    try:
+        return _ler_extrato(nome_arquivo, conteudo, formatos)
+    except ValueError:
+        raise
+    except Exception as e:
+        if arquivo_estragado(e):
+            raise ValueError(ESTRAGADO) from e
+        raise
+
+
+def arquivo_estragado(erro):
+    """O erro veio das bibliotecas que abrem o arquivo (PDF, Excel, CSV), e não do programa."""
+    origem = type(erro).__module__.split(".")[0]
+    return origem in ("pdfplumber", "pdfminer", "zipfile", "openpyxl", "_csv", "csv", "xml") or (
+        isinstance(erro, KeyError) and "archive" in str(erro))
+
+
+def _ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
     """Lê o extrato. `formatos`: colunas de planilhas já ensinadas pela pessoa ({assinatura: mapa})."""
     ext = Path(nome_arquivo).suffix.lower()
     if ext == ".pdf":

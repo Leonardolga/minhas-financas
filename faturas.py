@@ -634,8 +634,24 @@ def vencimento_do_nome(nome, ultima_compra):
 
 
 def ler_fatura(conteudo: bytes, nome=""):
+    from importador import ESTRAGADO, arquivo_estragado
+    try:
+        return _ler_fatura(conteudo, nome)
+    except (ValueError, EhExtrato):
+        raise
+    except Exception as e:
+        if arquivo_estragado(e):
+            raise ValueError(ESTRAGADO) from e
+        raise
+
+
+def _ler_fatura(conteudo: bytes, nome=""):
     """Usa o leitor do Itaú quando é fatura do Itaú; senão, o genérico. CSV: Nubank, Inter, C6 e XP."""
     import pdfplumber
+
+    if nome.lower().endswith(".pdf") and not conteudo.lstrip()[:5].startswith(b"%PDF"):
+        from importador import ESTRAGADO
+        raise ValueError(ESTRAGADO)
 
     if nome.lower().endswith((".csv", ".txt")) or not conteudo.lstrip()[:5].startswith(b"%PDF"):
         try:

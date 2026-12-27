@@ -230,9 +230,11 @@ def ler_local(con):
                                    "parte": _n(r["parte"] if r["parte"] is not None else 100)}, r["id"])
                   for r in _linhas(con, "SELECT * FROM metas")])
     itens = []
-    for r in _linhas(con, "SELECT id, tipo, nome, valor FROM calculadora"):
+    for r in _linhas(con, "SELECT id, tipo, nome, valor, dia, grupo FROM calculadora"):
         tipo = "extra" if r["tipo"] == "destino" else r["tipo"]
-        itens.append((_k(tipo, r["nome"]), {"tipo": tipo, "nome": r["nome"], "valor": _n(r["valor"])}, r["id"]))
+        # dia e grupo só vão quando preenchidos: arquivos antigos, sem eles, continuam iguais
+        mais = {k: r[k] for k in ("dia", "grupo") if r[k] is not None}
+        itens.append((_k(tipo, r["nome"]), {"tipo": tipo, "nome": r["nome"], "valor": _n(r["valor"]), **mais}, r["id"]))
     doc["calculadora"], linhas["calculadora"] = _numerar(itens)
 
     conf = []
@@ -459,7 +461,8 @@ def _aplicar(con, antes, linhas, depois):
     for c, v in mudados("metas"):
         gravar("metas", "metas", c, dict(v))
     for c, v in mudados("calculadora"):
-        colunas = {"tipo": "destino" if v["tipo"] == "extra" else v["tipo"], "nome": v["nome"], "valor": v["valor"]}
+        colunas = {"tipo": "destino" if v["tipo"] == "extra" else v["tipo"], "nome": v["nome"], "valor": v["valor"],
+                   "dia": v.get("dia"), "grupo": v.get("grupo")}
         if linhas["calculadora"].get(c) is None:
             colunas["criado"] = dt.datetime.now().isoformat(timespec="seconds")
         gravar("calculadora", "calculadora", c, colunas)

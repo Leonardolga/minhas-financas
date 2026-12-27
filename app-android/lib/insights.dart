@@ -1,4 +1,5 @@
 // Análises do mês: o que fugiu do normal, contas fixas, parcelas que vêm por aí, previsão e onde economizar.
+import 'painel_dados.dart';
 import 'banco.dart';
 import 'contas_pagar.dart' as cp;
 import 'calendario.dart';
@@ -301,7 +302,8 @@ Future<List<Cobranca>> cobrancasParaConferir(Banco b, int ano, int mes, {int jan
   // 1. em dobro (PIX para pessoa fica de fora: pagar duas vezes a mesma pessoa é comum)
   final grupos = <String, List<Gasto>>{};
   for (final g in atual) {
-    if (g.pessoa.isNotEmpty || g.parcela.isNotEmpty || categoriasPoupanca.contains(g.categoria)) continue;
+    // estorno/devolução (valor negativo) não é cobrança
+    if (g.pessoa.isNotEmpty || g.parcela.isNotEmpty || g.valor <= 0 || categoriasPoupanca.contains(g.categoria)) continue;
     final d = normalizar(g.descricao);
     if (d.isEmpty) continue;
     grupos.putIfAbsent('$d|${g.valor.toStringAsFixed(2)}', () => []).add(g);
@@ -374,23 +376,16 @@ class MesValores {
 /// Entradas, saídas e contas fixas dos últimos [n] meses até (ano, mes), do mais antigo ao mais novo.
 Future<List<MesValores>> mesesAte(Banco b, int ano, int mes, int n) async {
   final meses = [for (var i = n - 1; i >= 0; i--) DateTime(ano, mes - i, 1)];
-  final gastos = [for (final d in meses) await gastosDoMes(b, d.year, d.month)];
-  final todos = gastos.expand((g) => g).toList();
-  final categoriasFixas = await b.categoriasFixas();
-  final rotina = separarRotina([
-    for (final g in todos) (g.parcela.isNotEmpty ? null : chaveRecorrente(g), g.data, g.valor, g.marca)
-  ]);
+  final h = await lerHistorico(b);
+  final todos = todosOsGastos(h);
   final r = <MesValores>[];
-  var inicio = 0;
-  for (var i = 0; i < meses.length; i++) {
-    final d = meses[i];
+  for (final d in meses) {
     final res = await b.resumo(d.year, d.month);
+    final grupos = marcarFixas(h, todos, d.year, d.month);
     var fixas = 0.0;
-    for (var k = 0; k < gastos[i].length; k++) {
-      final g = gastos[i][k];
-      if (g.parcela.isNotEmpty || (rotina[inicio + k] ?? categoriasFixas.contains(g.categoria))) fixas += g.valor;
+    for (var k = 0; k < todos.length; k++) {
+      if (grupos[k] == 'fixa' && todos[k].data.year == d.year && todos[k].data.month == d.month) fixas += todos[k].valor;
     }
-    inicio += gastos[i].length;
     r.add(MesValores(d.year, d.month, res.entradas, res.saidas, fixas));
   }
   return r;
@@ -505,20 +500,17 @@ Future<List<(String, List<(int, double)>)>> saldoDasContas(Banco b, int ano, int
 /// (igual ao insights.fixas_variaveis do PC).
 Future<({double fixas, double diaADia, double poupanca, List<(String, String, double)> itens})> fixasDoMes(
     Banco b, int ano, int mes) async {
-  final meses = [for (var i = 3; i >= 0; i--) DateTime(ano, mes - i, 1)];
-  final gastos = [for (final d in meses) await gastosDoMes(b, d.year, d.month)];
-  final categoriasFixas = await b.categoriasFixas();
-  final rotina = separarRotina([
-    for (final g in gastos.expand((g) => g)) (g.parcela.isNotEmpty ? null : chaveRecorrente(g), g.data, g.valor, g.marca)
-  ]);
-  var k = gastos.take(3).fold<int>(0, (a, g) => a + g.length);
+  final h = await lerHistorico(b);
+  final todos = todosOsGastos(h);
+  final grupos = marcarFixas(h, todos, ano, mes);
   var fixas = 0.0, resto = 0.0, poupanca = 0.0;
   final itens = <(String, String, double)>[];
-  for (final g in gastos.last) {
-    final r = rotina[k++];
-    if (categoriasPoupanca.contains(g.categoria)) {
+  for (var k = 0; k < todos.length; k++) {
+    final g = todos[k];
+    if (g.data.year != ano || g.data.month != mes) continue;
+    if (grupos[k] == 'poupanca') {
       poupanca += g.valor;
-    } else if (g.parcela.isNotEmpty || (r ?? categoriasFixas.contains(g.categoria))) {
+    } else if (grupos[k] == 'fixa') {
       fixas += g.valor;
       itens.add((g.descricao, g.categoria, g.valor));
     } else {

@@ -1,6 +1,7 @@
 // Início na tela de computador: os mesmos quadros, na mesma ordem, da página Início do programa do PC.
 import 'package:material_ui/material_ui.dart';
 
+import '../painel_dados.dart';
 import '../banco.dart';
 import '../calendario.dart';
 import '../contas_pagar.dart' as cp;
@@ -166,8 +167,11 @@ class InicioComputador extends StatelessWidget {
         );
 
     // diferença para o mês anterior: verde quando melhorou, vermelho quando piorou
-    (String, Color)? delta(double atual, double antes, {bool menorMelhor = false}) {
+    (String, Color)? delta(double atual, double antes, {bool menorMelhor = false, bool saldo = false}) {
       if (antes == 0) return null;
+      if (saldo) {
+        return (deltaSaldoTexto(atual, antes)!, atual >= antes ? corEntrada(context) : corAlerta(context));
+      }
       final v = (atual - antes) / antes.abs() * 100;
       final texto = v.abs() > 200
           ? '${atual > antes ? '+' : '−'}${brl((atual - antes).abs())}'
@@ -534,7 +538,7 @@ class InicioComputador extends StatelessWidget {
                   numero(r.saldo >= 0 ? 'Sobrou no mês' : 'Faltou no mês', r.saldo.abs(),
                       r.saldo >= 0 ? cores.primary : corAlerta(context),
                       ajuda: 'Entradas menos saídas do mês. A linha mostra os últimos 6 meses.',
-                      mudou: delta(r.saldo, d.anterior.saldo),
+                      mudou: delta(r.saldo, d.anterior.saldo, saldo: true),
                       linha: [for (final m in d.serie) m.saldo]),
                   const SizedBox(width: 10),
                   prev != null && prev.semHistorico

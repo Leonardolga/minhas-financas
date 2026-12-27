@@ -89,7 +89,9 @@ class _Proporcional extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, lim) {
         // sempre a mesma árvore, para a página não recomeçar quando a janela muda de tamanho
         final sobra = math.min(lim.maxHeight / 780, lim.maxWidth / 1150);
-        final vezes = ligado ? sobra.clamp(1.0, 1.25) : 1.0;
+        // em janela pequena (notebook com o Windows em 125%) encolhe um pouco, para nada ficar espremido
+        final falta = math.min(lim.maxHeight / 700, lim.maxWidth / 1000).clamp(.8, 1.0);
+        final vezes = falta < 1 ? falta : (ligado ? sobra.clamp(1.0, 1.25) : 1.0);
         final tamanho = Size(lim.maxWidth / vezes, lim.maxHeight / vezes);
         final dados = MediaQuery.of(context);
         return FittedBox(

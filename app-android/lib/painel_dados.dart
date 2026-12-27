@@ -122,6 +122,15 @@ String? deltaTexto(double atual, double antes) {
   return '${v >= 0 ? '↑ +' : '↓ '}${v.toStringAsFixed(1).replaceAll('.', ',')}%';
 }
 
+/// A comparação embaixo de Sobrou/Faltou: com falta nos dois meses, compara o que faltou; quando vira de um
+/// para o outro, mostra a diferença em reais.
+String? deltaSaldoTexto(double atual, double antes) {
+  if (antes == 0) return null;
+  if (atual < 0 && antes < 0) return deltaTexto(-atual, -antes);
+  if ((atual < 0) != (antes < 0)) return '${atual > antes ? '↑ +' : '↓ -'}${brl((atual - antes).abs())}';
+  return deltaTexto(atual, antes);
+}
+
 // ---------------------------------------------------------------- gastos que se repetem
 class Fixo {
   final String nome, categoria;
@@ -169,6 +178,47 @@ List<Fixo> gastosFixos(Historico h, int ano, int mes) {
         mensal.length, chave));
   });
   return r..sort((a, b) => b.valorMes.compareTo(a.valorMes));
+}
+
+/// 'fixa', 'poupanca' ou 'variavel' para cada gasto de [todos] (o histórico inteiro), olhando o mês pedido.
+/// Igual a insights.marcar_fixas do computador.
+List<String> marcarFixas(Historico h, List<Gasto> todos, int ano, int mes) {
+  final recorrentes = {for (final f in gastosFixos(h, ano, mes)) f.chave};
+  // conta fixa aparece uma vez por mês; o que aparece várias vezes no mês (mercado, posto) é variável
+  final vezes = <String, Map<Mes, int>>{};
+  for (var i = 0; i < 6; i++) {
+    final m = mesesAtras(ano, mes, i);
+    for (final g in h.gastos[m] ?? const <Gasto>[]) {
+      vezes.putIfAbsent(chaveRecorrente(g), () => {}).update(m, (v) => v + 1, ifAbsent: () => 1);
+    }
+  }
+  recorrentes.removeWhere((c) {
+    final n = vezes[c]?.values.toList() ?? const <int>[];
+    return n.isNotEmpty && _mediana([for (final x in n) x.toDouble()]) > 1.5;
+  });
+  final rotina = separarRotina(
+      [for (final g in todos) (g.parcela.isNotEmpty ? null : chaveRecorrente(g), g.data, g.valor, g.marca)]);
+  return [
+    for (var i = 0; i < todos.length; i++)
+      switch (todos[i]) {
+        final g when categoriasPoupanca.contains(g.categoria) => 'poupanca',
+        final g when rotina[i] != null && g.parcela.isEmpty => rotina[i]! ? 'fixa' : 'variavel',
+        final g
+            when h.categoriasFixas.contains(g.categoria) ||
+                g.parcela.isNotEmpty ||
+                (!variaveisSempre.contains(g.categoria) &&
+                    g.categoria != _cartaoNome &&
+                    recorrentes.contains(chaveRecorrente(g))) =>
+          'fixa',
+        _ => 'variavel',
+      }
+  ];
+}
+
+/// Os gastos do histórico inteiro, do mês mais antigo ao mais novo.
+List<Gasto> todosOsGastos(Historico h) {
+  final meses = h.gastos.keys.toList()..sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : a.$2 - b.$2);
+  return [for (final m in meses) ...h.gastos[m]!];
 }
 
 // ---------------------------------------------------------------- categorias acima do normal

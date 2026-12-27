@@ -138,8 +138,8 @@ class _GraficosComputadorState extends State<GraficosComputador> {
     }
     if (!atual.temDados) nota = 'Nenhum lançamento em ${meses[e.mes - 1]}/${e.ano}. $nota';
 
-    Numero numero(String rotulo, double v, double antes, String ajuda, {bool menorMelhor = false}) {
-      final delta = ant.temDados ? deltaTexto(v, antes) : null;
+    Numero numero(String rotulo, double v, double antes, String ajuda, {bool menorMelhor = false, bool saldo = false}) {
+      final delta = ant.temDados ? (saldo ? deltaSaldoTexto : deltaTexto)(v, antes) : null;
       final bom = (v >= antes) != menorMelhor;
       return Numero(rotulo, brl(v.abs()), ajuda: ajuda, sub: delta, corSub: bom ? verde : vermelho);
     }
@@ -165,7 +165,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
                 'pagamento da fatura.',
             menorMelhor: true),
         numero(atual.saldo >= 0 ? 'Sobrou no mês' : 'Faltou no mês', atual.saldo, ant.saldo,
-            'Entradas menos saídas do mês. Em relação ao mês anterior.'),
+            'Entradas menos saídas do mês. Em relação ao mês anterior.', saldo: true),
       ]),
       const SizedBox(height: 4),
       legendaPequena(context, nota),
@@ -588,8 +588,8 @@ class _GraficosComputadorState extends State<GraficosComputador> {
                       if (comFatura.isNotEmpty)
                         legendaPequena(
                             context,
-                            'Média de ${brl(comFatura.reduce((a, b) => a + b) / comFatura.length)} por fatura em '
-                            '${e.ano} (${comFatura.length} fatura(s) importada(s)).'),
+                            'Média de ${brl(comFatura.reduce((a, b) => a + b) / comFatura.length)} por mês em '
+                            '${e.ano} (${comFatura.length} ${comFatura.length == 1 ? 'mês' : 'meses'} com fatura).'),
                     ]))),
           ]),
         ),
@@ -780,18 +780,17 @@ class _GraficosComputadorState extends State<GraficosComputador> {
   }
 
   Widget _fixas(BuildContext context, _Dados d, List<Mes> serie, List<String> x) {
-    final todos = [for (final m in serie) ...?d.h.gastos[m]];
-    final rotina =
-        separarRotina([for (final g in todos) (g.parcela.isNotEmpty ? null : chaveRecorrente(g), g.data, g.valor, g.marca)]);
+    final todos = todosOsGastos(d.h);
     final fixas = <double>[], resto = <double>[], guardado = <double>[];
-    var k = 0;
     for (final m in serie) {
       var f = 0.0, r = 0.0, p = 0.0;
-      for (final g in d.h.gastos[m] ?? const <Gasto>[]) {
-        final rot = rotina[k++];
-        if (categoriasPoupanca.contains(g.categoria)) {
+      final grupos = marcarFixas(d.h, todos, m.$1, m.$2);
+      for (var k = 0; k < todos.length; k++) {
+        final g = todos[k];
+        if (g.data.year != m.$1 || g.data.month != m.$2) continue;
+        if (grupos[k] == 'poupanca') {
           p += g.valor;
-        } else if (g.parcela.isNotEmpty || (rot ?? d.h.categoriasFixas.contains(g.categoria))) {
+        } else if (grupos[k] == 'fixa') {
           f += g.valor;
         } else {
           r += g.valor;

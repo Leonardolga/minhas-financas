@@ -404,7 +404,8 @@ class _Grafico extends StatelessWidget {
       final soma = transferencias.where((l) => !l.$1.isAfter(fim)).fold<double>(0, (a, l) => a + l.$2);
       juntado.add(FlSpot(x(fim), m.guardado + soma * m.parte / 100));
     }
-    final comPrazo = m.prazo != null && m.prazo!.isAfter(criada);
+    // meta já batida não tem "caminho" a percorrer (a linha descia e saía do quadro)
+    final comPrazo = m.prazo != null && m.prazo!.isAfter(criada) && m.guardado < m.alvo;
     final caminho = comPrazo ? [FlSpot(x(criada), m.guardado), FlSpot(x(m.prazo!), m.alvo)] : <FlSpot>[];
     if (juntado.length < 2 && !comPrazo) return const SizedBox.shrink();
     final t = Theme.of(context).textTheme.bodySmall;
@@ -424,6 +425,7 @@ class _Grafico extends StatelessWidget {
         child: LineChart(LineChartData(
           minY: 0,
           maxY: m.alvo,
+          clipData: const FlClipData.all(),
           minX: de,
           maxX: ate == de ? de + 1 : ate,
           borderData: FlBorderData(show: false),

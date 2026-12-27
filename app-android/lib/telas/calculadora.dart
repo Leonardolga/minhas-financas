@@ -317,7 +317,7 @@ class _ComputadorState extends State<_Computador> {
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
               child: ListaEmPaginas(
-                  altura: 46,
+                  altura: 52,
                   vazio: tipo == 'conta' ? 'Nenhuma conta cadastrada ainda.' : 'Nada cadastrado ainda.',
                   itens: [for (final i in itens) _linha(i, grupo: grupo)]),
             ),

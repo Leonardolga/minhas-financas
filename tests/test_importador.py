@@ -335,3 +335,23 @@ def test_ofx_com_milhar_e_virgula():
     import importador as I
     ofx = "<OFX><STMTTRN><DTPOSTED>20260601<TRNAMT>-1.234,56<MEMO>ALUGUEL</STMTTRN></OFX>"
     assert I.ler_ofx(ofx).transacoes[0].valor == -1234.56
+
+
+def test_valor_com_ponto_de_milhar_sem_centavos_e_sinal_de_menos_tipografico():
+    from importador import valor_flex
+    assert valor_flex("1.500") == 1500
+    assert valor_flex("R$ 1.234.567") == 1234567
+    assert valor_flex("-2.000") == -2000
+    assert valor_flex("1500.5") == 1500.5 and valor_flex("12.50") == 12.5
+    assert valor_flex("\u221212,50") == -12.5 and valor_flex("\u201312,50") == -12.5
+
+
+def test_data_com_hora_no_formato_internacional():
+    from importador import data_flex
+    assert data_flex("2026-01-05T10:00:00") == date(2026, 1, 5)
+
+
+def test_numero_do_excel_com_tres_casas_nao_vira_milhar():
+    from importador import _celula, valor_flex
+    assert valor_flex(_celula(12.345)) == 12.35 or valor_flex(_celula(12.345)) == 12.34
+    assert valor_flex(_celula(1500.0)) == 1500

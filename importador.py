@@ -459,7 +459,7 @@ def _celula(v):
     if isinstance(v, date):
         return v.strftime("%d/%m/%Y")
     if isinstance(v, float):
-        return repr(v)
+        return f"{v:.2f}"  # dinheiro: 2 casas (senão 12.345 pareceria milhar)
     return str(v).strip()
 
 
@@ -523,6 +523,7 @@ def valor_flex(txt):
     t = (txt or "").strip().upper().replace("R$", "").replace(" ", "").replace("\xa0", "")
     if not t:
         return None
+    t = t.replace("\u2212", "-").replace("\u2013", "-")  # sinal de menos "bonito" de alguns bancos
     negativo = t.startswith("-") or t.endswith("-") or t.endswith("D") or (t.startswith("(") and t.endswith(")"))
     t = re.sub(r"[^\d.,]", "", t)
     if not t or not re.search(r"\d", t):
@@ -531,6 +532,8 @@ def valor_flex(txt):
         t = t.replace(".", "").replace(",", ".") if t.rfind(",") > t.rfind(".") else t.replace(",", "")
     elif "," in t:
         t = t.replace(".", "").replace(",", ".")
+    elif re.fullmatch(r"[1-9]\d{0,2}(\.\d{3})+", t):  # 1.500 = mil e quinhentos
+        t = t.replace(".", "")
     try:
         v = float(t)
     except ValueError:
@@ -540,6 +543,7 @@ def valor_flex(txt):
 
 def data_flex(txt):
     t = (txt or "").strip()[:19]
+    t = re.sub(r"^(\d{4}-\d{2}-\d{2})T", r"\1 ", t)
     for fmt in ("%d/%m/%Y", "%d/%m/%y", "%Y-%m-%d", "%d-%m-%Y", "%d.%m.%Y", "%Y-%m-%d %H:%M:%S",
                 "%d/%m/%Y %H:%M", "%d/%m/%Y %H:%M:%S"):
         try:

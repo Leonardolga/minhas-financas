@@ -158,3 +158,4 @@ Para desligar o acesso: `tailscale serve reset`. Nunca use `tailscale funnel`: e
 - **1.76.0:** Mês futuro editável: mudar, tirar e adicionar entradas e contas no Início (contas_pagar.mudar_item/tirar_item/adicionar_item). Conta mexida vira conta a pagar; mudanças por mês em pagmes_/pagdaqui_ e no que "costuma vir" em prevmud_ (viajam na sincronização).
 - **1.77.0:** Contas a pagar mostra também o que se repete, o anotado e a fatura do mês (contas_pagar.a_vir); Paguei ou ✏️ passam a linha para as contas (assumir).
 - **1.78.0:** Fatura paga num mês anterior ao do vencimento conta no mês em que foi paga, não no do vencimento (analise.conta_em).
+- **1.79.0:** Aviso antes de contar em dobro: fatura igual em outro formato (repetidos.mesma_fatura), compra anotada x fatura, anotar o que já veio do extrato ou fatura, anotado x conta que se repete no mês futuro e no Falta pagar.

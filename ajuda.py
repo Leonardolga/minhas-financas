@@ -82,6 +82,8 @@ NOVIDADES = (
     "- **➕ Categoria na hora**: não achou uma que sirva? Crie ali mesmo na revisão e os lançamentos já vão "
     "para ela.\n"
     "- **📅 Fatura em CSV**: quando o nome do arquivo traz a data, o app já preenche o vencimento.\n"
+    "- **👯 Aviso antes de contar em dobro**: a mesma fatura em outro formato, a compra que você já anotou e a "
+    "conta do mês que vem com outro nome. O app mostra e pergunta, sem apagar nada sozinho.\n"
     "- **💳 Fatura referente ao mês anterior**: a que vence em janeiro traz as compras de dezembro.\n"
     "- **💳 Fatura no mês do vencimento**: as compras do cartão contam no mês em que a fatura vence; paga num "
     "mês anterior, contam no mês do pagamento.\n"

@@ -1657,6 +1657,9 @@ def secao_cartao(b, ano, mes):
         st.info(f"Nenhuma fatura {qual} com vencimento em {MESES[mes - 1].lower()}/{ano}. "
                 "Importe as faturas em **Importar › 💳 Fatura do cartão**.")
         return
+    for f in b.faturas_que_nao_fecham({f["id"] for f in faturas}):
+        st.warning(f"A soma das compras da fatura final {f['cartao'] or '?'} ({brl(f['soma'])}) não bate com o "
+                   f"total dela ({brl(f['total'])}). Se não for de propósito, importe o PDF de novo.".replace("$", "\\$"))
     itens = pd.DataFrame(b.itens_fatura([f["id"] for f in faturas]))
     a_ant, m_ant = analise.mes_anterior(ano, mes)
     anteriores = do_cartao(b.listar_faturas(a_ant, m_ant))
@@ -4436,6 +4439,11 @@ def ler_extratos(b, arquivos):
         if not extrato.transacoes:
             st.warning(f"{rotulo}nenhuma transação encontrada neste arquivo.")
             continue
+        if extrato.ignoradas:
+            exemplos = "  \n".join(extrato.ignoradas[:5]).replace("$", "\\$")
+            n = len(extrato.ignoradas)
+            st.warning(f"{rotulo}{n} {'linha ficou' if n == 1 else 'linhas ficaram'} de fora porque não "
+                       f"deu para ler a data ou o valor. Confira no arquivo:  \n{exemplos}")
         lidos.append((nome, conteudo, extrato))
     return sorted(lidos, key=lambda x: max(t.data for t in x[2].transacoes))
 

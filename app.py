@@ -5302,7 +5302,11 @@ def pagina_backup():
             if st.button("Restaurar", disabled=not certeza):
                 google_drive.parar_todos()
                 _auto_sinc.clear()
-                guardada = backup.restaurar(escolha, perfis.PASTA_PERFIS)
+                try:
+                    guardada = backup.restaurar(escolha, perfis.PASTA_PERFIS)
+                except (ValueError, OSError) as e:
+                    st.error(f"Não consegui restaurar. {e} Seus dados não foram alterados.")
+                    st.stop()
                 _limpar_caches()
                 for k in ("perfil", "chave", "codigo_recuperacao"):
                     st.session_state.pop(k, None)

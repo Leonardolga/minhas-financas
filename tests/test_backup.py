@@ -1,3 +1,4 @@
+import pytest
 import sys
 from datetime import date
 from pathlib import Path
@@ -36,3 +37,26 @@ def test_guarda_so_os_ultimos(tmp_path):
         backup.fazer_backup(perfis, tmp_path / "bk", manter=2)
         time.sleep(1.1)
     assert len(backup.listar(tmp_path / "bk")) == 2
+
+
+def test_arquivo_estragado_avisa_em_portugues_e_nao_mexe_nos_dados(tmp_path):
+    perfis = tmp_path / "perfis"
+    (perfis / "Ana").mkdir(parents=True)
+    (perfis / "Ana" / "x.txt").write_text("fica")
+    ruim = tmp_path / "ruim.zip"
+    ruim.write_bytes(b"isto nao e um zip")
+    with pytest.raises(ValueError, match="backup"):
+        backup.restaurar(ruim, perfis)
+    assert (perfis / "Ana" / "x.txt").read_text() == "fica"
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["perfis", "ruim.zip"]
+
+
+def test_o_backup_recem_feito_nunca_e_apagado(tmp_path):
+    """Com um arquivo de data futura na pasta (relógio do PC errado um dia), o novo não pode sumir."""
+    perfis, destino = tmp_path / "perfis", tmp_path / "bk"
+    (perfis / "Ana").mkdir(parents=True)
+    (perfis / "Ana" / "x.txt").write_text("dado")
+    destino.mkdir()
+    (destino / "financas-backup-2099-01-01_000000.zip").write_bytes(b"antigo")
+    novo = backup.fazer_backup(perfis, destino, manter=1)
+    assert novo.exists()

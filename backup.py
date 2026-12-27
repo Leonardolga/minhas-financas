@@ -76,7 +76,8 @@ def fazer_backup(pasta_perfis, pasta_backup, manter=14):
             raise IOError("O backup ficou com erro e foi descartado.")
     destino = pasta_backup / nome
     tmp.replace(destino)
-    for antigo in listar(pasta_backup)[max(int(manter), 1):]:
+    outros = [a for a in listar(pasta_backup) if a != destino]  # o que acabou de ser feito sempre fica
+    for antigo in outros[max(int(manter) - 1, 0):]:
         antigo.unlink(missing_ok=True)
     return destino
 
@@ -96,6 +97,8 @@ def restaurar(arquivo_zip, pasta_perfis):
     """Troca a pasta perfis pelo conteúdo do backup. A pasta atual é guardada ao lado
     (perfis-antes-da-restauracao-<data>). Retorna o caminho dessa pasta guardada."""
     pasta_perfis = Path(pasta_perfis)
+    if not zipfile.is_zipfile(arquivo_zip):
+        raise ValueError("Este arquivo de backup está estragado ou incompleto. Escolha outro.")
     with zipfile.ZipFile(arquivo_zip) as z:
         nomes = z.namelist()
         if not nomes or any(not n.startswith("perfis/") or ".." in Path(n).parts for n in nomes):

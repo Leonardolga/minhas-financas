@@ -320,3 +320,18 @@ def test_ofx_numero_e_saldo():
         "</BANKTRANLIST><LEDGERBAL><BALAMT>1520.33<DTASOF>20261130</LEDGERBAL>")
     ext = I.ler_ofx(txt)
     assert ext.numero == "1234/12345" and ext.saldo == 1520.33 and ext.saldo_data == date(2026, 11, 30)
+
+
+def test_loja_que_comeca_com_total_ou_saldo_nao_some():
+    import importador as I
+    csv = ("Data;Histórico;Valor (R$)\n01/06/2026;SALDO ANTERIOR;100,00\n02/06/2026;TOTALPASS;-99,90\n"
+           "03/06/2026;SALDO LIVRE LOJA;-10,00\n04/06/2026;SALDO DO DIA;90,00\n05/06/2026;TOTAL DE SAIDAS;-109,90\n"
+           "05/06/2026;S A L D O;90,00\n05/06/2026;SALDO;90,00\n05/06/2026;TOTAL;90,00\n06/06/2026;TOTAL FIT ACADEMIA;-80,00\n")
+    nomes = [t.descricao for t in I.ler_extrato("x.csv", csv.encode()).transacoes]
+    assert nomes == ["TOTALPASS", "SALDO LIVRE LOJA", "TOTAL FIT ACADEMIA"]
+
+
+def test_ofx_com_milhar_e_virgula():
+    import importador as I
+    ofx = "<OFX><STMTTRN><DTPOSTED>20260601<TRNAMT>-1.234,56<MEMO>ALUGUEL</STMTTRN></OFX>"
+    assert I.ler_ofx(ofx).transacoes[0].valor == -1234.56

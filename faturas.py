@@ -709,7 +709,7 @@ def _parcela_csv(txt):
 
 def ler_fatura_csv(conteudo: bytes, hoje=None, nome=""):
     """Fatura de cartão em CSV. O vencimento vem do nome do arquivo quando dá; senão a tela pede para a pessoa conferir."""
-    from importador import _achar_cabecalho, _linhas_csv, data_flex, decodificar, normalizar_texto, valor_flex
+    from importador import VALOR_MAXIMO, _achar_cabecalho, _ignorada, data_possivel, _ilegivel, _linhas_csv, data_flex, decodificar, normalizar_texto, valor_flex
     texto = decodificar(conteudo)
     banco = banco_fatura_csv(texto)
     if not banco:
@@ -718,9 +718,11 @@ def ler_fatura_csv(conteudo: bytes, hoje=None, nome=""):
     linhas = _linhas_csv(texto, sep)
     i, col = _achar_cabecalho(linhas, nomes)
     c = lambda nome: col[normalizar_texto(nome)]  # noqa: E731
-    itens, finais = [], []
+    itens, finais, fora = [], [], []
     for l in linhas[i + 1:]:
-        if len(l) < len(col):
+        if len(l) <= max(col.values()):
+            if any(re.search(r"\d", x) for x in l):
+                fora.append(_ignorada(*l))
             continue
         cartao, parcela = "", ""
         if banco == "Nubank":
@@ -735,10 +737,17 @@ def ler_fatura_csv(conteudo: bytes, hoje=None, nome=""):
             d, desc, v = data_flex(l[c("Data")]), l[c("Estabelecimento")], valor_flex(l[c("Valor")])
             parcela = _parcela_csv(l[c("Parcela")])
         desc = re.sub(r"\s+", " ", desc or "").strip()
+        dt_col, v_col = {"Nubank": ("date", "amount"), "Inter": ("Data", "Valor"),
+                         "C6 Bank": ("Data de Compra", "Valor (em R$)")}.get(banco, ("Data", "Valor"))
+        if _ilegivel(l[c(dt_col)], d, [l[c(v_col)]]):
+            fora.append(_ignorada(*l))
         if not d or not v or not desc:
             continue
         if v < 0 and RE_PAGAMENTO.search(normalizar_texto(desc)):
             continue  # pagamento da fatura anterior: não é gasto
+        if not data_possivel(d) or abs(v) >= VALOR_MAXIMO:
+            fora.append(_ignorada(f"{d:%d/%m/%Y}", desc, f"{v:.2f}"))
+            continue
         itens.append(ItemFatura(d, desc, round(v, 2), parcela, cartao=cartao))
         if cartao and cartao not in finais:
             finais.append(cartao)
@@ -755,6 +764,10 @@ def ler_fatura_csv(conteudo: bytes, hoje=None, nome=""):
                avisos=[f"Vencimento {vencimento:%d/%m/%Y}, tirado do nome do arquivo: confira antes de importar."
                        if do_nome else "O arquivo CSV não traz o vencimento: confira a data de vencimento antes "
                        "de importar (sem o pagamento no extrato, a fatura entra no mês do vencimento)."])
+    if fora:
+        n = len(fora)
+        f.avisos.insert(0, f"{n} {'linha ficou' if n == 1 else 'linhas ficaram'} de fora porque não deu para ler a "
+                           f"data ou o valor: {'; '.join(fora[:5])}")
     for it in itens:  # só o primeiro cartão fica vazio (é o da fatura)
         if it.cartao == f.cartao:
             it.cartao = ""

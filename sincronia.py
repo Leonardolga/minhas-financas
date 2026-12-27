@@ -362,6 +362,9 @@ def juntar(base, local, remoto, q_local, q_remoto):
             else:
                 v, q = vr, qr.get(c, "")
             if v is not None:
+                # veio do extrato em um dos aparelhos: continua sendo do extrato (senão fica indo e voltando)
+                if t == "lancamentos" and any(x and x.get("importado") for x in (vl, vr)):
+                    v = {**v, "importado": 1}
                 doc[t][c] = v
                 if q:
                     quando[t][c] = q
@@ -443,13 +446,16 @@ def _aplicar(con, antes, linhas, depois):
         colunas = {"data": v["data"], "descricao": v["descricao"], "valor": v["valor"], "tipo": v["tipo"],
                    "categoria_id": cat(v["categoria"]), "conta_id": conta_id, "forma": v["forma"] or None,
                    "pessoa": v["pessoa"] or None, "fixa": v["fixa"], "origem": v["origem"]}
-        if linhas["lancamentos"].get(c) is None and v["importado"]:
+        era = antes["lancamentos"].get(c, {}).get("importado")
+        if v["importado"] and (linhas["lancamentos"].get(c) is None or not era):
             # a chave de importação usa o número da conta neste aparelho: calcula de novo
             t = type("T", (), {"data": dt.date.fromisoformat(v["data"]), "descricao": v["descricao"],
                                "valor": v["valor"] if v["tipo"] == "entrada" else -v["valor"]})
-            chave = chave_importacao([t] * (json.loads(c)[-1] + 1), conta_id)[-1]
-            if not con.execute("SELECT 1 FROM lancamentos WHERE chave_importacao = ?", (chave,)).fetchone():
-                colunas["chave_importacao"] = chave
+            n = json.loads(c)[-1]
+            for chave in chave_importacao([t] * (n + 20), conta_id)[n:]:
+                if not con.execute("SELECT 1 FROM lancamentos WHERE chave_importacao = ?", (chave,)).fetchone():
+                    colunas["chave_importacao"] = chave
+                    break
         gravar("lancamentos", "lancamentos", c, colunas)
     for c, v in novos:
         con.execute("UPDATE lancamentos SET par_id = ? WHERE id = ?",

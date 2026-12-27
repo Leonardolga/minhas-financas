@@ -29,9 +29,10 @@ class Extrato {
   final double? saldo;
   final DateTime? saldoData;
   final Map<DateTime, double> saldos; // dia -> saldo no fim do dia, para conferir a leitura
+  final List<String> ignoradas; // linhas da planilha que não deu para ler
   const Extrato(this.banco, this.transacoes,
       {this.periodoFim, this.valoresPoupanca = const {}, this.titular, this.numero = '', this.saldo, this.saldoData,
-      this.saldos = const {}});
+      this.saldos = const {}, this.ignoradas = const []});
 
   /// Transferência enviada sem nome com o mesmo valor da agendada para a poupança (Itaú, "/500").
   bool ehPoupanca(Transacao t) =>
@@ -597,12 +598,22 @@ Extrato _lerTabela(String nome, List<List<String>> linhas, Map<String, Map<Strin
   if (!mapaCompleto(mapa)) throw PrecisaColunas(colunas, corpo.take(5).toList(), assinatura, mapa);
   final idx = {for (final e in mapa.entries) if (colunas.contains(e.value)) e.key: colunas.indexOf(e.value)};
   final ts = <Transacao>[];
+  final ignoradas = <String>[];
+  final digito = RegExp(r'\d');
   for (final l in corpo) {
     final d = dataFlex(l[idx['data']!]);
     final desc = l[idx['descricao']!].replaceAll(RegExp(r'\s+'), ' ').trim();
-    if (d == null || desc.isEmpty || linhaDeResumo(desc)) {
-      continue;
+    if (linhaDeResumo(desc)) continue;
+    final valores = [
+      for (final p in ['valor', 'credito', 'debito'])
+        if (idx.containsKey(p) && l[idx[p]!].trim().isNotEmpty) l[idx[p]!].trim()
+    ];
+    final temNumero = valores.any(digito.hasMatch);
+    if (temNumero && (d == null || valores.every((v) => valorFlex(v) == null)) ||
+        d != null && valores.isNotEmpty && !temNumero) {
+      ignoradas.add([l[idx['data']!].trim(), desc, ...valores].where((x) => x.isNotEmpty).join(' '));
     }
+    if (d == null || desc.isEmpty) continue;
     double? v;
     if (idx.containsKey('valor')) {
       v = valorFlex(l[idx['valor']!]);
@@ -622,7 +633,7 @@ Extrato _lerTabela(String nome, List<List<String>> linhas, Map<String, Map<Strin
       break;
     }
   }
-  return Extrato(banco, ts);
+  return Extrato(banco, ts, ignoradas: ignoradas);
 }
 
 Extrato lerNubankCsv(String texto) {

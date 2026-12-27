@@ -219,6 +219,25 @@ Future<void> _apagarAnotado(Banco b, List<dynamic> chave) async {
   if (l != null) await b.excluirLancamento(l.id!);
 }
 
+/// Apagou o gasto de uma conta paga em dinheiro: ela volta a não paga (se não sobrou outro igual).
+Future<void> soltarPagos(Banco b, List<Map<String, Object?>> apagados) async {
+  if (apagados.isEmpty) return;
+  String chave(Object? data, Object? descricao, Object? valor) =>
+      _txt([data, _norm(descricao as String), (valor as num).toDouble()]);
+  final sumiram = {for (final l in apagados) chave(l['data'], l['descricao'], l['valor'])};
+  final ficaram = {
+    for (final l in await b.db.query('lancamentos',
+        columns: ['data', 'descricao', 'valor'], where: "origem IS NULL OR origem = 'manual'"))
+      chave(l['data'], l['descricao'], l['valor'])
+  };
+  for (final e in (await _pagos(b)).entries) {
+    final p = e.value;
+    if (!p.manual || p.lanc == null) continue;
+    final k = _txt(p.lanc!);
+    if (sumiram.contains(k) && !ficaram.contains(k)) await _apagar(b, e.key);
+  }
+}
+
 Future<void> desmarcar(Banco b, String id, String mes) async {
   final p = (await _pagos(b))['pago_${id}_$mes'];
   if (p != null && p.manual && p.lanc != null) await _apagarAnotado(b, p.lanc!);

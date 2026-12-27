@@ -24,8 +24,10 @@ class _Dados {
   final Previsao? previsao;
   final List<(String, List<(int, double)>)> saldos;
   final Map<int, DateTime> pagasAntes;
+  final List<({int id, String cartao, double total, double soma})> naoFecham;
   const _Dados(
-      this.h, this.lancs, this.contas, this.faturas, this.itens, this.orcamento, this.previsao, this.saldos, this.pagasAntes);
+      this.h, this.lancs, this.contas, this.faturas, this.itens, this.orcamento, this.previsao, this.saldos, this.pagasAntes,
+      this.naoFecham);
 }
 
 class GraficosComputador extends StatefulWidget {
@@ -57,6 +59,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
       insights.previsao,
       await saldoDasContas(b, e.ano, e.mes, contaId: e.contaId),
       await b.pagasAntes(e.ano, e.mes),
+      await b.faturasQueNaoFecham(),
     );
   }
 
@@ -561,6 +564,12 @@ class _GraficosComputadorState extends State<GraficosComputador> {
               '${f.emissao == null ? '' : ' · fechou em ${dataLonga(f.emissao!)}'} · vence em ${dataLonga(f.vencimento)}',
               style: const TextStyle(fontWeight: FontWeight.w700)),
       ]),
+      for (final x in d.naoFecham)
+        if (ids.contains(x.id))
+          legendaPequena(
+              context,
+              '⚠️ A soma das compras da fatura final ${x.cartao.isEmpty ? '?' : x.cartao} (${brl(x.soma)}) não bate com o '
+              'total dela (${brl(x.total)}). Se não for de propósito, importe o PDF de novo.'),
       const SizedBox(height: 8),
       if (_cartaoVer == 0) ...[
         Numeros([

@@ -198,6 +198,17 @@ Future<bool> abrirExtrato(BuildContext context, Estado estado, String nome, List
     }
     return false;
   }
+  if (ext.ignoradas.isNotEmpty && context.mounted) {
+    final n = ext.ignoradas.length;
+    await showDialog<void>(
+        context: context,
+        builder: (c) => AlertDialog(
+              title: Text(n == 1 ? '1 linha ficou de fora' : '$n linhas ficaram de fora'),
+              content: Text('Não deu para ler a data ou o valor. Confira no arquivo:\n\n${ext!.ignoradas.take(5).join('\n')}'),
+              actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Entendi'))],
+            ));
+    if (!context.mounted) return false;
+  }
   if (!context.mounted) return false;
   final m = ScaffoldMessenger.of(context);
   final ok = await Navigator.of(context)

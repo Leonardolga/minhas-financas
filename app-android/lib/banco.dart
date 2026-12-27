@@ -1,5 +1,6 @@
 // Banco de dados do app, criptografado (SQLCipher). A chave é aleatória e fica guardada no
 // cofre do Android (Keystore), então o arquivo do banco não abre fora deste app.
+import 'contas_pagar.dart' show soltarPagos;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -937,9 +938,37 @@ class Banco {
     ];
   }
 
+  /// O programa acha estas categorias pelo nome para fazer as contas (db.py CATEGORIAS_DO_PROGRAMA).
+  static const _doPrograma = {
+    'Cartão de crédito', 'Transferência entre contas', 'Poupança', 'Provável poupança', 'Outras despesas',
+    'Outras receitas', 'PIX', 'Aplicação', 'Resgate'
+  };
+
+  void _livreParaMudar(String nome) {
+    if (_doPrograma.contains(nome)) {
+      throw ArgumentError('"$nome" é usada pelo programa nas contas: não dá para renomear nem apagar.');
+    }
+  }
+
+  /// "Pet", "PET" e "Pét" são a mesma categoria.
+  Future<void> _nomeLivre(String nome, String tipo, [int? ignorar]) async {
+    for (final l in await db.query('categorias', columns: ['id', 'nome'], where: 'tipo = ?', whereArgs: [tipo])) {
+      if (l['id'] != ignorar && normalizar(l['nome'] as String) == normalizar(nome)) {
+        throw ArgumentError('A categoria "${l['nome']}" já existe.');
+      }
+    }
+  }
+
+  /// id da categoria com esse nome, sem ligar para maiúsculas e acentos (null se não há).
+  Future<int?> acharCategoria(String nome, String tipo) async => (await db.query('categorias',
+          columns: ['id', 'nome'], where: 'tipo = ?', whereArgs: [tipo]))
+      .where((l) => normalizar(l['nome'] as String) == normalizar(nome.trim()))
+      .firstOrNull?['id'] as int?;
+
   Future<int> criarCategoria(String nome, String tipo, {String? icone}) async {
     nome = maiuscula(nome.trim());
     if (nome.isEmpty) throw ArgumentError('Informe o nome da categoria.');
+    await _nomeLivre(nome, tipo);
     try {
       final id = await db.insert('categorias',
           {'nome': nome, 'tipo': tipo, if ((icone ?? '').trim().isNotEmpty) 'icone': icone!.trim()});
@@ -953,7 +982,11 @@ class Banco {
   Future<void> renomearCategoria(int id, String nome) async {
     nome = maiuscula(nome.trim());
     if (nome.isEmpty) throw ArgumentError('Informe o nome da categoria.');
-    final antes = await db.query('categorias', columns: ['nome'], where: 'id = ?', whereArgs: [id]);
+    final antes = await db.query('categorias', columns: ['nome', 'tipo'], where: 'id = ?', whereArgs: [id]);
+    if (antes.isNotEmpty && antes.first['nome'] != nome) {
+      _livreParaMudar(antes.first['nome'] as String);
+      await _nomeLivre(nome, antes.first['tipo'] as String, id);
+    }
     try {
       await db.update('categorias', {'nome': nome}, where: 'id = ?', whereArgs: [id]);
     } on DatabaseException {
@@ -983,6 +1016,8 @@ class Banco {
   }
 
   Future<void> excluirCategoria(int id) async {
+    final atual = await db.query('categorias', columns: ['nome'], where: 'id = ?', whereArgs: [id]);
+    if (atual.isNotEmpty) _livreParaMudar(atual.first['nome'] as String);
     final n = (Sqflite.firstIntValue(
                 await db.rawQuery('SELECT COUNT(*) FROM lancamentos WHERE categoria_id = ?', [id])) ?? 0) +
         (Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM fatura_itens WHERE categoria_id = ?', [id])) ?? 0);
@@ -1059,8 +1094,7 @@ class Banco {
       if (r is! Map || r['padrao'] == null || r['categoria'] == null) continue;
       final tipo = r['tipo'] == 'entrada' ? 'entrada' : 'saida';
       final nome = maiuscula((r['categoria'] as String).trim());
-      final c = await db.query('categorias', where: 'nome = ? AND tipo = ?', whereArgs: [nome, tipo]);
-      final cid = c.isNotEmpty ? c.first['id'] as int : await criarCategoria(nome, tipo, icone: r['icone'] as String?);
+      final cid = await acharCategoria(nome, tipo) ?? await criarCategoria(nome, tipo, icone: r['icone'] as String?);
       final p = normalizar(r['padrao'] as String);
       if (p.replaceAll('*', '').length < 2) continue;
       await db.delete('regras', where: 'padrao = ?', whereArgs: [p]);
@@ -1259,7 +1293,9 @@ class Banco {
 
   Future<void> salvarLancamento(Lancamento l) async {
     if (l.descricao.trim().isEmpty) throw ArgumentError('Escreva uma descrição.');
-    if (l.valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
+    if (!l.valor.isFinite || double.parse(l.valor.toStringAsFixed(2)) <= 0) {
+      throw ArgumentError('O valor precisa ser maior que zero.');
+    }
     final (forma, pessoa) = classificarForma(l.descricao);
     final dados = <String, Object?>{
       'data': _iso(l.data),
@@ -1288,10 +1324,34 @@ class Banco {
   Future<void> definirFixa(List<int> ids, int? fixa) =>
       db.update('lancamentos', {'fixa': fixa}, where: 'id IN (${ids.join(',')})');
 
-  Future<void> excluirLancamentos(List<int> ids) =>
-      db.rawDelete('DELETE FROM lancamentos WHERE id IN (${List.filled(ids.length, '?').join(',')})', ids);
+  Future<void> excluirLancamentos(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final onde = 'id IN (${List.filled(ids.length, '?').join(',')})';
+    final apagados = await db.query('lancamentos',
+        columns: ['data', 'descricao', 'valor'], where: "($onde) AND (origem IS NULL OR origem = 'manual')", whereArgs: ids);
+    await db.delete('lancamentos', where: onde, whereArgs: ids);
+    await soltarPagos(this, apagados);
+  }
 
-  Future<void> excluirLancamento(int id) => db.delete('lancamentos', where: 'id = ?', whereArgs: [id]);
+  Future<void> excluirLancamento(int id) => excluirLancamentos([id]);
+
+  static String _chaveGasto(String banco, String cartao, String vencimento) => 'gasto_fatura_$banco|$cartao|$vencimento';
+
+  /// Faturas em que a soma das compras não bate com o total lido do arquivo (compra em dobro ou faltando).
+  Future<List<({int id, String cartao, double total, double soma})>> faturasQueNaoFecham() async {
+    final fora = <({int id, String cartao, double total, double soma})>[];
+    for (final l in await db.rawQuery('SELECT f.id, f.banco, f.cartao, f.vencimento, '
+        'ROUND(COALESCE(SUM(i.valor), 0), 2) AS soma FROM faturas f '
+        'LEFT JOIN fatura_itens i ON i.fatura_id = f.id GROUP BY f.id ORDER BY f.vencimento')) {
+      final total = double.tryParse(
+          await config(_chaveGasto(l['banco'] as String, l['cartao'] as String, l['vencimento'] as String)) ?? '');
+      final soma = (l['soma'] as num).toDouble();
+      if (total != null && (total - soma).abs() > 0.01) {
+        fora.add((id: l['id'] as int, cartao: l['cartao'] as String, total: total, soma: soma));
+      }
+    }
+    return fora;
+  }
 
   /// Resumo do mês. Quando há fatura do cartão vencendo no mês, os itens dela entram no lugar do
   /// pagamento "Cartão de crédito" do extrato (assim o gasto aparece por categoria e não conta duas vezes).
@@ -1891,6 +1951,9 @@ class Banco {
           'categoria_id': categorias[i],
         });
       }
+      // o gasto lido do arquivo, para apontar depois se as compras deixarem de somar isso
+      await tx.insert('config', {'chave': _chaveGasto(f.banco, f.cartao, _iso(f.vencimento)), 'valor': '${f.totalLancamentos}'},
+          conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }
 

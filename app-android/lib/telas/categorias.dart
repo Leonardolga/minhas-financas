@@ -336,6 +336,5 @@ Widget criarNaLista(BuildContext c, [Object valor = novaCategoria]) => ListTile(
 Future<int?> criarNaHora(BuildContext context, Banco banco, String tipo) async {
   final r = await pedirCategoria(context, 'Criar categoria nova');
   if (r == null || r.$1.trim().isEmpty) return null;
-  final igual = (await banco.categorias(tipo)).where((c) => c.nome.toLowerCase() == r.$1.trim().toLowerCase()).firstOrNull;
-  return igual?.id ?? await banco.criarCategoria(r.$1, tipo, icone: r.$2);
+  return await banco.acharCategoria(r.$1, tipo) ?? await banco.criarCategoria(r.$1, tipo, icone: r.$2);
 }

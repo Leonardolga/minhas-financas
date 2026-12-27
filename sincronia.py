@@ -432,6 +432,12 @@ def _aplicar(con, antes, linhas, depois):
             "categoria_id": cat(v["categoria"])})
 
     novos = mudados("lancamentos")
+    # fatura nova: o que veio é o boleto (zero se paga antes); o gasto é a soma das compras
+    for c, _ in mudados("faturas"):
+        if c not in antes["faturas"]:
+            con.execute("UPDATE faturas SET total_lancamentos = (SELECT ROUND(COALESCE(SUM(valor), 0), 2)"
+                        " FROM fatura_itens WHERE fatura_id = faturas.id) WHERE id = ?", (linhas["faturas"][c],))
+
     for c, v in novos:
         conta_id = conta(v["conta"])
         colunas = {"data": v["data"], "descricao": v["descricao"], "valor": v["valor"], "tipo": v["tipo"],

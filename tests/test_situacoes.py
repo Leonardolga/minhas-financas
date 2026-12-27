@@ -7,6 +7,7 @@ import contas_pagar
 import db
 import faturas
 import importador
+import sincronia
 
 HOJE = date(2026, 12, 27)
 
@@ -83,3 +84,15 @@ def test_fatura_que_nao_fecha_e_apontada(b):
 def test_valor_impossivel_e_recusado_com_recado(b, valor):
     with pytest.raises(ValueError, match="valor"):
         b.criar_lancamento(HOJE, "x", valor, "saida", _cat(b, "Lazer"))
+
+
+def test_fatura_que_veio_pela_sincronizacao_guarda_o_gasto_e_nao_o_boleto(tmp_path):
+    a, outro = db.Banco(tmp_path / "a.db"), db.Banco(tmp_path / "b.db")
+    itens = [faturas.ItemFatura(date(2026, 11, 10), "loja", 10.0)] * 2
+    a.salvar_fatura(faturas.Fatura("Itaú", "1111", date(2026, 12, 1), date(2026, 11, 25), 0, 20, itens))
+    arquivo = tmp_path / "d.mfsync"
+    sincronia.no_computador(a, arquivo, "senha123")
+    sincronia.no_computador(outro, arquivo, "senha123")
+    f = outro.listar_faturas()[0]
+    assert (f["total_fatura"], f["total_lancamentos"]) == (0, 20)
+    assert outro.faturas_que_nao_fecham() == []

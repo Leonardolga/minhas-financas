@@ -95,3 +95,11 @@ def test_ano_e_valor_impossiveis_ficam_de_fora():
     f = faturas.ler_fatura("date,title,amount\n2026-11-01,Loja,10.00\n2126-11-02,Outra,5.00\n".encode(),
                            "Nubank_2026-12-10.csv")
     assert [i.descricao for i in f.itens] == ["Loja"] and f.total_lancamentos == 10
+
+
+def test_metas_repetidas_de_antes_continuam_editaveis(tmp_path):
+    b = db.Banco(tmp_path / "m.db")
+    b.salvar_meta("Viagem", 100)
+    with b._conexao() as con:
+        con.execute("INSERT INTO metas (nome, alvo, inicial, criada) VALUES ('Viagem', 10, 0, '2026-12-01')")
+    b.salvar_meta("Viagem", 300, meta_id=b.listar_metas()[0]["id"])

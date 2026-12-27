@@ -1155,18 +1155,26 @@ class Banco:
             args = (f"{ano:04d}",)
         with self._conexao() as con:
             fats = [dict(r) for r in con.execute(sql + " ORDER BY vencimento, cartao", args)]
-        pagas = self._datas_de_pagamento()
         import analise
+        pagas, partes = self._pagamentos_das_faturas()
         for f in fats:  # pago_em diz de onde sai o pagamento no extrato; conta_em, o mês em que as compras contam
             f["pago_em"] = pagas.get(f["id"])
+            f["pagamentos"] = partes.get(f["id"], [])
             f["conta_em"] = analise.conta_em(f)
         return fats
 
-    def _datas_de_pagamento(self):
+    def _pagamentos_das_faturas(self):
+        """({id da fatura: dia do pagamento}, {id da fatura: ids dos lançamentos que a pagam})."""
         import analise
         with self._conexao() as con:
             todas = [dict(r) for r in con.execute("SELECT * FROM faturas")]
-        return analise.datas_de_pagamento(todas, self.listar_lancamentos()) if todas else {}
+        if not todas:
+            return {}, {}
+        lancs = self.listar_lancamentos()
+        partes = {}
+        for n, fid in analise.casar_extrato(todas, lancs).items():
+            partes.setdefault(fid, []).append(lancs[n]["id"])
+        return analise.datas_de_pagamento(todas, lancs), partes
 
     def lancamentos_com_faturas(self, ano=None, mes=None, conta_id=None):
         """Lançamentos com o pagamento do cartão trocado pelas compras da fatura (analise.com_faturas).
@@ -1192,7 +1200,7 @@ class Banco:
                 tuple(fatura_ids),
             )]
         import analise
-        pagas = self._datas_de_pagamento()
+        pagas = self._pagamentos_das_faturas()[0]
         for i in itens:
             i["pago_em"] = pagas.get(i["fatura_id"])
             i["conta_em"] = analise.conta_em(i)

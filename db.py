@@ -1,5 +1,6 @@
 """Camada de dados: SQLite local com categorias e lançamentos."""
 import json
+import math
 from collections import Counter
 import re
 import sqlite3
@@ -40,6 +41,10 @@ CATEGORIAS_INICIAIS = [
     ("Contas e serviços", "saida"),
     ("Outras despesas", "saida"),
 ]
+
+# O programa acha estas categorias pelo nome para fazer as contas: mudar ou apagar faria contar em dobro
+CATEGORIAS_DO_PROGRAMA = {"Cartão de crédito", CATEGORIA_INTERNA, "Poupança", "Provável poupança",
+                          "Outras despesas", "Outras receitas", "PIX", "Aplicação", "Resgate"}
 
 # Regras da versão 1 (usadas só para reconhecer o que não foi aprendido)
 REGRAS_V1 = {"SALARIO", "RENDIMENTO", "REND PAGO", "TARIFA", "DROGASIL", "DROGA RAIA",
@@ -1154,6 +1159,16 @@ class Banco:
                 )
             return fid, bool(trocadas)
 
+    def faturas_que_nao_fecham(self, ids=None):
+        """Faturas em que a soma das compras não bate com o total (compra em dobro ou faltando)."""
+        with self._conexao() as con:
+            linhas = con.execute(
+                "SELECT f.id, f.banco, f.cartao, f.vencimento, f.total_lancamentos AS total,"
+                " ROUND(COALESCE(SUM(i.valor), 0), 2) AS soma FROM faturas f"
+                " LEFT JOIN fatura_itens i ON i.fatura_id = f.id GROUP BY f.id ORDER BY f.vencimento").fetchall()
+        return [dict(r) for r in linhas
+                if abs(r["total"] - r["soma"]) > 0.01 and (ids is None or r["id"] in ids)]
+
     def listar_faturas(self, ano=None, mes=None):
         sql = "SELECT * FROM faturas"
         args = ()
@@ -1363,6 +1378,19 @@ class Banco:
         with self._conexao() as con:
             return [dict(r) for r in con.execute(sql, args)]
 
+    @staticmethod
+    def _livre_para_mudar(nome):
+        if nome in CATEGORIAS_DO_PROGRAMA:
+            raise ValueError(f"'{nome}' é usada pelo programa nas contas: não dá para renomear nem apagar.")
+
+    @staticmethod
+    def _nome_livre(con, nome, tipo, ignorar=None):
+        """"Pet", "PET" e "Pét" são a mesma categoria."""
+        from importador import normalizar_texto
+        for cid, outro in con.execute("SELECT id, nome FROM categorias WHERE tipo = ?", (tipo,)).fetchall():
+            if cid != ignorar and normalizar_texto(outro) == normalizar_texto(nome):
+                raise ValueError(f"A categoria '{outro}' já existe.")
+
     def criar_categoria(self, nome, tipo, icone=None):
         nome = maiuscula(nome.strip())
         if not nome:
@@ -1370,6 +1398,7 @@ class Banco:
         if tipo not in TIPOS:
             raise ValueError("Tipo inválido.")
         with self._conexao() as con:
+            self._nome_livre(con, nome, tipo)
             try:
                 cur = con.execute(
                     "INSERT INTO categorias (nome, tipo, icone) VALUES (?, ?, ?)", (nome, tipo, icone or None)
@@ -1393,7 +1422,10 @@ class Banco:
         if not novo_nome:
             raise ValueError("Informe o nome da categoria.")
         with self._conexao() as con:
-            antigo = con.execute("SELECT nome FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
+            antigo = con.execute("SELECT nome, tipo FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
+            if antigo and antigo[0] != novo_nome:
+                self._livre_para_mudar(antigo[0])
+                self._nome_livre(con, novo_nome, antigo[1], categoria_id)
             try:
                 con.execute(
                     "UPDATE categorias SET nome = ? WHERE id = ?",
@@ -1407,6 +1439,9 @@ class Banco:
 
     def excluir_categoria(self, categoria_id):
         with self._conexao() as con:
+            atual = con.execute("SELECT nome FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
+            if atual:
+                self._livre_para_mudar(atual[0])
             usados = con.execute(
                 "SELECT (SELECT COUNT(*) FROM lancamentos WHERE categoria_id = ?)"
                 " + (SELECT COUNT(*) FROM fatura_itens WHERE categoria_id = ?)",
@@ -1425,7 +1460,7 @@ class Banco:
             raise ValueError("Data inválida.")
         if not descricao or not descricao.strip():
             raise ValueError("Informe uma descrição.")
-        if valor is None or valor <= 0:
+        if valor is None or not math.isfinite(valor) or round(valor, 2) <= 0:
             raise ValueError("O valor deve ser maior que zero.")
         if tipo not in TIPOS:
             raise ValueError("Tipo inválido.")
@@ -1993,15 +2028,17 @@ class Banco:
                                 (*antes, padrao))
 
     def excluir_lancamentos(self, ids):
+        import contas_pagar
         ids = [int(i) for i in ids]
         if not ids:
             return
+        apagados = [l for l in self.listar_lancamentos() if l["id"] in set(ids)]
         with self._conexao() as con:
             con.execute(f"DELETE FROM lancamentos WHERE id IN ({','.join('?' * len(ids))})", ids)
+        contas_pagar.soltar_pagos(self, apagados)
 
     def excluir_lancamento(self, lancamento_id):
-        with self._conexao() as con:
-            con.execute("DELETE FROM lancamentos WHERE id = ?", (lancamento_id,))
+        self.excluir_lancamentos([lancamento_id])
 
     def listar_lancamentos(self, ano=None, mes=None, conta_id=None):
         """conta_id: só os lançamentos dessa conta (None = todas)."""

@@ -44,6 +44,7 @@ class Extrato:
     saldo: float | None = None  # saldo informado no fim do extrato
     saldo_data: date | None = None
     saldos: dict = field(default_factory=dict)  # dia -> saldo no fim do dia, para conferir a leitura
+    ignoradas: list = field(default_factory=list)  # linhas da planilha que não deu para ler
 
     def eh_poupanca(self, t):
         """Transferência enviada sem nome com o mesmo valor da transferência agendada para a poupança."""
@@ -561,11 +562,18 @@ def ler_planilha(nome_arquivo, conteudo: bytes, formatos=None):
     if not mapa_completo(mapa):
         raise PrecisaColunas(colunas, corpo[:5], assinatura, mapa)
     idx = {papel: colunas.index(c) for papel, c in mapa.items() if c in colunas}
-    transacoes = []
+    transacoes, ignoradas = [], []
     for l in corpo:
         d = data_flex(l[idx["data"]])
         desc = re.sub(r"\s+", " ", l[idx["descricao"]]).strip()
-        if not d or not desc or linha_de_resumo(desc):
+        if linha_de_resumo(desc):
+            continue
+        valores = [l[idx[p]].strip() for p in ("valor", "credito", "debito") if p in idx and l[idx[p]].strip()]
+        tem_numero = any(re.search(r"\d", v) for v in valores)
+        if tem_numero and (not d or all(valor_flex(v) is None for v in valores)) \
+                or d and valores and not tem_numero:
+            ignoradas.append(" ".join(x.strip() for x in (l[idx["data"]], desc, *valores) if x.strip()))
+        if not d or not desc:
             continue
         if "valor" in idx:
             v = valor_flex(l[idx["valor"]])
@@ -580,7 +588,7 @@ def ler_planilha(nome_arquivo, conteudo: bytes, formatos=None):
         raise PrecisaColunas(colunas, corpo[:5], assinatura, mapa)
     texto_busca = nome_arquivo + " " + " ".join(" ".join(l) for l in corpo[:3])
     banco = next((nome for padrao, nome in _NOMES_BANCO if re.search(padrao, texto_busca, re.I)), "Planilha")
-    return Extrato(banco, transacoes)
+    return Extrato(banco, transacoes, ignoradas=ignoradas)
 
 
 def e_fatura_csv(texto):

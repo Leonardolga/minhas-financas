@@ -160,6 +160,17 @@ def _apagar_anotado(b, chave):
             return
 
 
+def soltar_pagos(b, apagados):
+    """Apagou o gasto de uma conta paga em dinheiro: ela volta a não paga (se não sobrou outro igual)."""
+    sumiram = [_chave_lanc(l) for l in apagados if l["origem"] == "manual"]
+    if not sumiram:
+        return
+    ficaram = [_chave_lanc(l) for l in b.listar_lancamentos() if l["origem"] == "manual"]
+    for chave, reg in _ler(b, "pago_*").items():
+        if reg.get("manual") and reg.get("lanc") in sumiram and reg["lanc"] not in ficaram:
+            _apagar(b, chave)
+
+
 def desmarcar(b, conta_id, mes):
     reg = _ler(b, f"pago_{conta_id}_{mes}").get(f"pago_{conta_id}_{mes}")
     if reg and reg.get("manual"):

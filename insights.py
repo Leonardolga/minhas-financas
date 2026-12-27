@@ -112,7 +112,9 @@ def chave_nome(descricao, pessoa=""):
         if n.startswith(prefixo):
             if tem_pessoa:
                 return ""  # PIX/transferência sem pessoa identificada
-            n = n[len(prefixo):]
+            # "Pagamento de fatura" sem mais nada (Nubank): o nome é esse mesmo, senão a conta some da previsão
+            if prefixo != "PAGAMENTO DE FATURA" or re.search("[A-Z]{2}", n[len(prefixo):]):
+                n = n[len(prefixo):]
             break
     n = re.sub(r"[^A-Z ]", " ", n)
     palavras = [p for p in n.split() if len(p) > 1]

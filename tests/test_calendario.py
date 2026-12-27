@@ -378,3 +378,9 @@ def test_mes_futuro_o_que_ja_esta_lancado_nao_conta_em_dobro():
     ls.append(L(date(2027, 1, 9), "ALUGUEL", 950, cat="Moradia"))
     r = calendario.mes_futuro(ls, 2027, 1, date(2026, 12, 26))
     assert [(x["origem"], x["valor"]) for x in r["contas"]] == [("lançado", 950.0)]
+
+
+def test_pagamento_de_fatura_sem_nome_de_banco_entra_na_previsao():
+    ls = [L(date(2026, mes, 10), "PAGAMENTO DE FATURA", 500, cat="Cartão de crédito") for mes in (3, 4, 5)]
+    r = calendario.projecao(ls, 2026, 7, date(2026, 6, 1))
+    assert [(x["valor"], x["dia"]) for x in r["recorrentes"]] == [(500, 10)]

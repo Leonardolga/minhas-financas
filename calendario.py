@@ -2,6 +2,7 @@
 e a projeção do mês seguinte pelos meses anteriores (funções puras, testáveis sem Streamlit)."""
 import calendar
 import statistics
+from collections import Counter
 from datetime import date, timedelta
 
 from datas import dia_costume
@@ -461,6 +462,11 @@ def meses_base(ano, mes, hoje, n=MESES_BASE):
     return sorted(out)
 
 
+def _mais_comum(cats):
+    """A categoria mais frequente; no empate, a que apareceu primeiro (sempre a mesma, como no app novo)."""
+    return Counter(cats).most_common(1)[0][0]
+
+
 def _grupo_saida(categoria, estavel, categorias_fixas):
     if categoria in CATEGORIAS_POUPANCA:
         return "poupanca"
@@ -556,7 +562,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         # uma data por mês (a primeira): dia fixo, dia útil ou dia da semana
         dia, quando = dia_costume([min(_data(l) for l in v) for v in por_mes.values()], ano, mes)
         cats = [l.get("categoria", "") for l in itens]
-        categoria = max(set(cats), key=cats.count)
+        categoria = _mais_comum(cats)
         ultimo = max(itens, key=_data)
         nome = f"PIX para {ultimo['pessoa']}" if tipo == "saida" and ultimo.get("pessoa") else \
             (f"PIX de {ultimo['pessoa']}" if ultimo.get("pessoa") else nome_exibicao(ultimo["descricao"]))
@@ -598,7 +604,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         if statistics.median(contagens) > 1.5:
             # mesmo número de vezes todo mês (ex.: adiantamento e salário) = uma conta para cada vez
             if len(set(contagens)) == 1 and contagens[0] <= 3 and \
-                    (tipo == "entrada" or max(set(cats), key=cats.count) not in VARIAVEIS_SEMPRE):
+                    (tipo == "entrada" or _mais_comum(cats) not in VARIAVEIS_SEMPRE):
                 partes = contagens[0]
             else:
                 partes = 0

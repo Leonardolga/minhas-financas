@@ -149,7 +149,9 @@ def test_falta_pagar_inclui_contas_nao_pagas_uma_vez(b):
     agua = cp.salvar(b, "Água", 95, date(2027, 1, 2))
     cp.pagar(b, agua, "2027-01", date(2027, 1, 2), 95, "banco")
     f = calendario.falta_pagar(ls, 2027, 1, HOJE, previstos=cp.previstos(b, 2027, 1, HOJE))
-    assert sorted(x["nome"] for x in f["itens"]) == ["Curso", "Luz"] and f["total"] == 395
+    # a Água foi marcada como paga no banco e o extrato ainda não trouxe: continua somando, com o aviso
+    assert sorted(x["nome"] for x in f["itens"]) == ["Curso", "Luz", "Água (paga, falta no extrato)"]
+    assert f["total"] == 490
 
 
 def test_calendario_mostra_so_o_que_falta_e_atrasada_no_dia_seguinte(b):

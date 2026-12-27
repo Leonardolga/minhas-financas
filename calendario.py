@@ -56,6 +56,8 @@ def _item_previsto(p):
             "id": p.get("id"), "data": _data(p), "conta_id": p.get("conta_id")}
     if p.get("conta_pagar"):  # se marca e edita em Contas a pagar, não por aqui
         item.update(previsto=False, esperado=True, conta_pagar=True)
+        if p.get("falta_extrato"):
+            item["nome"] += " (paga, falta no extrato)"
     if p.get("esperado"):  # vem da média dos meses anteriores, não foi a pessoa que pôs
         item.update(previsto=False, esperado=True, grupo=p.get("grupo"), dia_costume=p.get("dia_costume"), quando=p.get("quando"))
     return item
@@ -189,7 +191,8 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
     usados = set()
     for x in contas_do_mes:  # o que está em Contas a pagar e sem marcar, falta (seja qual for o dia)
         if not x["paga"]:
-            item(f"previsto|{x['id']}", x["descricao"], x["valor"], _data(x).day, x.get("categoria") or "", x["id"])
+            nome = x["descricao"] + (" (paga, falta no extrato)" if x.get("falta_extrato") else "")
+            item(f"previsto|{x['id']}", nome, x["valor"], _data(x).day, x.get("categoria") or "", x["id"])
     for x in previstos:
         d = _data(x)
         if x.get("conta_pagar") or x["tipo"] != "saida" or (d.year, d.month) != (ano, mes) or d.day < ultimo - FOLGA:
@@ -368,7 +371,7 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
     esperados = sem_anotadas(esperados, anotados_mes, lambda r: _data(r).day)[0]
     for p in [p for p in previstos if not p.get("paga")] + [dict(e, esperado=True) for e in esperados]:
         d = _data(p)
-        if d.year == ano and d.month == mes and (hoje is None or d > hoje):
+        if d.year == ano and d.month == mes and (hoje is None or d > hoje or p.get("falta_extrato") and d >= hoje):
             prev_dia.setdefault(d.day, []).append(p)
     dias, menor = [], None
     tot_ent = tot_sai = 0.0

@@ -252,7 +252,7 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
 
   final conf = <(String, Map<String, Object?>, int)>[];
   for (final r in await db.rawQuery('SELECT rowid AS linha, chave, valor FROM config WHERE chave IN '
-      "('nomes_internos', 'categorias_fixas') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*' "
+      "('nomes_internos', 'categorias_fixas', 'nomes_juntos', 'nomes_diferentes', 'nomes_sozinhos') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*' "
       "OR chave GLOB 'pagar_*' OR chave GLOB 'pago_*' OR chave GLOB 'pagnao_*' "
       "OR chave GLOB 'pagmes_*' OR chave GLOB 'pagdaqui_*' OR chave GLOB 'prevmud_*' OR chave GLOB 'separado_*'")) {
     var chave = r['chave'] as String;

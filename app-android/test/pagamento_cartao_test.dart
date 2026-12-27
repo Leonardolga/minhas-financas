@@ -10,7 +10,32 @@ void main() {
     final itau = [FaturaSalva(1, 'Itaú', '1111', DateTime(2026, 12, 1), 300)];
     expect(pagamentoCoberto('PAGAMENTO DE FATURA FATURA PAGA ITAU MULTIPL', 300, itau), isTrue);
     expect(pagamentoCoberto('PAGAMENTO DE BOLETO PORTOSEG SA', 40, itau), isFalse);
-    expect(pagamentoCoberto('PAGTO FATURA', 40, itau), isTrue);
+    expect(pagamentoCoberto('PAGTO FATURA', 40, itau), isFalse); // sem banco e muito menor: é outro cartão
+    expect(pagamentoCoberto('PAGTO FATURA', 280, itau), isTrue);
+  });
+
+  test('pagamento de outro cartão sem nome de banco não some', () {
+    final fat = [FaturaSalva(1, 'Itaú', '1111', DateTime(2026, 12, 1), 1900, gasto: 1900)];
+    expect(pagamentosCobertos([(1900, 'PAGAMENTO DE FATURA'), (430, 'PAGAMENTO DE FATURA')], fat), {0});
+    expect(pagamentosCobertos([(430, 'PAGAMENTO DE FATURA')], fat), isEmpty);
+  });
+
+  test('fatura paga em duas vezes ou com boleto zerado não dobra', () {
+    final fat = [FaturaSalva(1, 'Itaú', '1111', DateTime(2026, 12, 1), 1900, gasto: 1900)];
+    final zerado = [FaturaSalva(1, 'Itaú', '1111', DateTime(2026, 12, 1), 0, gasto: 1900)];
+    expect(pagamentosCobertos([(900, 'PAGTO FATURA'), (1000, 'PAGTO FATURA')], fat), {0, 1});
+    expect(pagamentosCobertos([(1900, 'PAGTO FATURA')], zerado), {0});
+    expect(pagamentosCobertos([(80, 'FATURA PAGA ITAU')], fat), {0});
+    expect(pagamentosCobertos([(80, 'BOLETO PORTOSEG')], fat), isEmpty);
+  });
+
+  test('sem mês anterior não há previsão', () async {
+    final b = await novoBanco();
+    final s = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    await b.salvarLancamento(Lancamento(data: DateTime(2026, 6, 3), descricao: 'PLANO', valor: 6000, tipo: 'saida',
+        categoriaId: s['Saúde']!));
+    final p = (await calcularInsights(b, 2026, 6, hoje: DateTime(2026, 6, 4))).previsao!;
+    expect((p.semHistorico, p.previsto), (true, 6000.0));
   });
 
   test('paga no mês anterior: conta no mês do pagamento, sem dobrar', () async {

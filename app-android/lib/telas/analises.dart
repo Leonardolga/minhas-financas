@@ -69,7 +69,9 @@ class TelaAnalises extends StatelessWidget {
           return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
             if (i.previsao != null)
               secao('🔮 Previsão de gastos do mês', [
-                Text(brl(i.previsao!.previsto), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+                if (i.previsao!.semHistorico)
+                  const Text('Ainda não dá para prever: importe ou anote pelo menos um mês anterior.'),
+                Text(i.previsao!.semHistorico ? '—' : brl(i.previsao!.previsto), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
                 Text('Já gastou ${brl(i.previsao!.jaGasto)}. '
                     '${i.previsao!.falta != null ? 'Falta pagar ${brl(i.previsao!.falta!.total)}. ' : ''}'
                     '${i.previsao!.media > 0 ? 'A média dos 3 meses anteriores é ${brl(i.previsao!.media)}.' : ''}'),

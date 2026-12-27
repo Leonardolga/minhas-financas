@@ -174,7 +174,7 @@ class InicioComputador extends StatelessWidget {
       return ('${atual >= antes ? '↑' : '↓'} $texto', melhorou ? corEntrada(context) : corAlerta(context));
     }
 
-    Widget numero(String titulo, double valor, Color cor,
+    Widget numero(String titulo, double? valor, Color cor,
             {required String ajuda, (String, Color)? mudou, String? sub, List<double> linha = const []}) =>
         Expanded(
           child: Card(
@@ -192,7 +192,7 @@ class InicioComputador extends StatelessWidget {
                     ]),
                     FittedBox(
                         fit: BoxFit.scaleDown,
-                        child: Text(brl(valor),
+                        child: Text(valor == null ? '—' : brl(valor),
                             style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: cor))),
                     Text(sub ?? mudou?.$1 ?? ' ',
                         style: t.bodySmall?.copyWith(color: sub == null ? mudou?.$2 : null),
@@ -482,7 +482,12 @@ class InicioComputador extends StatelessWidget {
                       mudou: delta(r.saldo, d.anterior.saldo),
                       linha: [for (final m in d.serie) m.saldo]),
                   const SizedBox(width: 10),
-                  prev != null
+                  prev != null && prev.semHistorico
+                      ? numero('Previsão de gastos', null, cores.onSurface,
+                          ajuda: 'Ainda não dá para prever: importe ou anote pelo menos um mês anterior. '
+                              'Já gasto neste mês: ${brl(prev.jaGasto)}.',
+                          sub: 'precisa de um mês anterior')
+                      : prev != null
                       ? numero('Previsão de gastos', prev.previsto, cores.onSurface,
                           ajuda: 'Já gasto: ${brl(prev.jaGasto)}, mais o que falta pagar: '
                               '${brl(prev.previsto - prev.jaGasto)}. Confira a lista em Falta pagar neste mês. O dia a '

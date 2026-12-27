@@ -15,8 +15,9 @@ class ForaDoNormal {
 
 class Previsao {
   final double jaGasto, previsto, media;
+  final bool semHistorico; // sem mês anterior: não dá para prever
   final Falta? falta; // com histórico, a previsão é o já gasto mais o que falta pagar
-  const Previsao(this.jaGasto, this.previsto, this.media, [this.falta]);
+  const Previsao(this.jaGasto, this.previsto, this.media, [this.falta, this.semHistorico = false]);
 }
 
 class Dica {
@@ -86,9 +87,12 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
       final falta = faltaPagar(await b.lancamentosEntre(DateTime(1900), DateTime(ano, mes + 1, 1)), ano, mes, hoje,
           previstos: [...await b.previstos(), ...await cp.previstos(b, ano, mes, hoje)], tirados: tirados, valores: valores,
           categoriasFixas: await b.categoriasFixas(), mudancas: await cp.mudancas(b));
-      prev = falta != null
-          ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)
-          : Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);
+      // sem mês anterior para comparar, esticar os primeiros dias seria chute
+      prev = media.isEmpty
+          ? Previsao(gasto, gasto + (falta?.total ?? 0), 0, falta, true)
+          : falta != null
+              ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)
+              : Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);
     }
   }
 
@@ -257,11 +261,11 @@ List<bool?> separarRotina(List<ItemRotina> itens) {
 Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
   final itens = await b.itensFaturasDoMes(ano, mes);
   final fats = await b.faturasPagas(ano, mes);
+  final lancs = await b.lancamentos(ano, mes);
+  final daFatura = pagamentosDeFatura(lancs, fats);
   return [
-    for (final l in await b.lancamentos(ano, mes))
-      if (l.tipo == 'saida' &&
-          !l.interna &&
-          !(fats.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats)))
+    for (final l in lancs)
+      if (l.tipo == 'saida' && !l.interna && !daFatura.contains(l))
         Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? '', marca: l.fixa == excecao ? null : l.fixa),
     for (final i in itens) Gasto(i.data, i.descricao, i.valor, i.categoria, parcela: i.parcela),
   ];

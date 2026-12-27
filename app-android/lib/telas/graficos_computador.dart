@@ -250,7 +250,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
     final hoje = DateTime.now();
     final corrente = hoje.year == e.ano && hoje.month == e.mes;
     final ate = corrente ? hoje.day : atual.length;
-    final prev = corrente ? d.previsao?.previsto : null;
+    final prev = corrente && d.previsao?.semHistorico == false ? d.previsao!.previsto : null;
     final x = [for (var i = 1; i <= atual.length; i++) '$i'];
     final series = [
       Serie('Este mês', azul, atual.sublist(0, ate)),

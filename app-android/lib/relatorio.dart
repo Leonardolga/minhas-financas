@@ -38,7 +38,7 @@ Future<Uint8List> relatorioDoMes(Banco b, int ano, int mes) async {
         kpi('Entrou', _brl(r.entradas)),
         kpi('Saiu', _brl(r.saidas)),
         kpi(r.saldo >= 0 ? 'Sobrou' : 'Faltou', _brl(r.saldo.abs())),
-        if (ins.previsao != null) kpi('Previsão de gastos', _brl(ins.previsao!.previsto)),
+        if (ins.previsao != null && !ins.previsao!.semHistorico) kpi('Previsão de gastos', _brl(ins.previsao!.previsto)),
       ]),
       if (r.cartao != 0)
         pw.Padding(

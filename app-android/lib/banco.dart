@@ -101,8 +101,9 @@ class FaturaSalva {
   final int id;
   final String banco, cartao;
   final DateTime vencimento;
-  final double total;
-  const FaturaSalva(this.id, this.banco, this.cartao, this.vencimento, this.total);
+  final double total; // o boleto
+  final double gasto; // a soma das compras
+  const FaturaSalva(this.id, this.banco, this.cartao, this.vencimento, this.total, {this.gasto = 0});
   String get nome => cartao.isEmpty ? banco : '$banco final $cartao';
 }
 
@@ -114,12 +115,63 @@ const _emissores = {
   'Sicredi': r'SICREDI', 'Mercado Pago': r'MERCADO ?PAGO', 'PicPay': r'PICPAY', 'Neon': r'\bNEON\b', 'Pan': r'BANCO PAN\b',
 };
 
-/// O pagamento de cartão do extrato é de uma das faturas importadas? O de OUTRO cartão continua valendo.
-bool pagamentoCoberto(String descricao, double valor, List<FaturaSalva> faturas) {
-  if (faturas.any((f) => (valor - f.total).abs() < 0.01)) return true;
+Set<String> _emissoresCitados(String descricao) {
   final desc = normalizar(descricao);
-  final citados = {for (final e in _emissores.entries) if (RegExp(e.value).hasMatch(desc)) e.key};
-  return citados.isEmpty || faturas.any((f) => citados.contains(f.banco));
+  return {for (final e in _emissores.entries) if (RegExp(e.value).hasMatch(desc)) e.key};
+}
+
+bool _valorIgual(double valor, List<FaturaSalva> faturas) =>
+    faturas.any((f) => (valor - f.total).abs() < 0.01 || (valor - f.gasto).abs() < 0.01);
+
+/// Quanto se espera pagar: o boleto, ou o gasto quando o boleto veio menor (pago antes de fechar).
+double _alvo(FaturaSalva f) => f.total > f.gasto ? f.total : f.gasto;
+
+/// Este pagamento, sozinho, pode ser de uma das [faturas]? Sem dizer de que cartão é, só se for pelo menos metade.
+bool pagamentoCoberto(String descricao, double valor, List<FaturaSalva> faturas) {
+  if (_valorIgual(valor, faturas)) return true;
+  final citados = _emissoresCitados(descricao);
+  if (citados.isNotEmpty) return faturas.any((f) => citados.contains(f.banco));
+  return faturas.any((f) => valor >= _alvo(f) / 2 - 0.01);
+}
+
+/// Posições dos pagamentos de cartão do mês que são das [faturas] importadas (esses saem da conta). O de OUTRO
+/// cartão continua valendo, mesmo sem o banco no extrato. Igual ao analise.py do computador.
+Set<int> pagamentosCobertos(List<(double, String)> pagamentos, List<FaturaSalva> faturas) {
+  final total = faturas.fold<double>(0, (a, f) => a + _alvo(f));
+  final cobertos = <int>{};
+  var pago = 0.0;
+  void cobrir(int n) {
+    cobertos.add(n);
+    pago += pagamentos[n].$1;
+  }
+
+  final semNome = <int>[];
+  for (var n = 0; n < pagamentos.length; n++) {
+    final (valor, descricao) = pagamentos[n];
+    final citados = _emissoresCitados(descricao);
+    if (_valorIgual(valor, faturas) || faturas.any((f) => citados.contains(f.banco))) {
+      cobrir(n);
+    } else if (citados.isEmpty) {
+      semNome.add(n);
+    }
+  }
+  semNome.sort((a, b) => pagamentos[b].$1.compareTo(pagamentos[a].$1));
+  for (final n in semNome) {
+    final valor = pagamentos[n].$1, falta = total - pago;
+    if (total <= 0 || (falta > 0.01 && valor <= falta * 1.1 && (valor >= total / 2 - 0.01 || pago > 0))) cobrir(n);
+  }
+  return cobertos;
+}
+
+/// Os lançamentos de um mês que são pagamento das [faturas] importadas pagas nele.
+Set<Lancamento> pagamentosDeFatura(Iterable<Lancamento> doMes, List<FaturaSalva> faturas) {
+  if (faturas.isEmpty) return {};
+  final cartao = [
+    for (final l in doMes)
+      if (l.tipo == 'saida' && !l.interna && l.categoria == 'Cartão de crédito') l
+  ];
+  final fora = pagamentosCobertos([for (final l in cartao) (l.valor, l.descricao)], faturas);
+  return {for (final n in fora) cartao[n]};
 }
 
 /// O recado da aba do cartão: em que mês os gastos das [faturas] faturas mostradas entraram. [antes]: as pagas num mês
@@ -140,14 +192,14 @@ DateTime contaEm(DateTime vencimento, DateTime? pago) =>
 /// Dia do pagamento de cada fatura no extrato, até [folga] dias do vencimento: primeiro o de mesmo valor,
 /// depois o mais perto. Cada pagamento vale para uma fatura só (igual ao analise.py do computador).
 Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, double, String)> pagos,
-    {int folga = 20, Map<int, double> somas = const {}}) {
+    {int folga = 20}) {
   final candidatos = <(int, int, int, int, DateTime)>[];
   for (final f in faturas) {
     for (var n = 0; n < pagos.length; n++) {
       final (dia, valor, desc) = pagos[n];
       final dist = (dia.difference(f.vencimento).inHours / 24).round().abs();
       if (dist <= folga && pagamentoCoberto(desc, valor, [f])) {
-        final igual = (valor - f.total).abs() < 0.01 || (valor - (somas[f.id] ?? f.total)).abs() < 0.01;
+        final igual = _valorIgual(valor, [f]);
         candidatos.add((igual ? 0 : 1, dist, f.id, n, dia));
       }
     }
@@ -1213,6 +1265,7 @@ class Banco {
     final lancs = (await lancamentos(ano, mes, contaId: contaId)).where((l) => !l.interna).toList();
     final itens = contaId != null ? <ItemSalvo>[] : await itensFaturasDoMes(ano, mes);
     final fats = contaId != null ? <FaturaSalva>[] : await faturasPagas(ano, mes);
+    final daFatura = pagamentosDeFatura(lancs, fats);
     var ent = 0.0, sai = 0.0;
     final porCat = <String, double>{};
     void somar(String cat, double v) {
@@ -1223,7 +1276,7 @@ class Banco {
     for (final l in lancs) {
       if (l.tipo == 'entrada') {
         ent += l.valor;
-      } else if (!(fats.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats))) {
+      } else if (!daFatura.contains(l)) {
         somar(l.categoria, l.valor);
       }
     }
@@ -1886,11 +1939,14 @@ class Banco {
   Future<List<FaturaSalva>> faturas({int? ano, int? mes}) async {
     final where = ano == null ? null : 'vencimento >= ? AND vencimento < ?';
     final args = ano == null ? null : [_iso(DateTime(ano, mes!, 1)), _iso(DateTime(ano, mes + 1, 1))];
-    final l = await db.query('faturas', where: where, whereArgs: args, orderBy: 'vencimento DESC, banco, cartao');
+    final l = await db.query('faturas',
+        columns: ['*', '(SELECT SUM(valor) FROM fatura_itens i WHERE i.fatura_id = faturas.id) AS gasto'],
+        where: where, whereArgs: args, orderBy: 'vencimento DESC, banco, cartao');
     return [
       for (final r in l)
         FaturaSalva(r['id'] as int, r['banco'] as String, r['cartao'] as String,
-            DateTime.parse(r['vencimento'] as String), (r['total'] as num).toDouble())
+            DateTime.parse(r['vencimento'] as String), (r['total'] as num).toDouble(),
+            gasto: (r['gasto'] as num?)?.toDouble() ?? 0)
     ];
   }
 
@@ -1964,13 +2020,9 @@ class Banco {
     if (todas.isEmpty) return (todas, <int, DateTime>{});
     final pagos = await db.rawQuery('SELECT l.data, l.valor, l.descricao FROM lancamentos l '
         "JOIN categorias c ON c.id = l.categoria_id WHERE l.tipo = 'saida' AND c.nome = 'Cartão de crédito'");
-    final somas = {
-      for (final r in await db.rawQuery('SELECT fatura_id, SUM(valor) AS s FROM fatura_itens GROUP BY fatura_id'))
-        r['fatura_id'] as int: (r['s'] as num).toDouble()
-    };
     return (
       todas,
-      datasDePagamento(todas, somas: somas, [
+      datasDePagamento(todas, [
         for (final r in pagos)
           (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble(), r['descricao'] as String)
       ])

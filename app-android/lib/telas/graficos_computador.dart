@@ -38,6 +38,8 @@ class _GraficosComputadorState extends State<GraficosComputador> {
   late int _aba;
   int _mes = 0, _evol = 0, _contaSel = 0, _cartao = 0, _cartaoVer = 0, _pix = 0, _pagContas = 0;
   bool _tabela = false, _pronto = false;
+  int _verCartao = 0; // 0 = cartão junto, 1 = por categoria
+  Mes? _dentroDoCartao; // o mês em que o cartão está aberto
   Future<_Dados>? _dados;
 
   Future<_Dados> _carregar(Estado e) async {
@@ -185,17 +187,60 @@ class _GraficosComputadorState extends State<GraficosComputador> {
         0 => Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(flex: 6, child: _ritmo(context, e, d)),
             const SizedBox(width: 16),
-            Expanded(
-                flex: 5,
-                child: Quadro('Para onde foi o dinheiro',
-                    child: doMes.isEmpty
-                        ? legendaPequena(context, 'Sem despesas neste mês.')
-                        : Rosca(doMes, brl(d.h.total((e.ano, e.mes)).saidas), antes: antes, icone: iconeCategoria))),
+            Expanded(flex: 5, child: _paraOndeFoi(context, e, d, cats, antes, doMes)),
           ]),
         1 => _orcamento(context, d),
         _ => _comparacao(context, e, d, cats, antes),
       }),
     ]);
+  }
+
+  /// Com fatura importada no mês, a rosca começa com o cartão numa fatia só, que abre por dentro.
+  Widget _paraOndeFoi(BuildContext context, Estado e, _Dados d, Map<String, double> cats,
+      Map<String, double> antes, List<(String, double)> doMes) {
+    final mes = (e.ano, e.mes);
+    final itens = d.h.cartao[mes] ?? const <(String, double)>[];
+    final (fatias, dentro) = cartaoJunto(cats, itens);
+    if (itens.isNotEmpty && _dentroDoCartao == mes) {
+      return Quadro('💳 Cartão de crédito · por dentro',
+          child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Align(
+                alignment: Alignment.centerRight,
+                child: FilledButton(
+                    onPressed: () => setState(() => _dentroDoCartao = null), child: const Text('‹ Voltar'))),
+            const SizedBox(height: 8),
+            Expanded(
+                child: Rosca(dentro, brl(dentro.fold(0.0, (a, x) => a + x.$2)), icone: iconeCategoria)),
+            legendaPequena(context, 'As porcentagens aqui são sobre o total do cartão. Os totais do mês não mudam.'),
+          ]));
+    }
+    final junto = itens.isNotEmpty && _verCartao == 0;
+    final antesJunto = {
+      for (final (c, v) in cartaoJunto(antes, d.h.cartao[mesesAtras(e.ano, e.mes, 1)] ?? const []).$1) c: v
+    };
+    final saidas = brl(d.h.total(mes).saidas);
+    return Quadro('Para onde foi o dinheiro',
+        ajuda: itens.isEmpty
+            ? null
+            : 'Cartão junto: as compras das faturas do mês numa fatia só, que você abre para ver o que tem dentro. '
+                'Por categoria: cada compra do cartão somada à categoria dela.',
+        child: doMes.isEmpty
+            ? legendaPequena(context, 'Sem despesas neste mês.')
+            : Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                if (itens.isNotEmpty) ...[
+                  Abas(const ['Cartão junto', 'Por categoria'], _verCartao, (i) => setState(() => _verCartao = i)),
+                  const SizedBox(height: 8),
+                ],
+                Expanded(
+                    child: junto
+                        ? Rosca(fatias, saidas,
+                            antes: antesJunto,
+                            icone: iconeCategoria,
+                            destaque: 'Cartão de crédito',
+                            aoAbrir: () => setState(() => _dentroDoCartao = mes))
+                        : Rosca(doMes, saidas, antes: antes, icone: iconeCategoria)),
+                if (junto) legendaPequena(context, 'Clique no cartão para ver o que tem dentro.'),
+              ]));
   }
 
   Widget _ritmo(BuildContext context, Estado e, _Dados d) {

@@ -30,4 +30,26 @@ void main() {
     expect(variacaoTexto(50, 0), 'novo');
     expect(deltaTexto(50, 0), isNull);
   });
+
+  test('cartão junto: uma fatia e o que há dentro, como no programa', () {
+    final porCat = {'Saúde': 2400.0, 'Mercado': 1040.0, 'Jogos': 340.0, 'Cartão de crédito': 100.0};
+    final (junto, dentro) = cartaoJunto(porCat, [('Mercado', 500.0), ('Mercado', 120.0), ('Jogos', 340.0)]);
+    expect(junto, [('Saúde', 2400.0), ('Cartão de crédito', 1060.0), ('Mercado', 420.0)]);
+    expect(dentro, [('Mercado', 620.0), ('Jogos', 340.0), (semFatura, 100.0)]);
+  });
+
+  test('cartão junto: sem fatura no mês não muda nada', () {
+    final (junto, dentro) = cartaoJunto({'Cartão de crédito': 50.0, 'Casa': 80.0}, const []);
+    expect(junto, [('Casa', 80.0), ('Cartão de crédito', 50.0)]);
+    expect(dentro, isEmpty);
+  });
+
+  test('na rosca o cartão não some dentro de Demais', () {
+    final itens = [for (var i = 0; i < 9; i++) ('C$i', 100.0 - i), ('Cartão de crédito', 1.0)];
+    final f = fatiasDaRosca(itens, 'Cartão de crédito');
+    expect(f.length, 8);
+    expect(f[6], ('Cartão de crédito', 1.0));
+    expect(f.last.$1, 'Demais');
+    expect(f.fold<double>(0, (a, e) => a + e.$2), itens.fold<double>(0, (a, e) => a + e.$2));
+  });
 }

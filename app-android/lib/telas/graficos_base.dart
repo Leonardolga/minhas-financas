@@ -3,6 +3,7 @@ import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../formato.dart';
+import '../painel_dados.dart' show fatiasDaRosca;
 
 const azul = Color(0xFF257DE0), laranja = Color(0xFFF47230), verde = Color(0xFF00B894),
     vermelho = Color(0xFFEC4647), cinza = Color(0xFF9AA5B4), amarelo = Color(0xFFF2A600);
@@ -313,7 +314,9 @@ class Linhas extends StatelessWidget {
 
 /// A rosca do programa: no máximo 8 fatias, o total no meio e a legenda ao lado.
 class Rosca extends StatefulWidget {
-  const Rosca(this.itens, this.centro, {super.key, this.antes, this.icone});
+  const Rosca(this.itens, this.centro, {super.key, this.antes, this.icone, this.destaque, this.aoAbrir});
+  final String? destaque; // fatia que abre ao ser clicada
+  final VoidCallback? aoAbrir;
   final List<(String, double)> itens; // do maior para o menor
   final String centro;
   final Map<String, double>? antes; // para o "vs mês anterior" na dica
@@ -329,10 +332,8 @@ class _RoscaState extends State<Rosca> {
   @override
   Widget build(BuildContext context) {
     final centro = widget.centro, icone = widget.icone;
-    var lista = widget.itens;
-    if (lista.length > 8) {
-      lista = [...lista.take(7), ('Demais', lista.skip(7).fold(0.0, (a, e) => a + e.$2))];
-    }
+    final lista = fatiasDaRosca(widget.itens, widget.destaque);
+    bool abre(int i) => widget.aoAbrir != null && i >= 0 && i < lista.length && lista[i].$1 == widget.destaque;
     final total = lista.fold(0.0, (a, e) => a + e.$2);
     final cores = coresDe([for (final e in lista) e.$1]);
     String parte(double v) => total <= 0 || v / total < .01 ? '<1%' : '${(v / total * 100).round()}%';
@@ -360,6 +361,7 @@ class _RoscaState extends State<Rosca> {
               pieTouchData: PieTouchData(touchCallback: (ev, r) {
                 final i = ev.isInterestedForInteractions ? r?.touchedSection?.touchedSectionIndex ?? -1 : -1;
                 if (i != _qual) setState(() => _qual = i);
+                if (ev is FlTapUpEvent && abre(r?.touchedSection?.touchedSectionIndex ?? -1)) widget.aoAbrir!();
               }),
               sections: [
                 for (final (i, e) in lista.indexed)
@@ -401,15 +403,33 @@ class _RoscaState extends State<Rosca> {
               Flexible(
                 child: Tooltip(
                   message: '${e.$1}: ${brl(e.$2)} (${parte(e.$2)})',
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: InkWell(
+                    onTap: abre(i) ? widget.aoAbrir : null,
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                    padding: EdgeInsets.symmetric(vertical: 3, horizontal: abre(i) ? 6 : 0),
+                    decoration: abre(i)
+                        ? BoxDecoration(
+                            color: azul.withValues(alpha: .14),
+                            border: Border.all(color: azul),
+                            borderRadius: BorderRadius.circular(8))
+                        : null,
                     child: Row(children: [
                       Container(width: 11, height: 11, decoration: BoxDecoration(color: cores[i], shape: BoxShape.circle)),
                       const SizedBox(width: 8),
                       Expanded(
-                          child: Text('${icone?.call(e.$1) ?? ''} ${e.$1}', maxLines: 1, overflow: TextOverflow.ellipsis)),
+                          child: Text.rich(
+                              // o nome curto para o "›" caber também em janela estreita
+                              TextSpan(text: '${icone?.call(e.$1) ?? ''} ${abre(i) ? 'Cartão' : e.$1}', children: [
+                                if (abre(i))
+                                  const TextSpan(
+                                      text: ' ›', style: TextStyle(color: azul, fontWeight: FontWeight.w700)),
+                              ]),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis)),
                       Text('${brl(e.$2)}  ·  ${parte(e.$2)}', style: t.bodySmall),
                     ]),
+                  ),
                   ),
                 ),
               ),

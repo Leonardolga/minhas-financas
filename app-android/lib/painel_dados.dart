@@ -23,7 +23,8 @@ class Historico {
   final Map<Mes, Map<String, double>> categorias; // saídas por categoria, com as compras do cartão abertas
   final Map<Mes, List<Gasto>> gastos;
   final Set<String> categoriasFixas;
-  const Historico(this.totais, this.categorias, this.gastos, this.categoriasFixas);
+  final Map<Mes, List<(String, double)>> cartao; // compras de fatura do mês: (categoria, valor)
+  const Historico(this.totais, this.categorias, this.gastos, this.categoriasFixas, {this.cartao = const {}});
 
   TotalMes total(Mes m) => totais[m] ?? const TotalMes(0, 0, false);
 
@@ -44,14 +45,51 @@ Future<Historico> lerHistorico(Banco b) async {
   final totais = <Mes, TotalMes>{};
   final categorias = <Mes, Map<String, double>>{};
   final gastos = <Mes, List<Gasto>>{};
+  final cartao = <Mes, List<(String, double)>>{};
   for (final m in meses) {
+    cartao[m] = [for (final i in await b.itensFaturasDoMes(m.$1, m.$2)) (i.categoria, i.valor)];
     final r = await b.resumo(m.$1, m.$2);
     final g = await gastosDoMes(b, m.$1, m.$2);
     totais[m] = TotalMes(r.entradas, r.saidas, r.entradas != 0 || r.saidas != 0 || g.isNotEmpty);
     categorias[m] = r.saidasPorCategoria;
     gastos[m] = g;
   }
-  return Historico(totais, categorias, gastos, await b.categoriasFixas());
+  return Historico(totais, categorias, gastos, await b.categoriasFixas(), cartao: cartao);
+}
+
+const semFatura = 'Pagamento sem fatura importada';
+const _cartaoNome = 'Cartão de crédito';
+
+/// A visão "cartão junto" do gráfico do mês (analise.cartao_junto). [porCategoria] já tem as compras do cartão em cada
+/// categoria; [itens] são as compras de fatura do mês. Devolve (junto, dentro), do maior para o menor: junto tem o
+/// cartão numa fatia só; dentro é o que há nela (vazio quando o mês não tem fatura).
+(List<(String, double)>, List<(String, double)>) cartaoJunto(
+    Map<String, double> porCategoria, List<(String, double)> itens) {
+  final noCartao = <String, double>{};
+  for (final (c, v) in itens) {
+    noCartao[c] = (noCartao[c] ?? 0) + v;
+  }
+  List<(String, double)> ordenar(Map<String, double> m) => [
+        for (final x in m.entries)
+          if (x.value > .005) (x.key, (x.value * 100).round() / 100)
+      ]..sort((a, b) => b.$2.compareTo(a.$2));
+  if (noCartao.isEmpty) return (ordenar(porCategoria), const []);
+  final junto = {
+    for (final x in porCategoria.entries)
+      if (x.key != _cartaoNome) x.key: x.value - (noCartao[x.key] ?? 0)
+  };
+  final avulso = (porCategoria[_cartaoNome] ?? 0) - (noCartao[_cartaoNome] ?? 0); // pagamento de outro cartão
+  junto[_cartaoNome] = noCartao.values.fold(0.0, (a, v) => a + v) + avulso;
+  return (ordenar(junto), ordenar({...noCartao, if (avulso > .005) semFatura: avulso}));
+}
+
+/// No máximo 8 fatias (a última é "Demais"), sem nunca esconder a fatia [destaque] dentro dela.
+List<(String, double)> fatiasDaRosca(List<(String, double)> itens, [String? destaque]) {
+  if (itens.length <= 8) return itens;
+  final lista = [...itens];
+  final i = lista.indexWhere((e) => e.$1 == destaque);
+  if (i >= 7) lista.insert(6, lista.removeAt(i));
+  return [...lista.take(7), ('Demais', lista.skip(7).fold(0.0, (a, e) => a + e.$2))];
 }
 
 /// "novo", "zerou", % ou a diferença em reais quando o % fica absurdo.

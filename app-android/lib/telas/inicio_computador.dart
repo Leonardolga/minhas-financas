@@ -31,7 +31,7 @@ class _Dados {
   late List<LinhaOrcamento> orcamento;
   late List<Cobranca> cobrancas;
   late List<FaturaSalva> faturas;
-  Map<int, DateTime> pagasAntes = {};
+  List<(FaturaSalva, double, String)> quadroFatura = [];
   late List<Meta> metas;
   late Map<String, (double, double)> porConta;
   (double, double, double)? investimentos;
@@ -59,7 +59,7 @@ Future<_Dados> _carregar(Estado e) async {
   d.saldo = saldoDoMes(tudo, e.ano, e.mes, contasBanco);
   d.guardado = guardado(tudo, e.ano, e.mes);
   d.faturas = await b.faturas(ano: e.ano, mes: e.mes);
-  d.pagasAntes = await b.pagasAntes(e.ano, e.mes);
+  d.quadroFatura = await b.quadroDaFatura(e.ano, e.mes);
   d.metas = await b.metas();
   d.porConta = await b.porConta(e.ano, e.mes);
   d.investimentos = await b.resumoInvestimentos(e.ano, e.mes);
@@ -356,12 +356,13 @@ class InicioComputador extends StatelessWidget {
                 TextSpan(text: resto),
               ]))),
       ], botao: 'Ver todos os avisos', destino: 'avisos'),
-      if (d.faturas.isNotEmpty || r.cartao != 0)
+      if (d.faturas.isNotEmpty || d.quadroFatura.isNotEmpty || r.cartao != 0)
         quadro('💳 Fatura do cartão', [
-          for (final x in d.faturas) linha('${x.nome} · vence ${dataCurta(x.vencimento)} · ${referenteA(x.vencimento)}', brl(x.total)),
-          for (final dia in d.pagasAntes.values)
-            linha('Paga em ${dataCurta(dia)}: contada em ${meses[dia.month - 1].toLowerCase()}, não neste mês', ''),
-          if (d.faturas.isEmpty) linha('Já somada nas categorias', brl(r.cartao)),
+          for (final (x, gasto, nota) in d.quadroFatura) ...[
+            linha('${x.nome} · vence ${dataCurta(x.vencimento)} · ${referenteA(x.vencimento)}', brl(gasto)),
+            if (nota.isNotEmpty) linha(nota, ''),
+          ],
+          if (d.quadroFatura.isEmpty) linha('Já somada nas categorias', brl(r.cartao)),
         ], botao: 'Ver a fatura', destino: 'cartao'),
       if (d.investimentos case (final aplicado, final resgatado, final liquido))
         quadro('📈 Investimentos',

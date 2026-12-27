@@ -122,6 +122,17 @@ bool pagamentoCoberto(String descricao, double valor, List<FaturaSalva> faturas)
   return citados.isEmpty || faturas.any((f) => citados.contains(f.banco));
 }
 
+/// O recado da aba do cartão: em que mês os gastos das [faturas] faturas mostradas entraram. [antes]: as pagas num mês
+/// anterior ao do vencimento (pagasAntes).
+String notaDoCartao(int faturas, Map<int, DateTime> antes) {
+  const fim = 'Aqui você vê o que tem dentro da fatura.';
+  if (antes.isEmpty) return 'Estes gastos já entram no total do mês, cada um na sua categoria. $fim';
+  final dia = antes.values.first;
+  final todas = antes.length == faturas;
+  return 'Paga em ${dataCurta(dia)}, antes do mês do vencimento: ${todas ? 'estes gastos contaram' : 'parte destes gastos contou'} '
+      'em ${meses[dia.month - 1].toLowerCase()}, não neste mês. $fim';
+}
+
 /// Dia em que as compras da fatura entram nas contas: o do vencimento; paga num mês anterior, o do pagamento.
 DateTime contaEm(DateTime vencimento, DateTime? pago) =>
     pago != null && pago.year * 12 + pago.month < vencimento.year * 12 + vencimento.month ? pago : vencimento;
@@ -1903,6 +1914,25 @@ class Banco {
         if (f.vencimento.year == ano && f.vencimento.month == mes && contaEm(f.vencimento, datas[f.id]) != f.vencimento)
           f.id: datas[f.id]!
     };
+  }
+
+  /// O quadro "Fatura do cartão" do Início: (fatura, quanto foi gasto nela, recado). São as que vencem no mês e as que
+  /// vencem depois mas foram pagas nele. O valor é o das compras: o boleto pode ser zero se foi paga antes de fechar.
+  Future<List<(FaturaSalva, double, String)>> quadroDaFatura(int ano, int mes) async {
+    final (todas, datas) = await _faturasEPagamentos();
+    final r = <(FaturaSalva, double, String)>[];
+    for (final f in todas) {
+      final conta = contaEm(f.vencimento, datas[f.id]);
+      final vence = f.vencimento.year == ano && f.vencimento.month == mes;
+      final contaAqui = conta.year == ano && conta.month == mes;
+      if (!vence && !contaAqui) continue;
+      final gasto = (await itensFatura(f.id)).fold(0.0, (a, i) => a + i.valor);
+      final nota = conta == f.vencimento
+          ? ''
+          : 'Paga em ${dataCurta(conta)}: ${contaAqui ? 'contada neste mês' : 'contada em ${meses[conta.month - 1].toLowerCase()}, não neste mês'}';
+      r.add((f, gasto, nota));
+    }
+    return r..sort((a, b) => a.$1.vencimento.compareTo(b.$1.vencimento));
   }
 
   /// As faturas do mês como o mês futuro as recebe (nome, vencimento, valor). A já paga num mês anterior entra

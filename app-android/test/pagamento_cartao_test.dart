@@ -50,4 +50,32 @@ void main() {
     ]);
     expect(datas, {1: DateTime(2026, 11, 25)});
   });
+
+  test('quadro do Início: mostra o que foi gasto na fatura, mesmo com boleto zerado ou paga adiantada', () async {
+    final b = await novoBanco();
+    final s = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    Fatura f(DateTime venc, double boleto, DateTime compra, double v) => Fatura('Itaú', '1111', venc,
+        venc, boleto, v, itens: [ItemFatura(compra, 'MERCADO', v)]);
+    await b.salvarFatura(f(DateTime(2026, 11, 1), 0, DateTime(2026, 10, 10), 80), [s['Mercado']!]);
+    await b.salvarFatura(f(DateTime(2026, 12, 1), 150, DateTime(2026, 11, 15), 150), [s['Mercado']!]);
+    await b.salvarLancamento(Lancamento(data: DateTime(2026, 11, 25), descricao: 'FATURA PAGA ITAU', valor: 150,
+        tipo: 'saida', categoriaId: s['Cartão de crédito']!));
+    final nov = await b.quadroDaFatura(2026, 11);
+    expect([for (final (fat, gasto, nota) in nov) (fat.vencimento, gasto, nota)], [
+      (DateTime(2026, 11, 1), 80.0, ''),
+      (DateTime(2026, 12, 1), 150.0, 'Paga em 25/11: contada neste mês'),
+    ]);
+    final dez = await b.quadroDaFatura(2026, 12);
+    expect([for (final (_, gasto, nota) in dez) (gasto, nota)],
+        [(150.0, 'Paga em 25/11: contada em novembro, não neste mês')]);
+  });
+
+  test('o recado da aba do cartão diz em que mês contou', () {
+    expect(
+        notaDoCartao(1, {1: DateTime(2026, 11, 25)}),
+        'Paga em 25/11, antes do mês do vencimento: estes gastos contaram em novembro, não neste mês. '
+        'Aqui você vê o que tem dentro da fatura.');
+    expect(notaDoCartao(1, const {}),
+        'Estes gastos já entram no total do mês, cada um na sua categoria. Aqui você vê o que tem dentro da fatura.');
+  });
 }

@@ -23,8 +23,9 @@ class _Dados {
   final List<LinhaOrcamento> orcamento;
   final Previsao? previsao;
   final List<(String, List<(int, double)>)> saldos;
+  final Map<int, DateTime> pagasAntes;
   const _Dados(
-      this.h, this.lancs, this.contas, this.faturas, this.itens, this.orcamento, this.previsao, this.saldos);
+      this.h, this.lancs, this.contas, this.faturas, this.itens, this.orcamento, this.previsao, this.saldos, this.pagasAntes);
 }
 
 class GraficosComputador extends StatefulWidget {
@@ -55,6 +56,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
       await b.orcamento(e.ano, e.mes),
       insights.previsao,
       await saldoDasContas(b, e.ano, e.mes, contaId: e.contaId),
+      await b.pagasAntes(e.ano, e.mes),
     );
   }
 
@@ -536,8 +538,11 @@ class _GraficosComputadorState extends State<GraficosComputador> {
     final gastoAnt = anteriores.isEmpty ? null : soma(itensDe(anteriores));
     final boleto = faturas.fold(0.0, (a, f) => a + f.total);
     final parcelas = soma(itens.where((i) => i.parcela.isNotEmpty));
-    var nota = 'Estes gastos já entram no total do mês como "Cartão de crédito" (o pagamento da fatura no extrato). '
-        'Aqui você vê o que tem dentro dela.';
+    final ids = {for (final f in faturas) f.id};
+    var nota = notaDoCartao(faturas.length, {
+      for (final x in d.pagasAntes.entries)
+        if (ids.contains(x.key)) x.key: x.value
+    });
     if (boleto < gasto - .01) nota += ' O boleto ficou menor porque parte da fatura foi paga antes do fechamento.';
     final porCat = <String, double>{};
     for (final i in itens.where((i) => i.valor > 0)) {

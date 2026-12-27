@@ -178,3 +178,15 @@ def test_sincroniza_entre_dois_aparelhos_e_versao_antiga_nao_apaga(b, tmp_path):
     with b._conexao() as con:
         sincronia.sincronizar(con, levar_celular.cifrar(doc, "senha-teste"), "senha-teste")
     assert nomes(cp.listar(b)) == ["Internet"]
+
+
+def test_renomear_a_categoria_leva_junto_as_contas_a_pagar_e_o_que_foi_anotado(tmp_path):
+    b = Banco(tmp_path / "f.db")
+    b.criar_categoria("Minha Cat", "saida")
+    cid = next(c["id"] for c in b.listar_categorias() if c["nome"] == "Minha Cat")
+    conta = cp.salvar(b, "Internet", 100, date(2026, 6, 10), categoria="Minha Cat")
+    b.salvar_previsto(date(2026, 7, 5), "Conserto", 50, "saida", "Minha Cat")
+    b.renomear_categoria(cid, "Casa Nova")
+    cp.pagar(b, conta, "2026-06", date(2026, 6, 10), 100, "dinheiro")
+    assert [l["categoria"] for l in b.listar_lancamentos()] == ["Casa Nova"]
+    assert [p["categoria"] for p in b.listar_previstos()] == ["Casa Nova"]

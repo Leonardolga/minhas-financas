@@ -377,6 +377,16 @@ class Banco:
             con.execute("UPDATE config SET valor = ? WHERE chave = 'categorias_fixas'",
                         (json.dumps(nomes, ensure_ascii=False),))
 
+    def _renomear_nas_contas(self, con, antigo, novo):
+        """Contas a pagar e o que foi anotado no calendário guardam o nome da categoria."""
+        con.execute("UPDATE previstos SET categoria = ? WHERE categoria = ?", (novo, antigo))
+        for chave, valor in list(con.execute("SELECT chave, valor FROM config WHERE chave GLOB 'pagar_*'")):
+            conta = json.loads(valor)
+            if conta.get("categoria") == antigo:
+                conta["categoria"] = novo
+                con.execute("UPDATE config SET valor = ? WHERE chave = ?",
+                            (json.dumps(conta, ensure_ascii=False, sort_keys=True), chave))
+
     def _migrar_v13(self, con):
         """Contas (um banco/conta por extrato), conta de cada lançamento e par das transferências entre contas."""
         con.execute("CREATE TABLE IF NOT EXISTS contas (id INTEGER PRIMARY KEY, nome TEXT UNIQUE NOT NULL,"
@@ -1393,6 +1403,7 @@ class Banco:
                 raise ValueError(f"A categoria '{novo_nome}' já existe.")
             if antigo and antigo[0] != novo_nome:
                 self._renomear_nas_fixas(con, antigo[0], novo_nome)
+                self._renomear_nas_contas(con, antigo[0], novo_nome)
 
     def excluir_categoria(self, categoria_id):
         with self._conexao() as con:

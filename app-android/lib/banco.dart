@@ -2342,6 +2342,14 @@ class Banco {
   Future<void> salvarMeta(Meta m) async {
     if (m.nome.trim().isEmpty) throw ArgumentError('Dê um nome para a meta.');
     if (m.alvo <= 0) throw ArgumentError('O valor da meta precisa ser maior que zero.');
+    // só ao criar ou trocar o nome: repetidas que já existiam continuam podendo ser mexidas
+    final outras = await db.query('metas', columns: ['id', 'nome']);
+    final mesmoDeAntes = outras.any((r) => r['id'] == m.id && normalizar(r['nome'] as String) == normalizar(m.nome.trim()));
+    for (final r in mesmoDeAntes ? const <Map<String, Object?>>[] : outras) {
+      if (r['id'] != m.id && normalizar(r['nome'] as String) == normalizar(m.nome.trim())) {
+        throw ArgumentError("A meta '${r['nome']}' já existe. Escolha outro nome.");
+      }
+    }
     final dados = {
       'nome': m.nome.trim(),
       'alvo': m.alvo,

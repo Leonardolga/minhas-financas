@@ -283,7 +283,10 @@ String bancoDoOfx(String texto, [String padrao = 'OFX']) {
   return padrao;
 }
 
-DateTime _ymd(String s) => DateTime(int.parse(s.substring(0, 4)), int.parse(s.substring(4, 6)), int.parse(s.substring(6, 8)));
+DateTime? _ymd(String s) {
+  final m = RegExp(r'^(\d{4})(\d{2})(\d{2})').firstMatch(s);
+  return m == null ? null : _dia(int.parse(m[1]!), int.parse(m[2]!), int.parse(m[3]!));
+}
 
 // linha de saldo ou de total do extrato: só a expressão inteira, para não engolir loja ("TOTALPASS", "SALDO LIVRE")
 final _reResumo = RegExp(r'^(S A L D O|SALDO|TOTAL)'
@@ -296,6 +299,7 @@ bool linhaDeResumo(String descricao) => _reResumo.hasMatch(normalizar(descricao)
 Extrato lerOfx(String texto) {
   final banco = bancoDoOfx(texto);
   final transacoes = <Transacao>[];
+  final ignoradas = <String>[];
   final blocos = RegExp(r'<STMTTRN>([\s\S]*?)(?:</STMTTRN>|(?=<STMTTRN>)|</BANKTRANLIST>)', caseSensitive: false)
       .allMatches(texto);
   for (final b in blocos) {
@@ -306,11 +310,14 @@ Extrato lerOfx(String texto) {
     }
 
     final dt = campo('DTPOSTED'), val = campo('TRNAMT');
-    if (dt.length < 8 || val.isEmpty) continue;
-    var valor = val.contains(',') && val.contains('.')
-        ? valorFlex(val)
-        : double.tryParse(val.replaceAll(' ', '').replaceAll(',', '.'));
-    if (valor == null) continue;
+    final dia = _ymd(dt);
+    var valor = valorFlex(val);
+    if (dia == null || valor == null) {
+      if (dt.isNotEmpty || val.isNotEmpty) {
+        ignoradas.add(linhaIgnorada([dt, campo('MEMO').isEmpty ? campo('NAME') : campo('MEMO'), val]));
+      }
+      continue;
+    }
     if (valor > 0 && _tiposSaida.contains(campo('TRNTYPE').toUpperCase())) valor = -valor;
     final memo = campo('MEMO'), nome = campo('NAME');
     String desc;
@@ -323,7 +330,7 @@ Extrato lerOfx(String texto) {
     } else {
       desc = '$memo $nome';
     }
-    if (valor != 0) transacoes.add(Transacao(_ymd(dt), desc.isEmpty ? 'Sem descrição' : desc, valor));
+    if (valor != 0) transacoes.add(Transacao(dia, desc.isEmpty ? 'Sem descrição' : desc, valor));
   }
   final fim = RegExp(r'<DTEND>(\d{8})', caseSensitive: false).firstMatch(texto);
   final periodoFim = fim == null ? null : _ymd(fim.group(1)!);
@@ -337,11 +344,12 @@ Extrato lerOfx(String texto) {
     final v = RegExp(r'<BALAMT>\s*([-\d.,]+)', caseSensitive: false).firstMatch(bal.group(1)!);
     final d = RegExp(r'<DTASOF>\s*(\d{8})', caseSensitive: false).firstMatch(bal.group(1)!);
     if (v != null) {
-      saldo = double.tryParse(v.group(1)!.replaceAll(',', '.'));
-      saldoData = d != null ? _ymd(d.group(1)!) : periodoFim;
+      saldo = valorFlex(v.group(1)!);
+      saldoData = (d == null ? null : _ymd(d.group(1)!)) ?? periodoFim;
     }
   }
-  return Extrato(banco, transacoes, periodoFim: periodoFim, numero: numero, saldo: saldo, saldoData: saldoData);
+  return Extrato(banco, transacoes,
+      periodoFim: periodoFim, numero: numero, saldo: saldo, saldoData: saldoData, ignoradas: ignoradas);
 }
 
 // ------------------------------------------------------------------ CSV com formato conhecido de outros bancos
@@ -402,22 +410,43 @@ String? bancoFaturaCsv(String texto) {
 }
 
 /// Linhas de dados (depois dos títulos) e o acesso por nome de coluna.
-(List<List<String>>, int Function(String)) linhasDoCsv(String texto, (String, List<String>) formato) {
+/// Devolve também as linhas curtas demais que têm número (para avisar).
+(List<List<String>>, int Function(String), List<String>) linhasDoCsv(String texto, (String, List<String>) formato) {
   final linhas = _linhasCsv(texto, formato.$1);
   final (i, col) = acharCabecalho(linhas, formato.$2)!;
-  return ([for (final l in linhas.skip(i + 1)) if (l.length >= col.length) l], (String n) => col[normalizar(n)]!);
+  final maior = col.values.reduce((a, b) => a > b ? a : b);
+  final boas = <List<String>>[];
+  final curtas = <String>[];
+  for (final l in linhas.skip(i + 1)) {
+    if (l.length > maior) {
+      boas.add(l);
+    } else if (l.any(RegExp(r'\d').hasMatch)) {
+      curtas.add(linhaIgnorada(l));
+    }
+  }
+  return (boas, (String n) => col[normalizar(n)]!, curtas);
 }
 
 String _espacos(String s) => s.replaceAll(RegExp(r'\s+'), ' ').trim();
 
 Extrato lerCsvConhecido(String texto, String banco) {
-  final (linhas, c) = linhasDoCsv(texto, cabecalhosCsv[banco]!);
+  final (linhas, c, ignoradas) = linhasDoCsv(texto, cabecalhosCsv[banco]!);
   final transacoes = <Transacao>[];
   final saldos = <(DateTime, double)>[];
   for (final l in linhas) {
     DateTime? d;
     double? v, s;
     String desc;
+    final (colData, colValores) = switch (banco) {
+      'Inter' => ('Data Lançamento', ['Valor']),
+      'C6 Bank' => ('Data Lançamento', ['Entrada(R\$)', 'Saída(R\$)']),
+      'Mercado Pago' => ('RELEASE_DATE', ['TRANSACTION_NET_AMOUNT']),
+      _ => ('Data', ['Valor']),
+    };
+    if (linhaIlegivel(dataFlex(l[c(colData)]), [for (final x in colValores) l[c(x)]])) {
+      ignoradas.add(linhaIgnorada(l));
+      continue;
+    }
     switch (banco) {
       case 'Inter':
         d = dataFlex(l[c('Data Lançamento')]);
@@ -445,7 +474,7 @@ Extrato lerCsvConhecido(String texto, String banco) {
     if (s != null) saldos.add((d, s));
   }
   final (saldo, data) = _saldoMaisRecente(saldos);
-  return Extrato(banco, transacoes, saldo: saldo, saldoData: data);
+  return Extrato(banco, transacoes, saldo: saldo, saldoData: data, ignoradas: ignoradas);
 }
 
 // ------------------------------------------------------------------ CSV
@@ -487,17 +516,41 @@ List<List<String>> lerCsv(String texto, String sep) {
   return linhas;
 }
 
+/// A data só se existir no calendário (o DateTime passa 30/02 para março).
+DateTime? _dia(int a, int m, int d) {
+  final r = DateTime(a, m, d);
+  return r.year == a && r.month == m && r.day == d ? r : null;
+}
+
+/// Como a linha que ficou de fora aparece no aviso.
+String linhaIgnorada(Iterable<String> partes) {
+  final t = partes.map((p) => p.trim()).where((p) => p.isNotEmpty).join(' ');
+  return t.length > 80 ? t.substring(0, 80) : t;
+}
+
+/// Parcela e boleto podem estar alguns anos à frente.
+bool dataPossivel(DateTime d) => d.year >= 2000 && d.year <= DateTime.now().year + 6;
+
+/// Acima disso é leitura errada (dois campos grudados), não um lançamento de casa.
+const valorMaximo = 1e8;
+
+/// Linha com cara de lançamento (número onde vai o valor, ou data com valor escrito) que não deu para ler.
+bool linhaIlegivel(DateTime? data, Iterable<String> valores) {
+  final v = valores.map((x) => x.trim()).where((x) => x.isNotEmpty).toList();
+  if (v.any(RegExp(r'\d').hasMatch)) return data == null || v.every((x) => valorFlex(x) == null);
+  return data != null && v.isNotEmpty;
+}
+
 DateTime? dataFlex(String txt) {
   final t = txt.trim();
   var m = RegExp(r'^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{2,4})').firstMatch(t);
   if (m != null) {
     var a = int.parse(m.group(3)!);
     if (a < 100) a += 2000;
-    final d = DateTime(a, int.parse(m.group(2)!), int.parse(m.group(1)!));
-    return d.month == int.parse(m.group(2)!) ? d : null;
+    return _dia(a, int.parse(m.group(2)!), int.parse(m.group(1)!));
   }
   m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(t);
-  if (m != null) return DateTime(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
+  if (m != null) return _dia(int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
   return null;
 }
 
@@ -507,6 +560,9 @@ double? valorFlex(String txt) {
   t = t.replaceAll('\u2212', '-').replaceAll('\u2013', '-'); // sinal de menos "bonito" de alguns bancos
   if (t.isEmpty) return null;
   final neg = t.startsWith('-') || t.endsWith('-') || t.endsWith('D') || (t.startsWith('(') && t.endsWith(')'));
+  // só moeda, sinal, parênteses e D/C em volta: letra ou aspas no meio não viram outro número
+  t = t.replaceFirstMapped(RegExp(r'^(\+|-|\()?(BRL|US\$|\$)?'), (m) => m[1] ?? '').replaceFirst(RegExp(r'BRL$'), '');
+  if (!RegExp(r'^[+\-(]{0,2}[\d.,]+[)\-]?[CD]?-?\)?$').hasMatch(t)) return null;
   t = t.replaceAll(RegExp(r'[^\d.,]'), '');
   if (!RegExp(r'\d').hasMatch(t)) return null;
   if (t.contains(',') && t.contains('.')) {
@@ -599,7 +655,6 @@ Extrato _lerTabela(String nome, List<List<String>> linhas, Map<String, Map<Strin
   final idx = {for (final e in mapa.entries) if (colunas.contains(e.value)) e.key: colunas.indexOf(e.value)};
   final ts = <Transacao>[];
   final ignoradas = <String>[];
-  final digito = RegExp(r'\d');
   for (final l in corpo) {
     final d = dataFlex(l[idx['data']!]);
     final desc = l[idx['descricao']!].replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -608,10 +663,8 @@ Extrato _lerTabela(String nome, List<List<String>> linhas, Map<String, Map<Strin
       for (final p in ['valor', 'credito', 'debito'])
         if (idx.containsKey(p) && l[idx[p]!].trim().isNotEmpty) l[idx[p]!].trim()
     ];
-    final temNumero = valores.any(digito.hasMatch);
-    if (temNumero && (d == null || valores.every((v) => valorFlex(v) == null)) ||
-        d != null && valores.isNotEmpty && !temNumero) {
-      ignoradas.add([l[idx['data']!].trim(), desc, ...valores].where((x) => x.isNotEmpty).join(' '));
+    if (linhaIlegivel(d, valores) || (d != null && desc.isEmpty && valores.any((v) => (valorFlex(v) ?? 0) != 0))) {
+      ignoradas.add(linhaIgnorada([l[idx['data']!], desc, ...valores]));
     }
     if (d == null || desc.isEmpty) continue;
     double? v;
@@ -638,26 +691,32 @@ Extrato _lerTabela(String nome, List<List<String>> linhas, Map<String, Map<Strin
 
 Extrato lerNubankCsv(String texto) {
   final linhas = lerCsv(texto, ',').where((l) => l.any((c) => c.isNotEmpty)).toList();
-  final cab = linhas.first.map((c) => c.toLowerCase().trim()).toList();
+  final cab = linhas.first.map((c) => c.replaceAll('\uFEFF', '').toLowerCase().trim()).toList();
+  final conta = cab.contains('descrição') || cab.contains('descricao'); // conta: Data,Valor,Identificador,Descrição
   final ts = <Transacao>[];
+  final ignoradas = <String>[];
   for (final l in linhas.skip(1)) {
-    final m = {for (var i = 0; i < cab.length && i < l.length; i++) cab[i]: l[i]};
-    if (m.containsKey('descrição') || m.containsKey('descricao')) {
-      final p = m['data']!.split('/');
-      final v = double.parse(m['valor']!);
-      if (v != 0) {
-        ts.add(Transacao(DateTime(int.parse(p[2]), int.parse(p[1]), int.parse(p[0])), m['descrição'] ?? m['descricao']!, v));
-      }
-    } else {
-      final v = -double.parse(m['amount']!);
-      if (v != 0) ts.add(Transacao(DateTime.parse(m['date']!), m['title']!, v));
+    final m = {for (var i = 0; i < cab.length && i < l.length; i++) cab[i]: l[i].trim()};
+    final dt = m[conta ? 'data' : 'date'] ?? '', val = m[conta ? 'valor' : 'amount'] ?? '';
+    final d = dataFlex(dt);
+    var v = valorFlex(val);
+    if (linhaIlegivel(d, [val])) {
+      ignoradas.add(linhaIgnorada(l));
+      continue;
     }
+    if (d == null || v == null || v == 0) continue;
+    var desc = (conta ? m['descrição'] ?? m['descricao'] : m['title']) ?? '';
+    if (desc.isEmpty) desc = 'Sem descrição';
+    if (!conta) v = -v; // cartão: valor positivo = compra
+    ts.add(Transacao(d, desc, v));
   }
-  return Extrato('Nubank', ts);
+  if (ts.isEmpty && ignoradas.isNotEmpty) {
+    throw const FormatException('Não deu para ler nenhuma linha deste arquivo. Baixe de novo no app do banco.');
+  }
+  return Extrato('Nubank', ts, ignoradas: ignoradas);
 }
 
-/// Lê o extrato pelo nome e conteúdo do arquivo.
-Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String, String>> formatos = const {}]) async {
+Future<Extrato> _lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String, String>> formatos = const {}]) async {
   final ext = nome.contains('.') ? nome.substring(nome.lastIndexOf('.')).toLowerCase() : '';
   if (ext == '.pdf') {
     final paginas = await lerPdf(bytes, espacosSemLargura: true);
@@ -686,6 +745,27 @@ Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String
   final banco = bancoDoCsv(texto);
   if (banco != null) return lerCsvConhecido(texto, banco);
   return lerPlanilha(nome, texto, formatos);
+}
+
+/// Lê o extrato pelo nome e conteúdo do arquivo.
+Future<Extrato> lerExtrato(String nome, Uint8List bytes, [Map<String, Map<String, String>> formatos = const {}]) async {
+  final e = await _lerExtrato(nome, bytes, formatos);
+  bool ruim(Transacao t) => !dataPossivel(t.data) || t.valor.abs() >= valorMaximo;
+  final ruins = e.transacoes.where(ruim).toList();
+  if (ruins.isEmpty) return e;
+  return Extrato(e.banco, [for (final t in e.transacoes) if (!ruim(t)) t],
+      periodoFim: e.periodoFim,
+      valoresPoupanca: e.valoresPoupanca,
+      titular: e.titular,
+      numero: e.numero,
+      saldo: e.saldo,
+      saldoData: e.saldoData,
+      saldos: e.saldos,
+      ignoradas: [
+        ...e.ignoradas,
+        for (final t in ruins)
+          linhaIgnorada([t.data.toIso8601String().substring(0, 10), t.descricao, t.valor.toStringAsFixed(2)])
+      ]);
 }
 
 /// Identificador de cada transação, para não importar duas vezes.

@@ -346,7 +346,10 @@ const _semCategoria = {'Outras despesas', 'Outras receitas', 'PIX'};
                           ? (vl, a)
                           : (vr, z);
       if (v != null) {
-        doc[t]![c] = v;
+        // veio do extrato em um dos aparelhos: continua sendo do extrato (senão fica indo e voltando)
+        final doExtrato = t == 'lancamentos' &&
+            [vl, vr].any((x) => x != null && (x['importado'] == 1 || x['importado'] == true));
+        doc[t]![c] = doExtrato ? {...v, 'importado': 1} : v;
         if (q.isNotEmpty) quando[t]![c] = q;
       }
     }
@@ -497,13 +500,19 @@ Future<void> _aplicar(DatabaseExecutor db, _Local antes, Doc depois) async {
       'fixa': v['fixa'],
       'origem': v['origem'],
     };
-    if (linhas['lancamentos']![c] == null && v['importado'] == 1) {
+    final era = antes.doc['lancamentos']![c]?['importado'];
+    if (v['importado'] == 1 && (linhas['lancamentos']![c] == null || era != 1)) {
       // a chave de importação usa o número da conta neste aparelho: calcula de novo
       final valor = (v['valor'] as num).toDouble();
       final t = Transacao(
           DateTime.parse(v['data'] as String), v['descricao'] as String, v['tipo'] == 'entrada' ? valor : -valor);
-      final nova = chavesImportacao(List.filled((chave(c).last as int) + 1, t), contaId).last;
-      if ((await db.query('lancamentos', where: 'chave = ?', whereArgs: [nova])).isEmpty) colunas['chave'] = nova;
+      final n = chave(c).last as int;
+      for (final nova in chavesImportacao(List.filled(n + 20, t), contaId).skip(n)) {
+        if ((await db.query('lancamentos', where: 'chave = ?', whereArgs: [nova])).isEmpty) {
+          colunas['chave'] = nova;
+          break;
+        }
+      }
     }
     await gravar('lancamentos', 'lancamentos', c, colunas);
   }

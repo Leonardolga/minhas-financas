@@ -999,7 +999,7 @@ class Banco:
         for r in regras:
             tipo = r.get("tipo", "saida")
             nome = maiuscula(r["categoria"].strip())
-            cid = next((c["id"] for c in self.listar_categorias(tipo) if c["nome"] == nome), None)
+            cid = self.achar_categoria(nome, tipo)
             if cid is None:
                 cid = self.criar_categoria(nome, tipo, r.get("icone"))
             self.criar_regra(r["padrao"], cid)
@@ -1390,6 +1390,12 @@ class Banco:
         for cid, outro in con.execute("SELECT id, nome FROM categorias WHERE tipo = ?", (tipo,)).fetchall():
             if cid != ignorar and normalizar_texto(outro) == normalizar_texto(nome):
                 raise ValueError(f"A categoria '{outro}' já existe.")
+
+    def achar_categoria(self, nome, tipo):
+        """id da categoria com esse nome, sem ligar para maiúsculas e acentos (None se não há)."""
+        from importador import normalizar_texto
+        alvo = normalizar_texto(nome)
+        return next((c["id"] for c in self.listar_categorias(tipo) if normalizar_texto(c["nome"]) == alvo), None)
 
     def criar_categoria(self, nome, tipo, icone=None):
         nome = maiuscula(nome.strip())

@@ -492,8 +492,7 @@ CRIAR_CATEGORIA = "➕ Criar categoria nova"
 def criar_ou_achar_categoria(b, nome, tipo, icone=None):
     """id da categoria com esse nome (se já existe) ou da que acabou de ser criada."""
     nome = maiuscula(nome.strip())
-    igual = next((c["id"] for c in b.listar_categorias(tipo) if c["nome"].lower() == nome.lower()), None)
-    return igual or b.criar_categoria(nome, tipo, icone)
+    return b.achar_categoria(nome, tipo) or b.criar_categoria(nome, tipo, icone)
 
 
 @st.dialog("Criar categoria nova")

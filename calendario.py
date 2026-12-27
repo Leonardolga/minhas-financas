@@ -107,6 +107,23 @@ def sem_repetidas(itens, contas, campo="nome"):
     return resto, fora
 
 
+def sem_anotadas(itens, anotados, dia=lambda r: r["dia"]):
+    """Tira do que "costuma se repetir" o que a pessoa anotou no calendário com outro nome: mesmo valor, em dias
+    próximos. Devolve (o que sobrou, o que saiu, [{id, nome, com, valor}] para ela poder separar)."""
+    resto, fora, juntadas = list(itens), [], []
+    for x in anotados:
+        if x.get("conta_pagar") or x.get("separado") or x.get("esperado"):
+            continue
+        iguais = [i for i, r in enumerate(resto) if r["tipo"] == x["tipo"] and abs(dia(r) - _data(x).day) <= 3
+                  and abs(float(r["valor"]) - float(x["valor"])) < 0.01]
+        if iguais:
+            r = resto.pop(min(iguais, key=lambda i: abs(dia(resto[i]) - _data(x).day)))
+            fora.append(r)
+            juntadas.append({"id": x.get("id"), "nome": x["descricao"], "valor": round(float(x["valor"]), 2),
+                             "com": r.get("nome") or r.get("descricao")})
+    return resto, fora, juntadas
+
+
 def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), ajustes=None, mudancas=()):
     """O que ainda falta sair no mês corrente, uma conta por linha, para a pessoa conferir: o que se repete e
     ainda não veio (inclusive o cartão) e o que ela mesma anotou. `ajustes` = {"tirados": [chave],
@@ -135,7 +152,10 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
 
     contas_do_mes = [x for x in previstos if x.get("conta_pagar")
                      and (_data(x).year, _data(x).month) == (ano, mes)]
-    for r in sem_repetidas(p["recorrentes"], contas_do_mes)[0]:
+    a_mostrar = [x for x in previstos if x["tipo"] == "saida" and (_data(x).year, _data(x).month) == (ano, mes)
+                 and _data(x).day >= ultimo - FOLGA]
+    esperadas, _, juntadas = sem_anotadas(sem_repetidas(p["recorrentes"], contas_do_mes)[0], a_mostrar)
+    for r in esperadas:
         if r["tipo"] != "saida" or r["grupo"] == "poupanca":
             continue
         if feitos.get(r["chave"], 0) > 0:
@@ -181,7 +201,7 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
         item(f"previsto|{x['id']}", x["descricao"], x["valor"], d.day, x.get("categoria") or "", x["id"])
     itens.sort(key=lambda i: (i["dia"], -i["valor"]))
     dias = calendar.monthrange(ano, mes)[1]
-    return {"itens": itens, "total": round(sum(i["valor"] for i in itens if i["marcado"]), 2),
+    return {"itens": itens, "juntadas": juntadas, "total": round(sum(i["valor"] for i in itens if i["marcado"]), 2),
             "dia_a_dia": round(p["dia_a_dia"] * (dias - ultimo) / dias, 2), "ultimo": ultimo}
 
 
@@ -342,6 +362,9 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
     prev_dia = {}
     contas_do_mes = [p for p in previstos if p.get("conta_pagar")]
     esperados = sem_repetidas(esperados, contas_do_mes, "descricao")[0]
+    anotados_mes = [p for p in previstos if (_data(p).year, _data(p).month) == (ano, mes)
+                    and (hoje is None or _data(p) > hoje)]
+    esperados = sem_anotadas(esperados, anotados_mes, lambda r: _data(r).day)[0]
     for p in [p for p in previstos if not p.get("paga")] + [dict(e, esperado=True) for e in esperados]:
         d = _data(p)
         if d.year == ano and d.month == mes and (hoje is None or d > hoje):
@@ -617,7 +640,10 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
                      if p.get("conta_pagar") and (_data(p).year, _data(p).month) == (ano, mes)]
     recorrentes, repetidas = sem_repetidas(recorrentes, do_mes_contas)
     sugestoes, repetidas_sug = sem_repetidas(sugestoes, do_mes_contas)
-    ja_contadas = sum(r["valor"] for r in repetidas + repetidas_sug + tiradas + tiradas_sug if r["tipo"] == "saida")
+    anotados_mes = [p for p in previstos if (_data(p).year, _data(p).month) == (ano, mes) and not p.get("paga")]
+    recorrentes, anotadas, juntadas = sem_anotadas(recorrentes, anotados_mes)
+    ja_contadas = sum(r["valor"] for r in repetidas + repetidas_sug + tiradas + tiradas_sug + anotadas
+                      if r["tipo"] == "saida")
 
     # compra grande que não se repete (um conserto, uma entrada de algo) não é "dia a dia": fica de fora
     valores = [float(l["valor"]) for l in soltas_saida]
@@ -673,7 +699,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     return {
         "grandes": [{"data": _data(l), "nome": nome_exibicao(l["descricao"]), "valor": float(l["valor"])}
                     for l in grandes],
-        "ano": ano, "mes": mes, "base": com_dados, "dias": dias, "recorrentes": recorrentes, "sugestoes": sugestoes,
+        "ano": ano, "mes": mes, "base": com_dados, "dias": dias, "juntadas": juntadas, "recorrentes": recorrentes, "sugestoes": sugestoes,
         "entradas": entradas, "fixas": soma("fixa"), "variaveis_recorrentes": var_recorrente,
         "dia_a_dia": round(dia_a_dia, 2), "variaveis": round(var_recorrente + dia_a_dia, 2),
         "poupanca": soma("poupanca"), "previstos": prev, "previstos_saidas": prev_sai,
@@ -723,7 +749,7 @@ def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
     contas.sort(key=ordem)
     total_e = round(sum(x["valor"] for x in entradas), 2)
     total_c = round(sum(x["valor"] for x in contas), 2)
-    return {"entradas": entradas, "contas": contas, "total_entradas": total_e, "total_contas": total_c,
+    return {"juntadas": (p or {}).get("juntadas", []), "entradas": entradas, "contas": contas, "total_entradas": total_e, "total_contas": total_c,
             "sobra": round(total_e - total_c, 2), "dia_a_dia": (p or {}).get("dia_a_dia", 0.0),
             "base": (p or {}).get("base", [])}
 

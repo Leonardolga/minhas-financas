@@ -83,3 +83,27 @@ def ja_no_app(novos, existentes, exatas, so_pelo_nome=True):
                 if i not in exatas:
                     achados.add(i)
     return achados
+
+
+# ---------- antes de contar em dobro ----------
+def _parcela(i):
+    return str(i.get("parcela") or "").strip()
+
+
+def mesma_fatura(novos, outros):
+    """As duas listas de compras são quase a mesma fatura? (PDF e CSV da mesma fatura dão nomes e vencimentos
+    diferentes, mas os dias e valores das compras batem.) Parcelas de números diferentes não são a mesma compra."""
+    if not novos or not outros:
+        return False
+    livres = {}
+    for i in outros:
+        livres.setdefault((str(i["data"])[:10], round(float(i["valor"]), 2)), []).append(_parcela(i))
+    comuns = 0
+    for i in novos:
+        parcelas = livres.get((str(i["data"])[:10], round(float(i["valor"]), 2)), [])
+        p = _parcela(i)
+        achada = next((x for x in parcelas if x == p or not x or not p), None)
+        if achada is not None:
+            parcelas.remove(achada)
+            comuns += 1
+    return comuns * 5 >= min(len(novos), len(outros)) * 3  # 60%

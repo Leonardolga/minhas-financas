@@ -142,6 +142,8 @@ PAGINAS = {
         "Clique numa linha da tabela para ver os lançamentos daquela categoria.",
         "A aba **💳 Cartão de crédito** mostra o que tem dentro da fatura (precisa importar a fatura). "
         "Com mais de um cartão, escolha **Todos** ou um cartão só no filtro **Cartão**.",
+        "Em **Para onde foi o dinheiro**, o cartão começa numa fatia só: use **Ver o que tem no cartão** para "
+        "abrir as categorias dele, ou **Por categoria** para somar cada compra na categoria dela.",
         "A aba **🏦 Contas bancárias** separa cada conta: o que entrou, saiu e sobrou, o saldo e no que foi "
         "gasto. Em **Todas lado a lado** você compara as contas.",
         "**Ritmo do mês**: se a linha azul passa da cinza, você está gastando mais rápido que o normal.",

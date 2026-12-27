@@ -90,6 +90,31 @@ def com_faturas(lancamentos, faturas, itens_fatura):
     return saida
 
 
+SEM_FATURA = "Pagamento sem fatura importada"
+
+
+def cartao_junto(por_categoria, itens):
+    """A visão "cartão junto" do gráfico do mês. por_categoria: {categoria: gasto}, já com as compras do cartão em cada
+    categoria; itens: [(categoria, valor)] das compras de fatura do mês. Devolve (junto, dentro), do maior para o menor:
+    junto tem o cartão numa fatia só; dentro é o que há nela (vazio quando o mês não tem fatura)."""
+    no_cartao = {}
+    for categoria, valor in itens:
+        no_cartao[categoria] = no_cartao.get(categoria, 0.0) + float(valor)
+
+    def ordenar(valores):
+        return sorted(((c, round(float(v), 2)) for c, v in valores.items() if v > 0.005), key=lambda x: -x[1])
+
+    if not no_cartao:
+        return ordenar(por_categoria), []
+    junto = {c: float(v) - no_cartao.get(c, 0.0) for c, v in por_categoria.items() if c != CARTAO}
+    avulso = float(por_categoria.get(CARTAO, 0.0)) - no_cartao.get(CARTAO, 0.0)  # pagamento de outro cartão
+    junto[CARTAO] = sum(no_cartao.values()) + avulso
+    dentro = dict(no_cartao)
+    if avulso > 0.005:
+        dentro[SEM_FATURA] = avulso
+    return ordenar(junto), ordenar(dentro)
+
+
 def para_dataframe(lancamentos):
     lancamentos = [l for l in lancamentos if not l.get("interna")]  # transferências entre contas próprias
     df = pd.DataFrame(lancamentos, columns=["data", "descricao", "valor", "tipo", "categoria", "forma", "pessoa"])

@@ -1729,6 +1729,8 @@ class Banco:
 
     def atualizar_lancamento(self, lancamento_id, data_, descricao, valor, tipo, categoria_id, pessoa=None,
                              conta_id=False, fixa="manter"):
+        import contas_pagar
+        antes = next((l for l in self.listar_lancamentos() if l["id"] == lancamento_id), None)
         with self._conexao() as con:
             self._validar(con, data_, descricao, valor, tipo, categoria_id)
             if conta_id is not False:  # False = não mexe; None = sem conta
@@ -1743,6 +1745,8 @@ class Banco:
             if pessoa is not None:
                 con.execute("UPDATE lancamentos SET pessoa = ? WHERE id = ?",
                             (pessoa.strip() or None, lancamento_id))
+        if antes:
+            contas_pagar.religar(self, antes, next(l for l in self.listar_lancamentos() if l["id"] == lancamento_id))
 
     def definir_fixa_lancamentos(self, ids, fixa):
         """A resposta de "Esse gasto é" para vários de uma vez (vazio = o app decide)."""

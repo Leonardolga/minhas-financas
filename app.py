@@ -3539,7 +3539,7 @@ def pagina_pagar():
         k = f"{o['id']}_{o['mes']}"
         c[0].markdown(f"{visual.rotulo(o['categoria'] or 'Outras despesas').split()[0]} **{digitado(o['nome'])}**")
         c[1].markdown(f"{o['vencimento']:%d/%m}")
-        c[2].markdown(brl(o["valor"]).replace("$", "\\$"))
+        c[2].markdown(brl(o["paga"]["valor"] if o["paga"] else o["valor"]).replace("$", "\\$"))
         c[3].markdown(o["parcela"])
         c[4].markdown(texto_situacao(o))
         if o["paga"]:

@@ -11,6 +11,7 @@ O programa do app novo faz o mesmo em lib/contas_pagar.dart."""
 import calendar
 import json
 import uuid
+from collections import Counter
 from datetime import date, timedelta
 
 from importador import normalizar
@@ -161,14 +162,33 @@ def _apagar_anotado(b, chave):
 
 
 def soltar_pagos(b, apagados):
-    """Apagou o gasto de uma conta paga em dinheiro: ela volta a não paga (se não sobrou outro igual)."""
-    sumiram = [_chave_lanc(l) for l in apagados if l["origem"] == "manual"]
+    """Apagou o gasto de uma conta paga (anotado em dinheiro ou vindo do extrato): ela volta a não paga, se não
+    sobrou outro lançamento igual para ela."""
+    sumiram = {(l["origem"] == "manual", *_chave_lanc(l)) for l in apagados if l["tipo"] == "saida"}
     if not sumiram:
         return
-    ficaram = [_chave_lanc(l) for l in b.listar_lancamentos() if l["origem"] == "manual"]
+    ficaram = Counter((l["origem"] == "manual", *_chave_lanc(l)) for l in b.listar_lancamentos() if l["tipo"] == "saida")
+    ligados = {}
     for chave, reg in _ler(b, "pago_*").items():
-        if reg.get("manual") and reg.get("lanc") in sumiram and reg["lanc"] not in ficaram:
+        if reg.get("lanc"):
+            ligados.setdefault((bool(reg.get("manual")), *reg["lanc"]), []).append(chave)
+    for k in sumiram & set(ligados):
+        for chave in sorted(ligados[k])[ficaram[k]:]:
             _apagar(b, chave)
+
+
+def religar(b, antes, depois):
+    """O lançamento de uma conta paga foi editado: o pagamento acompanha (dia, valor e nome). Se deixou de ser
+    um gasto, a conta volta a não paga."""
+    velha, manual = _chave_lanc(antes), antes["origem"] == "manual"
+    for chave, reg in sorted(_ler(b, "pago_*").items()):
+        if antes["tipo"] == "saida" and bool(reg.get("manual")) == manual and reg.get("lanc") == velha:
+            if depois["tipo"] != "saida":
+                _apagar(b, chave)
+            elif _chave_lanc(depois) != velha:
+                _gravar(b, chave, {**reg, "data": depois["data"].isoformat(), "valor": round(float(depois["valor"]), 2),
+                                   "lanc": _chave_lanc(depois)})
+            return
 
 
 def desmarcar(b, conta_id, mes):
@@ -270,7 +290,27 @@ def previstos(b, ano, mes, hoje):
         saida.append({"data": dia, "descricao": o["nome"], "valor": o["valor"], "tipo": "saida",
                       "categoria": o["categoria"], "conta_id": None, "id": f"pagar:{o['id']}:{o['mes']}",
                       "conta_pagar": True, "paga": bool(o["paga"]), "substitui": bool(o.get("substitui"))})
+    if (ano, mes) == (hoje.year, hoje.month):
+        _pagas_fora_do_extrato(b, hoje, saida)
     return saida
+
+
+def _pagas_fora_do_extrato(b, hoje, saida):
+    """Marcada como paga no banco e o extrato ainda não trouxe: o dinheiro já saiu, então continua no saldo
+    previsto e no que falta. Quando o extrato passar do dia do pagamento, quem conta é o lançamento."""
+    ultimo = max((l["data"] for l in b.listar_lancamentos() if l["origem"] != "manual"), default=date.min)
+    contas = {c["id"]: c for c in listar(b)}
+    amanha = min(hoje + timedelta(days=1), date(hoje.year, hoje.month, calendar.monthrange(hoje.year, hoje.month)[1]))
+    for chave, reg in sorted(_ler(b, "pago_*").items()):
+        conta_id, mes = chave[len("pago_"):].rsplit("_", 1)
+        c = contas.get(conta_id)
+        if not c or reg.get("manual") or reg.get("lanc") or date.fromisoformat(reg["data"]) < ultimo:
+            continue
+        ref = f"pagar:{conta_id}:{mes}"
+        item = {"data": max(amanha, date.fromisoformat(reg["data"])), "descricao": c["nome"], "valor": reg["valor"],
+                "tipo": "saida", "categoria": c["categoria"], "conta_id": None, "id": ref, "conta_pagar": True,
+                "paga": False, "falta_extrato": True, "substitui": bool(c.get("substitui"))}
+        saida[:] = [p for p in saida if p["id"] != ref] + [item]
 
 
 # ---------- editar o mês que ainda não chegou ----------

@@ -14,7 +14,10 @@ from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 MAGICO = b"MFBK1"
 ITERACOES = 150_000
 VERSAO_CELULAR = 3
-CONFIG_LEVADA = ("nomes_internos", "pares_descartados")
+# o mesmo que a sincronização leva, mais as escolhas de nomes; nunca senhas nem dados de sincronização
+CONFIG_LEVADA = ("nomes_internos", "pares_descartados", "categorias_fixas", "nomes_juntos", "nomes_diferentes",
+                 "nomes_sozinhos")
+CONFIG_PREFIXOS = ("ancoras_", "falta_", "pagar_", "pago_", "pagnao_", "pagmes_", "pagdaqui_", "prevmud_", "separado_")
 
 
 def _linhas(con, sql, args=()):
@@ -52,11 +55,11 @@ def dados_para_celular(con):
                    "parte": float(m.get("parte", 100) if m.get("parte") is not None else 100)}
                   for m in _linhas(con, "SELECT * FROM metas")]
     d["calculadora"] = [{"id": c["id"], "tipo": "extra" if c["tipo"] == "destino" else c["tipo"],
-                         "nome": c["nome"], "valor": c["valor"]}
-                        for c in _linhas(con, "SELECT id, tipo, nome, valor FROM calculadora")]
+                         "nome": c["nome"], "valor": c["valor"], "dia": c["dia"], "grupo": c["grupo"]}
+                        for c in _linhas(con, "SELECT id, tipo, nome, valor, dia, grupo FROM calculadora")]
     marc = ",".join("?" * len(CONFIG_LEVADA))
-    d["config"] = _linhas(con, f"SELECT chave, valor FROM config WHERE chave IN ({marc}) OR chave GLOB 'ancoras_*'",
-                          CONFIG_LEVADA)
+    prefixos = " OR ".join(f"chave GLOB '{p}*'" for p in CONFIG_PREFIXOS)
+    d["config"] = _linhas(con, f"SELECT chave, valor FROM config WHERE chave IN ({marc}) OR {prefixos}", CONFIG_LEVADA)
     return d
 
 

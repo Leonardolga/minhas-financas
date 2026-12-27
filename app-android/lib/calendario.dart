@@ -144,7 +144,9 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
       [for (final p in soEsperados) if (!repetidos.contains(p)) p], anotadosMes, _dePrevisto, (p) => p.data.day).$2);
   for (final p in previstos) {
     if (p.paga || repetidos.contains(p)) continue;
-    if (p.data.year == ano && p.data.month == mes && (hoje == null || _soDia(p.data).isAfter(_soDia(hoje)))) {
+    if (p.data.year == ano &&
+        p.data.month == mes &&
+        (hoje == null || _soDia(p.data).isAfter(_soDia(hoje)) || p.faltaExtrato && !_soDia(p.data).isBefore(_soDia(hoje)))) {
       prevDia.putIfAbsent(p.data.day, () => []).add(p);
     }
   }

@@ -424,7 +424,7 @@ class ContasPagarComputador extends StatelessWidget {
                         chaves: {
                           0: (i) => normalizar(linhas[i].o?.conta.nome ?? linhas[i].v!.item.nome),
                           1: (i) => linhas[i].venc,
-                          2: (i) => linhas[i].o?.conta.valor ?? linhas[i].v!.item.valor,
+                          2: (i) => linhas[i].o?.paga?.valor ?? linhas[i].o?.conta.valor ?? linhas[i].v!.item.valor,
                         },
                         linha: (i) {
                           if (linhas[i].v case final v?) return _linhaAVir(context, e, v);
@@ -435,7 +435,7 @@ class ContasPagarComputador extends StatelessWidget {
                                 '${iconeCategoria(o.conta.categoria.isEmpty ? 'Outras despesas' : o.conta.categoria)} ${o.conta.nome}',
                                 const TextStyle(fontWeight: FontWeight.w700)),
                             celula(_dm(o.vencimento)),
-                            celula(brl(o.conta.valor)),
+                            celula(brl(o.paga?.valor ?? o.conta.valor)),
                             celula(o.parcela),
                             celula(texto, TextStyle(color: cor)),
                             Row(mainAxisAlignment: MainAxisAlignment.end, children: [

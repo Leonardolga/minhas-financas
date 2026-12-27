@@ -1,6 +1,6 @@
 // Banco de dados do app, criptografado (SQLCipher). A chave é aleatória e fica guardada no
 // cofre do Android (Keystore), então o arquivo do banco não abre fora deste app.
-import 'contas_pagar.dart' show soltarPagos;
+import 'contas_pagar.dart' show religar, soltarPagos;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -77,7 +77,9 @@ class Previsto {
   final bool contaPagar, paga; // vem de Contas a pagar (paga: não entra nas somas)
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
       this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = '',
-      this.contaPagar = false, this.paga = false, this.substitui = false, this.separado = false});
+      this.contaPagar = false, this.paga = false, this.substitui = false, this.separado = false,
+      this.faltaExtrato = false});
+  final bool faltaExtrato; // conta paga no banco que o extrato ainda não trouxe
   final bool substitui; // conta que entrou no lugar de um item "de costume"
   final bool separado; // a pessoa disse que não é a conta que se repete com o mesmo valor
   double get comSinal => tipo == 'entrada' ? valor : -valor;
@@ -1311,7 +1313,11 @@ class Banco {
     if (l.id == null) {
       await db.insert('lancamentos', dados);
     } else {
+      const colunas = ['data', 'descricao', 'valor', 'tipo', 'origem'];
+      final antes = await db.query('lancamentos', columns: colunas, where: 'id = ?', whereArgs: [l.id]);
       await db.update('lancamentos', dados, where: 'id = ?', whereArgs: [l.id]);
+      final depois = await db.query('lancamentos', columns: colunas, where: 'id = ?', whereArgs: [l.id]);
+      if (antes.isNotEmpty && depois.isNotEmpty) await religar(this, antes.first, depois.first);
     }
   }
 
@@ -1328,7 +1334,7 @@ class Banco {
     if (ids.isEmpty) return;
     final onde = 'id IN (${List.filled(ids.length, '?').join(',')})';
     final apagados = await db.query('lancamentos',
-        columns: ['data', 'descricao', 'valor'], where: "($onde) AND (origem IS NULL OR origem = 'manual')", whereArgs: ids);
+        columns: ['data', 'descricao', 'valor', 'tipo', 'origem'], where: onde, whereArgs: ids);
     await db.delete('lancamentos', where: onde, whereArgs: ids);
     await soltarPagos(this, apagados);
   }

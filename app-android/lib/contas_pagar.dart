@@ -219,22 +219,51 @@ Future<void> _apagarAnotado(Banco b, List<dynamic> chave) async {
   if (l != null) await b.excluirLancamento(l.id!);
 }
 
-/// Apagou o gasto de uma conta paga em dinheiro: ela volta a não paga (se não sobrou outro igual).
+bool _manual(Map<String, Object?> l) => l['origem'] == null || l['origem'] == 'manual';
+String _linha(Map<String, Object?> l) =>
+    _txt([l['data'], _norm(l['descricao'] as String), (l['valor'] as num).toDouble()]);
+
+/// Apagou o gasto de uma conta paga (anotado em dinheiro ou vindo do extrato): ela volta a não paga, se não
+/// sobrou outro lançamento igual para ela.
 Future<void> soltarPagos(Banco b, List<Map<String, Object?>> apagados) async {
-  if (apagados.isEmpty) return;
-  String chave(Object? data, Object? descricao, Object? valor) =>
-      _txt([data, _norm(descricao as String), (valor as num).toDouble()]);
-  final sumiram = {for (final l in apagados) chave(l['data'], l['descricao'], l['valor'])};
-  final ficaram = {
-    for (final l in await b.db.query('lancamentos',
-        columns: ['data', 'descricao', 'valor'], where: "origem IS NULL OR origem = 'manual'"))
-      chave(l['data'], l['descricao'], l['valor'])
-  };
+  final sumiram = {for (final l in apagados) if (l['tipo'] == 'saida') '${_manual(l)}|${_linha(l)}'};
+  if (sumiram.isEmpty) return;
+  final ficaram = <String, int>{};
+  for (final l in await b.db.query('lancamentos',
+      columns: ['data', 'descricao', 'valor', 'origem'], where: "tipo = 'saida'")) {
+    final k = '${_manual(l)}|${_linha(l)}';
+    ficaram[k] = (ficaram[k] ?? 0) + 1;
+  }
+  final ligados = <String, List<String>>{};
   for (final e in (await _pagos(b)).entries) {
-    final p = e.value;
-    if (!p.manual || p.lanc == null) continue;
-    final k = _txt(p.lanc!);
-    if (sumiram.contains(k) && !ficaram.contains(k)) await _apagar(b, e.key);
+    if (e.value.lanc != null) ligados.putIfAbsent('${e.value.manual}|${_txt(e.value.lanc!)}', () => []).add(e.key);
+  }
+  for (final k in sumiram) {
+    for (final chave in ((ligados[k] ?? [])..sort()).skip(ficaram[k] ?? 0)) {
+      await _apagar(b, chave);
+    }
+  }
+}
+
+/// O lançamento de uma conta paga foi editado: o pagamento acompanha (dia, valor e nome). Se deixou de ser um
+/// gasto, a conta volta a não paga.
+Future<void> religar(Banco b, Map<String, Object?> antes, Map<String, Object?> depois) async {
+  if (antes['tipo'] != 'saida') return;
+  final velha = _linha(antes), manual = _manual(antes);
+  final pagos = await _pagos(b);
+  for (final chave in pagos.keys.toList()..sort()) {
+    final p = pagos[chave]!;
+    if (p.manual != manual || p.lanc == null || _txt(p.lanc!) != velha) continue;
+    if (depois['tipo'] != 'saida') {
+      await _apagar(b, chave);
+    } else if (_linha(depois) != velha) {
+      final valor = _r((depois['valor'] as num).toDouble());
+      await b.definirConfig(chave, jsonEncode({
+        'data': depois['data'], 'forma': p.forma, 'manual': p.manual, 'valor': valor,
+        'lanc': [depois['data'], _norm(depois['descricao'] as String), valor]
+      }));
+    }
+    return;
   }
 }
 
@@ -331,7 +360,7 @@ Future<void> recusar(Banco b, Sugestao s) =>
 /// só servem para a previsão não repetir a mesma conta que ela já reconheceu nos extratos.
 Future<List<Previsto>> previstos(Banco b, int ano, int mes, DateTime hoje) async {
   final dia1 = DateTime(hoje.year, hoje.month, hoje.day + 1);
-  return [
+  final saida = [
     for (final o in await doMes(b, ano, mes, hoje))
       Previsto(
           data: ano == hoje.year && mes == hoje.month && !o.vencimento.isAfter(hoje)
@@ -341,6 +370,32 @@ Future<List<Previsto>> previstos(Banco b, int ano, int mes, DateTime hoje) async
           esperado: true, contaPagar: true, paga: o.paga != null, substitui: o.conta.substitui,
           chaveFalta: 'previsto|pagar:${o.conta.id}:${o.mes}')
   ];
+  if (ano == hoje.year && mes == hoje.month) await _pagasForaDoExtrato(b, hoje, saida);
+  return saida;
+}
+
+/// Marcada como paga no banco e o extrato ainda não trouxe: o dinheiro já saiu, então continua no saldo previsto
+/// e no que falta. Quando o extrato passar do dia do pagamento, quem conta é o lançamento.
+Future<void> _pagasForaDoExtrato(Banco b, DateTime hoje, List<Previsto> saida) async {
+  final u = await b.db.rawQuery("SELECT MAX(data) AS d FROM lancamentos WHERE origem IS NOT NULL AND origem != 'manual'");
+  final ultimo = u.first['d'] as String?;
+  final contas = {for (final c in await listar(b)) c.id: c};
+  final dia1 = DateTime(hoje.year, hoje.month, hoje.day + 1);
+  final amanha = _noMes(hoje.year, hoje.month, dia1.month == hoje.month ? dia1.day : 31);
+  final pagos = await _pagos(b);
+  for (final chave in pagos.keys.toList()..sort()) {
+    final p = pagos[chave]!;
+    final corte = chave.lastIndexOf('_');
+    final id = chave.substring('pago_'.length, corte), mes = chave.substring(corte + 1);
+    final c = contas[id];
+    if (c == null || p.manual || p.lanc != null || (ultimo != null && _iso(p.data).compareTo(ultimo) < 0)) continue;
+    final ref = 'previsto|pagar:$id:$mes';
+    saida.removeWhere((x) => x.chaveFalta == ref);
+    saida.add(Previsto(
+        data: p.data.isAfter(amanha) ? p.data : amanha,
+        descricao: '${c.nome} (paga, falta no extrato)', valor: p.valor, tipo: 'saida', categoria: c.categoria,
+        esperado: true, contaPagar: true, faltaExtrato: true, substitui: c.substitui, chaveFalta: ref));
+  }
 }
 
 // ---------- editar o mês que ainda não chegou ----------

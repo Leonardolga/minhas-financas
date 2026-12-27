@@ -3119,7 +3119,7 @@ def pagina_resumo():
     # ---- quadros que só aparecem quando têm o que mostrar, dois por linha ----
     quadros = [lambda: quadro_avisos(gastos, ano, mes)]
     if fats:
-        quadros.append(lambda: quadro_fatura(b, ano, mes, a_ant, m_ant))
+        quadros.append(lambda: quadro_fatura(b, ano, mes))
     metas = b.listar_metas()
     invest = analise.resumo_investimentos(lancs, ano, mes)
     if invest:
@@ -3566,37 +3566,38 @@ def quadro_avisos(gastos, ano, mes):
     st.page_link(PAGINAS["insights"], label="Ver todos os avisos", icon="💡")
 
 
-def quadro_fatura(b, ano, mes, a_ant, m_ant):
+def bloco_fatura(f, situacao, aqui, nome=""):
+    """Uma fatura no quadro do Início: vencimento, mês das compras, valor gasto e situação."""
+    venc = pd.Timestamp(f["vencimento"])
+    compras = analise.referente_a({"vencimento": venc.date()}).replace("referente a", "compras de")
+    cor = "#9aa5b4" if not aqui else "#1faa6c" if situacao.startswith("✓") else "#e0782f"
+    borda = "#257de0;background:rgba(37,125,224,.10)" if aqui else "rgba(130,140,155,.35)"
+    st.html(f'''<div style="border:1px solid {borda};border-radius:12px;padding:12px 16px">
+<div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+<div><b style="font-size:1.05rem">Vence {venc:%d/%m}</b><div style="opacity:.7;font-size:.9rem">{compras}{nome}</div></div>
+<b style="font-size:1.6rem;white-space:nowrap{"" if aqui else ";opacity:.6"}">{brl(f["total_lancamentos"])}</b></div>
+<span style="display:inline-block;margin-top:8px;padding:3px 12px;border-radius:20px;font-size:.85rem;
+font-weight:700;color:{cor};background:{cor}24">{situacao}</span></div>''')
+
+
+def quadro_fatura(b, ano, mes):
     titulo_quadro("💳", "Fatura do cartão")
     do_mes = b.listar_faturas(ano, mes)
-
-    def adiantadas():
-        for f in analise.pagas_adiantadas(b.listar_faturas(), ano, mes):
-            venc, pago = pd.Timestamp(f["vencimento"]), pd.Timestamp(f["pago_em"])
-            st.caption(f"A fatura de {venc:%d/%m} ({brl(f['total_lancamentos'])}) foi paga em {pago:%d/%m}: "
-                       "contada neste mês.".replace("$", "\\$"))
-
-    if not do_mes:
+    mostrar = sorted(do_mes + analise.pagas_adiantadas(b.listar_faturas(), ano, mes), key=lambda f: str(f["vencimento"]))
+    if not mostrar:
         st.caption(f"Nenhuma fatura com vencimento em {MESES[mes - 1].lower()}.")
-        adiantadas()
         st.page_link(PAGINAS["importar"], label="Importar faturas", icon="📥")
         return
-    gasto_f = sum(f["total_lancamentos"] for f in do_mes)
-    ant_f = b.listar_faturas(a_ant, m_ant)
-    gasto_ant = sum(f["total_lancamentos"] for f in ant_f) if ant_f else None
-    venc = min(pd.Timestamp(f["vencimento"]) for f in do_mes)
-    st.metric(f"Vence em {venc:%d/%m} · {analise.referente_a({'vencimento': venc.date()})}", brl(gasto_f), delta_kpi(gasto_f, gasto_ant) if gasto_ant else None,
-              delta_color="inverse")
-    for f in do_mes:
-        if f["conta_em"][:7] != str(f["vencimento"])[:7]:
-            pago = pd.Timestamp(f["pago_em"])
-            st.caption(f"Paga em {pago:%d/%m}: contada em {MESES[pago.month - 1].lower()}, não neste mês.")
-    adiantadas()
-    itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
-    if not itens.empty:
-        top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)
-        st.markdown("  \n".join(f"{visual.rotulo(c)} · {brl(v)}" for c, v in top.items()))
-    st.page_link(PAGINAS["painel"], label="Ver a fatura nos gráficos", icon="💳")
+    cartoes = {f"{f['banco']} final {f['cartao']}" if f["cartao"] else f["banco"] for f in mostrar}
+    um = next(iter(cartoes)) if len(cartoes) == 1 else None  # o nome vai no rodapé, não em cada bloco
+    for f in mostrar:
+        nome = "" if um else f" · {f['banco']} final {f['cartao'] or '?'}"
+        bloco_fatura(f, *analise.situacao_fatura(f, ano, mes), nome=nome)
+    c_nome, c_ver = st.columns([1, 1], vertical_alignment="center")
+    if um:
+        c_nome.caption(um)
+    if c_ver.button("Ver a fatura ›", type="primary", width="stretch", key="ver_fatura_inicio"):
+        st.switch_page(PAGINAS["painel"])
 
 
 def quadro_investimentos(b, inv, ano, mes):

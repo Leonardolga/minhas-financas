@@ -384,3 +384,13 @@ def test_pagamento_de_fatura_sem_nome_de_banco_entra_na_previsao():
     ls = [L(date(2026, mes, 10), "PAGAMENTO DE FATURA", 500, cat="Cartão de crédito") for mes in (3, 4, 5)]
     r = calendario.projecao(ls, 2026, 7, date(2026, 6, 1))
     assert [(x["valor"], x["dia"]) for x in r["recorrentes"]] == [(500, 10)]
+
+
+def test_empate_de_categoria_na_previsao_nao_e_sorteado():
+    """Com duas categorias empatadas, vale sempre a primeira (antes dependia da ordem interna do Python)."""
+    cats = ["Lazer", "Compras", "Pet", "Saúde"]
+    for n in range(len(cats)):
+        ordem = cats[n:] + cats[:n]
+        ls = [L(date(2026, mes, 10), "ACADEMIA CENTRAL", 100, cat=cat) for mes, cat in zip((2, 3, 4, 5), ordem)]
+        r = calendario.projecao(ls, 2026, 7, date(2026, 6, 1))
+        assert [x["categoria"] for x in r["recorrentes"]] == [ordem[0]]

@@ -1444,6 +1444,14 @@ def delta_kpi(atual, anterior):
     return f"{v:+.1f}%".replace(".", ",")
 
 
+def delta_saldo(atual, anterior):
+    """Argumentos da comparação do quadro Sobrou/Faltou no mês."""
+    if (atual < 0) != (anterior < 0) and anterior:  # virou de sobra para falta (ou o contrário): em reais
+        return {"delta": f"{'+' if atual > anterior else '-'}{brl(abs(atual - anterior))}"}
+    valor, base, inverter = analise.comparacao_saldo(atual, anterior)
+    return {"delta": delta_kpi(valor, base), "delta_color": "inverse" if inverter else "normal"}
+
+
 STATUS_OK, STATUS_ATENCAO, STATUS_ESTOURO = "#0aac23", "#fbb315", "#dc3c3d"
 
 
@@ -1704,8 +1712,8 @@ def secao_cartao(b, ano, mes):
         st.altair_chart(barras.properties(height=300), width="stretch")
         com_fatura = meses_df[meses_df["total_lancamentos"] > 0]["total_lancamentos"]
         if len(com_fatura):
-            st.caption(f"Média de {brl(com_fatura.mean())} por fatura em {ano} "
-                       f"({len(com_fatura)} fatura(s) importada(s)).")
+            st.caption(f"Média de {brl(com_fatura.mean())} por mês em {ano} "
+                       f"({len(com_fatura)} {'mês' if len(com_fatura) == 1 else 'meses'} com fatura).")
 
     st.subheader("Tudo o que está na fatura")
     cats_saida = sorted(c["nome"] for c in b.listar_categorias("saida"))
@@ -1872,7 +1880,8 @@ def kpis_do_mes(df, ano, mes, atual, ant, colunas=None, linhas=True):
               delta_color="inverse", border=True, help=ajuda + " Nos meses com fatura importada, contam as compras "
               "do cartão no lugar do pagamento da fatura.",
               chart_data=[round(v, 2) for v in serie["saidas"]] or None, chart_type="area")
-    c3.metric("Sobrou no mês" if atual["saldo"] >= 0 else "Faltou no mês", brl(abs(atual["saldo"])), delta_kpi(atual["saldo"], ant["saldo"]) if tem_ant else None,
+    c3.metric("Sobrou no mês" if atual["saldo"] >= 0 else "Faltou no mês", brl(abs(atual["saldo"])),
+              **(delta_saldo(atual["saldo"], ant["saldo"]) if tem_ant else {}),
               border=True, help="Entradas menos saídas do mês. " + ajuda,
               chart_data=[round(v, 2) for v in serie["saldo"]] or None, chart_type="area")
 
@@ -4285,7 +4294,7 @@ def revisar_lancamentos(df, chave, categorias, respostas):
             atual, key=key, hide_index=True, width="stretch",
             disabled=["Data", "Valor", "Já importado", "Tipo de transação"],
             column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY"),
-                           "Valor": st.column_config.NumberColumn(format="R$ %.2f"), "Categoria": selecao})
+                           "Valor": st.column_config.NumberColumn("Valor (R$)", format="localized"), "Categoria": selecao})
     else:
         grupos = {}
         for i, r in atual[~atual["Já importado"]].iterrows():
@@ -4307,7 +4316,7 @@ def revisar_lancamentos(df, chave, categorias, respostas):
         novo = st.data_editor(
             tabela, key=key, hide_index=True, width="stretch",
             disabled=[c for c in tabela.columns if c not in ("Importar", "Categoria")],
-            column_config={"Total": st.column_config.NumberColumn(format="R$ %.2f"), "Categoria": selecao})
+            column_config={"Total": st.column_config.NumberColumn("Total (R$)", format="localized"), "Categoria": selecao})
         editado = atual.copy()
         for n, g in enumerate(ordem):
             if novo.loc[n, "Importar"] != tabela.loc[n, "Importar"]:
@@ -4497,7 +4506,7 @@ def quadro_extrato(b, lidos, conta_de, chave):
                                             "Valor": x["valor"] * (1 if x["tipo"] == "entrada" else -1)}
                                            for x in r["sobram"]]), hide_index=True, width="stretch", height=260,
                              column_config={"Data": st.column_config.DateColumn(format="DD/MM/YYYY"),
-                                            "Valor": st.column_config.NumberColumn(format="R$ %.2f")})
+                                            "Valor": st.column_config.NumberColumn("Valor (R$)", format="localized")})
         else:
             st.info(f"**Nada sobrando** {periodo_txt}. Faltam {len(r['faltam'])} lançamento(s) do extrato no app.",
                     icon="🔎")

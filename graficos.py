@@ -324,7 +324,7 @@ def dados_meta(meta, lancamentos, hoje):
                            and criada <= insights._data(l["data"]) <= min(fim, hoje))
         pontos.append({"data": pd.Timestamp(min(fim, hoje)), "valor": juntado, "serie": "Juntado"})
         a, m = (a + 1, 1) if m == 12 else (a, m + 1)
-    if prazo and prazo > criada:
+    if prazo and prazo > criada and inicial < alvo:
         pontos.append({"data": pd.Timestamp(criada), "valor": inicial, "serie": "Caminho até a meta"})
         pontos.append({"data": pd.Timestamp(prazo), "valor": alvo, "serie": "Caminho até a meta"})
     d = pd.DataFrame(pontos)

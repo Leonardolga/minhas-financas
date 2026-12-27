@@ -303,3 +303,11 @@ def test_pagamento_sem_nome_nao_tira_a_data_de_quem_diz_o_banco():
     pagos = [_p("2026-10-31", 2200.0), _p("2026-11-03", 955.0), _p("2026-11-03", 1582.0, "FATURA PAGA ITAU")]
     assert _fora(fats, pagos) == [0, 1, 2]
     assert A.datas_de_pagamento(fats, pagos) == {1: "2026-11-03", 2: "2026-10-31"}
+
+
+def test_comparacao_do_saldo_segue_o_rotulo_sobrou_ou_faltou():
+    from analise import comparacao_saldo as c
+    assert c(1200, 1000) == (1200, 1000, False)    # sobrou mais
+    assert c(-1291.68, -4730) == (1291.68, 4730, True)  # faltou menos: cai, e cair é bom
+    assert c(-80, 1000) == (-80, 1000, False)      # virou falta: mostra a piora do saldo
+    assert c(500, -1000) == (500, -1000, False)

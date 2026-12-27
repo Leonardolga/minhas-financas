@@ -240,6 +240,14 @@ def variacao(atual, anterior):
     return (atual - anterior) / abs(anterior) * 100
 
 
+def comparacao_saldo(atual, anterior):
+    """(valor, base, inverter) para comparar o saldo com o rótulo certo: com falta nos dois meses,
+    compara o que faltou (cair é bom); nos outros casos compara o próprio saldo."""
+    if atual < 0 and anterior < 0:
+        return round(-atual, 2), round(-anterior, 2), True
+    return atual, anterior, False
+
+
 def mes_anterior(ano, mes):
     return (ano - 1, 12) if mes == 1 else (ano, mes - 1)
 

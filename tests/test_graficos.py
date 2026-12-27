@@ -113,3 +113,10 @@ def test_icone_de_categoria_criada_pela_pessoa():
     assert visual.icone("Academia") == "🏋️"
     assert visual.icone("mercado") == visual.icone("Mercado")
     assert visual.icone("Coisa nova qualquer") == "🏷️"
+
+
+def test_meta_batida_nao_desenha_caminho_descendo():
+    from datetime import date
+    import graficos as g
+    meta = {"alvo": 100, "inicial": 500, "usar_poupanca": 0, "criada": "2026-01-01", "prazo": "2026-12-31"}
+    assert set(g.dados_meta(meta, [], date(2026, 6, 1))["serie"]) == {"Juntado"}

@@ -29,3 +29,25 @@ def test_arquivo_para_celular(tmp_path):
         levar_celular.decifrar(arq, "errada")
     with pytest.raises(ValueError):
         levar_celular.gerar(None, "123")
+
+
+def test_o_arquivo_leva_contas_a_pagar_ajustes_nomes_juntos_e_calculadora_completa(tmp_path):
+    from datetime import date
+
+    import contas_pagar
+    from db import Banco
+    b = Banco(tmp_path / "f.db")
+    conta = contas_pagar.salvar(b, "Internet", 100, date(2026, 6, 10))
+    contas_pagar.pagar(b, conta, "2026-06", date(2026, 6, 10), 100, "banco")
+    b.definir_config("categorias_fixas", '["Moradia"]')
+    b.juntar_nomes("ALFA", "ALFA LTDA")
+    b.definir_config("sinc_senha", "nao pode sair daqui")
+    b.salvar_item_calculadora("conta", "Aluguel", 900, dia=5)
+    b.salvar_item_calculadora("destino", "Reserva", 100, grupo=b.GRUPOS_DESTINO[0])
+    with b._conexao() as con:
+        d = levar_celular.dados_para_celular(con)
+    chaves = {c["chave"] for c in d["config"]}
+    assert {f"pagar_{conta}", f"pago_{conta}_2026-06", "categorias_fixas", "nomes_juntos"} <= chaves
+    assert not any(c.startswith("sinc_") for c in chaves)
+    calc = {c["nome"]: (c["tipo"], c["dia"], c["grupo"]) for c in d["calculadora"]}
+    assert calc == {"Aluguel": ("conta", 5, None), "Reserva": ("extra", None, b.GRUPOS_DESTINO[0])}

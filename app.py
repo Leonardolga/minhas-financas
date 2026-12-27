@@ -36,6 +36,7 @@ import graficos
 import importador
 import insights
 import perfis
+import repetidos
 import visual
 from db import Banco, maiuscula
 
@@ -606,7 +607,35 @@ def pedir_categoria(tipo, ao_criar):
     st.rerun()
 
 
-@st.dialog("Novo lançamento")
+def salvar_sem_dobrar(b, chave, dados=None):
+    """Grava o lançamento anotado à mão; se o mesmo valor já veio de um extrato ou fatura em dias próximos,
+    mostra qual é e pergunta antes. `dados`: o que o formulário acabou de enviar. True quando gravou."""
+    pendente = f"_dobro_{chave}"
+    if dados:
+        st.session_state.pop(pendente, None)
+        if not b.ja_lancado(dados["data_"], dados["valor"] or 0, dados["tipo"]):
+            b.criar_lancamento(**dados)
+            return True
+        st.session_state[pendente] = dados
+    dados = st.session_state.get(pendente)
+    if not dados:
+        return False
+    achados = b.ja_lancado(dados["data_"], dados["valor"], dados["tipo"])
+    linhas = "  \n".join(f"{date.fromisoformat(x['data']):%d/%m} · {x['descricao']} · {brl(x['valor'])} "
+                         f"(veio {'do extrato' if x['onde'] == 'extrato' else 'da fatura'})" for x in achados[:3])
+    st.warning("**Isso já está no app?** Encontrei o mesmo valor:  \n" + linhas.replace("$", "\\$"), icon="👯")
+    c1, c2 = st.columns(2)
+    if c1.button("É esse mesmo, não salvar", type="primary", width="stretch", key=f"{pendente}_nao"):
+        st.session_state.pop(pendente)
+        st.rerun()
+    if c2.button("É outro, salvar", width="stretch", key=f"{pendente}_sim"):
+        b.criar_lancamento(**st.session_state.pop(pendente))
+        st.session_state["_aviso_lanc"] = "Lançamento salvo."
+        st.rerun()
+    return False
+
+
+@st.dialog("Novo lançamento", on_dismiss=lambda: st.session_state.pop("_dobro_novo", None))
 def janela_novo():
     b = banco()
 
@@ -616,11 +645,11 @@ def janela_novo():
         pedir_categoria(tipo, depois)
 
     dados = formulario_lancamento("novo", criar=criar)
-    if dados:
-        try:
-            b.criar_lancamento(**dados)
-        except ValueError as e:
-            return st.error(str(e))
+    try:
+        gravou = salvar_sem_dobrar(b, "novo", dados)
+    except ValueError as e:
+        return st.error(str(e))
+    if gravou:
         d = dados["data_"]
         st.session_state["_aviso_lanc"] = (f"Lançamento salvo em {MESES[d.month - 1].lower()}/{d.year}. "
                                            "Ele já aparece na lista.")
@@ -1534,8 +1563,24 @@ def grafico_rosca(cat_atual, centro, titulo_var=None):
 
 def secao_cartao(b, ano, mes):
     """Aba do painel: a fatura do cartão que vence no mês escolhido (de um cartão ou de todos)."""
+    for par in b.faturas_repetidas():
+        a, c = par
+        rotulo = [f"vencimento {pd.Timestamp(f['vencimento']):%d/%m/%Y} · final {f['cartao'] or '?'} · "
+                  f"{brl(f['total_lancamentos'])}" for f in par]
+        with st.container(border=True):
+            st.markdown(f"**👯 Estas duas faturas parecem a mesma** e estão contando em dobro:  \n{rotulo[0]}  \n"
+                        f"{rotulo[1]}".replace("$", "\\$"))
+            c1, c2, c3 = st.columns(3)
+            for coluna, fora, fica in ((c1, a, c), (c2, c, a)):
+                if coluna.button(f"Apagar a de {pd.Timestamp(fora['vencimento']):%d/%m}", width="stretch",
+                                 key=f"fat_dobro_{a['id']}_{c['id']}_{fora['id']}"):
+                    b.excluir_fatura(fora["id"])
+                    st.rerun()
+            if c3.button("São faturas diferentes", width="stretch", key=f"fat_ok_{a['id']}_{c['id']}"):
+                b.nao_sao_faturas_repetidas([a["id"], c["id"]])
+                st.rerun()
     cartoes = sorted({(f["banco"], f["cartao"]) for f in b.listar_faturas()})
-    nome_cartao = {c: f"{c[0]} · final {c[1]}" for c in cartoes}
+    nome_cartao = {c: f"{c[0]} · final {c[1] or '?'}" for c in cartoes}
     filtro = None
     if len(cartoes) >= 2:
         opcoes = ["Todos"] + [nome_cartao[c] for c in cartoes]
@@ -1560,7 +1605,7 @@ def secao_cartao(b, ano, mes):
     parcelas = itens.loc[itens["parcela"] != "", "valor"].sum()
 
     for f in faturas:
-        st.markdown(f"**{f['banco']} · cartão final {f['cartao']}** · {analise.referente_a(f)} · fechou em "
+        st.markdown(f"**{f['banco']} · cartão final {f['cartao'] or '?'}** · {analise.referente_a(f)} · fechou em "
                     f"{pd.Timestamp(f['emissao']):%d/%m/%Y} · vence em {pd.Timestamp(f['vencimento']):%d/%m/%Y}")
     c1, c2, c3, c4 = st.columns(4)
     c1.metric("Gastos na fatura", brl(gasto), delta_kpi(gasto, gasto_ant) if gasto_ant else None,
@@ -2096,18 +2141,20 @@ def _form_previsto(b, chave, dia, atual=None, real=False):
                            index=nomes.index(atual["categoria"]) if atual.get("categoria") in nomes else 0)
         descricao = st.text_input("Descrição", value=atual.get("nome", ""),
                                   placeholder="ex.: conserto do carro, 13º salário")
-        if st.form_submit_button("Salvar" if atual else "Adicionar", type="primary"):
-            try:
-                if real:
-                    b.criar_lancamento(data_, descricao, valor, tipo, cat["id"] if cat else None,
-                                       conta_id=conta_filtro())
-                else:
-                    b.salvar_previsto(data_, descricao, valor, tipo, cat["nome"] if cat else "",
-                                      atual.get("conta_id", conta_filtro()), previsto_id=atual.get("id"))
-                st.toast(("Lançamento salvo" if real else "Previsto salvo") + f" em {data_:%d/%m}.", icon="✅")
-                st.rerun()
-            except ValueError as e:
-                st.error(str(e))
+        enviado = st.form_submit_button("Salvar" if atual else "Adicionar", type="primary")
+    try:
+        if enviado and not real:
+            b.salvar_previsto(data_, descricao, valor, tipo, cat["nome"] if cat else "",
+                              atual.get("conta_id", conta_filtro()), previsto_id=atual.get("id"))
+        elif real:
+            dados = {"data_": data_, "descricao": descricao, "valor": valor, "tipo": tipo,
+                     "categoria_id": cat["id"] if cat else None, "conta_id": conta_filtro()} if enviado else None
+            enviado = salvar_sem_dobrar(b, chave, dados)
+        if enviado:
+            st.toast(("Lançamento salvo" if real else "Previsto salvo") + f" em {data_:%d/%m}.", icon="✅")
+            st.rerun()
+    except ValueError as e:
+        st.error(str(e))
 
 def informar_saldo(b, contas, hoje):
     """Popover para a pessoa dizer quanto tem hoje na conta (o que o app do banco mostra)."""
@@ -2828,6 +2875,7 @@ def inicio_futuro(b, lancs, fats, ano, mes):
     if r["dia_a_dia"]:
         st.caption(f"O dia a dia costuma somar cerca de **{brl(r['dia_a_dia'])}** num mês e não está nas contas "
                    "acima.".replace("$", "\\$"))
+    mostrar_juntadas(b, r.get("juntadas", []), "futuro")
     como = {"todo mês": "🔁 todo mês", "boleto": "🧾 boleto", "anotado": "📝 anotado", "fatura": "💳 fatura",
             "lançado": "✅ lançado"}
     for coluna, titulo, itens_t in zip(st.columns(2), ("📥 Entradas previstas", "📤 Contas e boletos previstos"),
@@ -3076,11 +3124,23 @@ def incluir_falta(b, falta, ano, mes):
             st.error(str(erro))
 
 
+def mostrar_juntadas(b, juntadas, chave):
+    """Anotado com outro nome que conta uma vez só junto com a conta que se repete: dá para separar."""
+    for j in juntadas:
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.caption(f"👯 **{j['nome']}** e **{j['com']}** têm o mesmo valor ({brl(j['valor'])}) em dias próximos: "
+                   "contei uma vez só.".replace("$", "\\$"))
+        if c2.button("São contas diferentes", key=f"sep_{chave}_{j['id']}", width="stretch"):
+            b.separar_previsto(j["id"])
+            st.rerun()
+
+
 def secao_falta(b, falta, ano, mes):
     """A lista do que falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta."""
     with st.expander(f"🧾 Falta pagar neste mês: {brl(falta['total'])}"):
         st.caption("É o que soma na **Previsão de gastos**. Desmarque o que não vai ter, corrija o valor ou "
                    "inclua o que faltou. Quando a conta aparecer no extrato, ela sai da lista sozinha.")
+        mostrar_juntadas(b, falta.get("juntadas", []), "falta")
         itens = falta["itens"]
         if itens:
             tabela = pd.DataFrame([{"Vai pagar": i["marcado"], "Dia": i["dia"], "Conta": i["nome"],
@@ -3929,6 +3989,7 @@ def importar_faturas():
                 linhas.append({"Arquivo": arq.name, "Vencimento": f"{fat.vencimento:%d/%m/%Y}",
                                "Cartão": f"{fat.banco} final {fat.cartao or '?'}", "Itens": len(fat.itens),
                                "Gastos": fat.total_lancamentos, "Situação": situacao})
+            trocar, anotados, ignorar = perguntar_dobro_fatura(b, lidas)
             linhas.sort(key=lambda l: l["Vencimento"])
             st.dataframe(em_reais(pd.DataFrame(linhas), ["Gastos"]), hide_index=True, width="stretch",
                          column_config={"Vencimento": coluna_mes("DD/MM/YYYY")})
@@ -3954,13 +4015,21 @@ def importar_faturas():
                     for (k, n), cat in respostas.items():
                         b.aprender_regra(lidas[k][2].itens[n].descricao, id_saida[cat])
                     for k, (nome, conteudo, fat) in enumerate(lidas):
+                        if k in ignorar:
+                            continue
                         destino = importador.arquivar(nome, conteudo, f"{fat.banco} Cartão {fat.cartao}",
                                                       fat.vencimento.year, fat.vencimento.month, pasta, chave_atual())
-                        b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP),
-                                        categorias=[id_saida.get(respostas.get((k, n))) for n in range(len(fat.itens))])
+                        juntar = anotados.get(k, {})
+                        escolhidas = [id_saida.get(respostas.get((k, n))) or juntar.get(n, {}).get("categoria_id")
+                                      for n in range(len(fat.itens))]
+                        b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP), categorias=escolhidas,
+                                        substituir=trocar.get(k, ()))
+                        for m in juntar.values():  # fica só a compra da fatura
+                            b.excluir_lancamento(m["id"])
                     mudar_iguais({(lidas[k][2].itens[n].descricao, "saida",
                                    id_saida["Outras despesas"],
                                    id_saida[cat]) for (k, n), cat in respostas.items()})
+                lidas = [x for k, x in enumerate(lidas) if k not in ignorar]
                 ultima = max(fat.vencimento for _, _, fat in lidas)
                 definir_periodo(ultima.year, ultima.month)
                 st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que vence. "
@@ -3983,6 +4052,45 @@ def importar_faturas():
             if escolha and st.button("Remover fatura"):
                 b.excluir_fatura(escolha["id"])
                 st.rerun()
+
+
+def perguntar_dobro_fatura(b, lidas):
+    """Antes de importar: faturas que já estão no app (ou duas vezes entre os arquivos) com outro final ou
+    vencimento, e compras anotadas à mão. Devolve ({posição: ids a substituir}, {posição: {item: anotado}},
+    {posições a não importar})."""
+    trocar, anotados, ignorar, usados, vistas = {}, {}, set(), set(), []
+    for k, (nome, _, fat) in enumerate(lidas):
+        compras = [{"data": i.data.isoformat(), "valor": i.valor, "parcela": i.parcela} for i in fat.itens]
+        igual = next((n for n, c in vistas if repetidos.mesma_fatura(compras, c)), None)
+        if igual is not None:
+            st.warning(f"👯 **{nome}** tem as mesmas compras de **{igual}**: parece a mesma fatura.")
+            if not st.checkbox("São faturas diferentes: importar as duas", key=f"dobro_lote_{k}_{nome}"):
+                ignorar.add(k)
+                continue
+        vistas.append((nome, compras))
+        ja = [f for f in b.faturas_parecidas(fat) if f["id"] not in usados]
+        if ja:
+            quais = ", ".join(f"vencimento {pd.Timestamp(f['vencimento']):%d/%m/%Y} (final {f['cartao'] or '?'})"
+                              for f in ja)
+            st.warning(f"👯 **{nome}** parece a fatura que já está no app: {quais}.")
+            if st.radio("O que fazer?", ["Substituir a que já está", "São faturas diferentes"], horizontal=True,
+                        key=f"dobro_fat_{k}_{nome}") == "Substituir a que já está":
+                trocar[k] = [f["id"] for f in ja]
+                usados.update(trocar[k])
+    ja_anotados = set()
+    for k, (nome, _, fat) in enumerate(lidas):
+        if k in ignorar:
+            continue
+        for n, m in sorted(b.anotados_na_fatura(fat.itens).items()):
+            if m["id"] in ja_anotados:
+                continue
+            ja_anotados.add(m["id"])
+            item = fat.itens[n]
+            texto = (f"Você já anotou **{m['descricao']}** em {date.fromisoformat(m['data']):%d/%m}: é a compra "
+                     f"{item.descricao} de {item.data:%d/%m} ({brl(item.valor)}). Ficar só a da fatura")
+            if st.checkbox(texto.replace("$", "\\$"), value=True, key=f"anot_{k}_{n}_{m['id']}"):
+                anotados.setdefault(k, {})[n] = m
+    return trocar, anotados, ignorar
 
 
 def revisar_fatura_generica(nome, conteudo, fat):

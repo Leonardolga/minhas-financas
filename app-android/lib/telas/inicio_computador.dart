@@ -4,7 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../banco.dart';
 import '../calendario.dart';
 import '../contas_pagar.dart' as cp;
-import 'contas_pagar_computador.dart' show situacaoDaConta;
+import 'contas_pagar_computador.dart' show janelaJaPagou, situacaoDaConta;
 import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -23,6 +23,7 @@ import 'dobro.dart';
 
 class _Dados {
   late int repetidos;
+  int jaPagou = 0; // pagamentos do extrato que combinam com contas a pagar
   late SaldoDoMes saldo;
   late ({double investido, double poupanca, double total}) guardado;
   List<cp.Ocorrencia> contas = const [];
@@ -83,6 +84,7 @@ Future<_Dados> _carregar(Estado e) async {
   final ultimo = porDia.keys.fold(1, (a, x) => x > a ? x : a);
   d.acumulado = [for (var dia = 1; dia <= ultimo; dia++) soma += porDia[dia] ?? 0];
   d.transferencias = (await b.transferenciasEntreContas()).length;
+  d.jaPagou = (await cp.sugestoes(b, DateTime.now())).length;
   return d;
 }
 
@@ -418,7 +420,10 @@ class InicioComputador extends StatelessWidget {
     ];
 
     Widget aviso(String texto, String botao, String para) => AvisoTopo(texto, botao, () => irPara(para), baixo: curta);
+    final combinam = '🧾 ${qtd(d.jaPagou, 'pagamento')} no extrato '
+        '${d.jaPagou == 1 ? 'combina' : 'combinam'} com contas a pagar.';
     final avisosDoTopo = <Widget>[
+      if (d.jaPagou > 0) AvisoTopo(combinam, 'Conferir', () => janelaJaPagou(context, e), baixo: curta),
       if (d.repetidos > 0)
         AvisoTopo('🧹 ${qtd(d.repetidos, 'lançamento')} ${d.repetidos == 1 ? 'parece repetido' : 'parecem repetidos'}.',
             'Conferir', () => janelaRepetidos(context, e), baixo: curta),
@@ -427,6 +432,56 @@ class InicioComputador extends StatelessWidget {
       if (d.transferencias > 0)
         aviso('🔁 ${qtd(d.transferencias, 'transferência')} entre as suas contas para confirmar.', 'Conferir', 'contas'),
     ];
+
+    // com dois ou mais recados, uma barra só, que abre a lista
+    final barraDoTopo = avisosDoTopo.length < 2
+        ? avisosDoTopo
+        : <Widget>[
+            AvisoTopo(
+                '⚠️ ${avisosDoTopo.length} coisas para conferir: ${[
+                  if (d.jaPagou > 0) 'contas a pagar',
+                  if (d.repetidos > 0) 'repetidos',
+                  if (d.semCategoria > 0) 'sem categoria',
+                  if (d.transferencias > 0) 'transferências',
+                ].join(', ')}.',
+                'Ver',
+                () => showDialog<void>(
+                      context: context,
+                      builder: (c) => AlertDialog(
+                        scrollable: true,
+                        title: const Text('Para conferir'),
+                        content: SizedBox(
+                          width: 640,
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            if (d.jaPagou > 0)
+                              _recado(combinam, 'Conferir', () {
+                                Navigator.pop(c);
+                                janelaJaPagou(context, e);
+                              }),
+                            if (d.repetidos > 0)
+                              _recado('🧹 ${qtd(d.repetidos, 'lançamento')} ${d.repetidos == 1 ? 'parece repetido' : 'parecem repetidos'}.',
+                                  'Conferir', () {
+                                Navigator.pop(c);
+                                janelaRepetidos(context, e);
+                              }),
+                            if (d.semCategoria > 0)
+                              _recado('🏷️ ${qtd(d.semCategoria, 'lançamento')} sem categoria.', 'Categorizar agora', () {
+                                Navigator.pop(c);
+                                irPara('categorizar');
+                              }),
+                            if (d.transferencias > 0)
+                              _recado('🔁 ${qtd(d.transferencias, 'transferência')} entre as suas contas para confirmar.',
+                                  'Conferir', () {
+                                Navigator.pop(c);
+                                irPara('contas');
+                              }),
+                          ]),
+                        ),
+                        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Fechar'))],
+                      ),
+                    ),
+                baixo: curta),
+          ];
 
     // A página ocupa a janela inteira, sem rolagem (só rola se a janela for muito baixa).
     return LayoutBuilder(builder: (context, lim) {
@@ -455,10 +510,10 @@ class InicioComputador extends StatelessWidget {
                 ),
               ]),
               const SizedBox(height: 8),
-              if (avisosDoTopo.isNotEmpty) ...[
+              if (barraDoTopo.isNotEmpty) ...[
                 IntrinsicHeight(
                   child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                    for (final (i, a) in avisosDoTopo.indexed) ...[if (i > 0) const SizedBox(width: 10), a],
+                    for (final (i, a) in barraDoTopo.indexed) ...[if (i > 0) const SizedBox(width: 10), a],
                   ]),
                 ),
                 const SizedBox(height: 8),
@@ -517,6 +572,15 @@ class InicioComputador extends StatelessWidget {
     });
   }
 
+  Widget _recado(String texto, String botao, VoidCallback aoTocar) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Expanded(child: Text(texto)),
+          const SizedBox(width: 12),
+          FilledButton(onPressed: aoTocar, child: Text(botao)),
+        ]),
+      );
+
   /// De quanto o mês partiu, onde chegou e o total guardado e investido até ele.
   Widget _faixaSaldo(BuildContext context, Estado e, _Dados d, bool estreita, bool baixa) {
     final s = d.saldo, g = d.guardado;
@@ -547,7 +611,24 @@ class InicioComputador extends StatelessWidget {
                 if (!estreita) ...[parte('  + entrou ', s.entrou), parte('  − saiu ', s.saiu)],
                 if (s.aplicado != 0) parte('  − aplicado ', s.aplicado),
                 if (s.resgatado != 0) parte('  + resgatado ', s.resgatado),
-                if (s.outros != 0) parte('  · outros ', s.outros),
+                if (s.outros != 0)
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.baseline,
+                    baseline: TextBaseline.alphabetic,
+                    child: Tooltip(
+                      message: 'Ver o que é',
+                      child: InkWell(
+                        onTap: () => _abrirOutros(context, s),
+                        child: Text.rich(TextSpan(children: [
+                          const TextSpan(text: '  · '),
+                          TextSpan(
+                              text: 'outros ${brl(s.outros)} ›',
+                              style: TextStyle(
+                                  color: Theme.of(context).colorScheme.primary, fontWeight: FontWeight.w700)),
+                        ])),
+                      ),
+                    ),
+                  ),
                 TextSpan(
                     text: '   = $chegada: ${brl(s.saldo)}',
                     style: Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
@@ -576,6 +657,27 @@ class InicioComputador extends StatelessWidget {
         ]),
       ),
     );
+  }
+
+  void _abrirOutros(BuildContext context, SaldoDoMes s) {
+    final resto = s.outros - s.internos.fold(0.0, (a, l) => a + l.comSinal);
+    Widget item(String a, double v) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Expanded(child: Text(a)),
+            const SizedBox(width: 12),
+            Text(brl(v), style: const TextStyle(fontWeight: FontWeight.w700)),
+          ]),
+        );
+    _abrir(context, 'O que está em "outros": ${brl(s.outros)}', [
+      for (final l in s.internos) item('${dataCurta(l.data)} · ${nomeCurto(l.descricao)} (entre suas contas)', l.comSinal),
+      if (resto.abs() >= 0.005)
+        item(
+            s.daConta
+                ? 'Diferença para o saldo do banco que não está nos lançamentos'
+                : 'O que não passou pelas contas (como dinheiro vivo)',
+            resto),
+    ]);
   }
 
   void _abrir(BuildContext context, String titulo, List<Widget> filhos) => showDialog<void>(
@@ -867,15 +969,19 @@ class _GradeState extends State<_Grade> {
                 alignment: Alignment.topLeft,
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
-                  child: SegmentedButton<int>(
-                    showSelectedIcon: false,
-                    segments: [
-                      for (var i = 0; i < paginas.length; i++)
-                        ButtonSegment(value: i, label: Text(paginas[i].map((q) => q.titulo).join('   '))),
+                  child: Row(mainAxisSize: MainAxisSize.min, children: [
+                    // a aberta fica preenchida; as outras, só com o contorno
+                    for (var i = 0; i < paginas.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 10),
+                      if (i == atual)
+                        FilledButton(
+                            onPressed: () {}, child: Text(paginas[i].map((q) => q.titulo).join('   ')))
+                      else
+                        OutlinedButton(
+                            onPressed: () => setState(() => _pagina = i),
+                            child: Text(paginas[i].map((q) => q.titulo).join('   '))),
                     ],
-                    selected: {atual},
-                    onSelectionChanged: (v) => setState(() => _pagina = v.first),
-                  ),
+                  ]),
                 ),
               ),
             ),

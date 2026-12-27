@@ -348,7 +348,8 @@ class _RoscaState extends State<Rosca> {
       return '${v >= 0 ? '▲' : '▼'} ${v.abs().round()}% vs mês anterior';
     }
     return LayoutBuilder(builder: (context, lim) {
-      final lado = [lim.maxHeight, lim.maxWidth * .5].reduce((a, b) => a < b ? a : b).clamp(120.0, 320.0);
+      final lado = [lim.maxHeight, lim.maxWidth * .5].reduce((a, b) => a < b ? a : b).clamp(120.0, 440.0);
+      final letra = (lado / 320 * 12).clamp(12.0, 15.0); // acompanha o tamanho da rosca
       return Row(crossAxisAlignment: CrossAxisAlignment.center, children: [
         SizedBox(
           width: lado,
@@ -372,9 +373,9 @@ class _RoscaState extends State<Rosca> {
                       // a legenda em cima da própria fatia (nas fininhas não cabe)
                       showTitle: total > 0 && e.$2 / total >= .05,
                       title: '${icone?.call(e.$1) ?? ''}\n${parte(e.$2)}'.trim(),
-                      titleStyle: const TextStyle(
-                          fontFamily: 'SourceSans', fontSize: 12, fontWeight: FontWeight.w700, color: Colors.white,
-                          height: 1.1, shadows: [Shadow(blurRadius: 3)])),
+                      titleStyle: TextStyle(
+                          fontFamily: 'SourceSans', fontSize: letra, fontWeight: FontWeight.w700, color: Colors.white,
+                          height: 1.1, shadows: const [Shadow(blurRadius: 3)])),
               ],
             )),
             SizedBox(

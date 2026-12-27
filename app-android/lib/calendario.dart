@@ -66,7 +66,9 @@ class MesCalendario {
 class SaldoDoMes {
   final bool daConta; // false = sobra acumulada (sem saldo do banco)
   final double veio, entrou, saiu, aplicado, resgatado, saldo, outros;
-  const SaldoDoMes(this.daConta, this.veio, this.entrou, this.saiu, this.aplicado, this.resgatado, this.saldo, this.outros);
+  final List<Lancamento> internos; // transferências entre as próprias contas do mês (parte do "outros")
+  const SaldoDoMes(this.daConta, this.veio, this.entrou, this.saiu, this.aplicado, this.resgatado, this.saldo, this.outros,
+      [this.internos = const []]);
 }
 
 SaldoDoMes saldoDoMes(List<Lancamento> lancs, int ano, int mes, [List<Conta> contas = const []]) {
@@ -90,7 +92,8 @@ SaldoDoMes saldoDoMes(List<Lancamento> lancs, int ano, int mes, [List<Conta> con
   final aplicado = soma((l) => l.categoria == aplicacao);
   final resgatado = soma((l) => l.categoria == resgate);
   final outros = _r(saldo - (veio + entrou - saiu - aplicado + resgatado));
-  return SaldoDoMes(daConta, _r(veio), entrou, saiu, aplicado, resgatado, _r(saldo), outros == 0 ? 0 : outros);
+  return SaldoDoMes(daConta, _r(veio), entrou, saiu, aplicado, resgatado, _r(saldo), outros == 0 ? 0 : outros,
+      [for (final l in doMes) if (l.interna && l.categoria != aplicacao && l.categoria != resgate) l]);
 }
 
 /// Total investido (aplicações menos resgates) e na poupança, somando todos os meses até (ano, mes).

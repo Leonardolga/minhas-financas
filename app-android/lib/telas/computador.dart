@@ -239,7 +239,7 @@ class _CasaComputadorState extends State<CasaComputador> {
                   ComoUsar(_atual),
                 ]),
               ),
-            if (const ['resumo', 'lancamentos', 'importar', 'pagar', 'avisos'].contains(_atual)) const AvisoJaPagou(),
+            if (const ['lancamentos', 'importar', 'pagar', 'avisos'].contains(_atual)) const AvisoJaPagou(),
             // no Início o aviso de repetidos vai na linha dos outros avisos
             if (const ['lancamentos', 'importar', 'pagar', 'avisos'].contains(_atual)) const AvisoRepetidos(),
             Expanded(

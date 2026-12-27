@@ -280,4 +280,11 @@ void main() {
     expect(previstas([entrada(11, 90, fixa: 1, dia: 5)]), [90]);
     expect(previstas([...base, entrada(12, 300, fixa: 1, nome: 'ALUGUEL RECEBIDO INVENTADO')]), [300, 140]);
   });
+
+  test('o que entra em "outros" pode ser listado', () {
+    Lancamento l(int dia, String d, double v, String tipo, {bool interna = false}) => Lancamento(
+        data: DateTime(2026, 6, dia), descricao: d, valor: v, tipo: tipo, categoriaId: 1, interna: interna);
+    final s = saldoDoMes([l(3, 'PADARIA', 20, 'saida'), l(4, 'PARA MINHA CONTA', 100, 'saida', interna: true)], 2026, 6);
+    expect([for (final x in s.internos) x.descricao], ['PARA MINHA CONTA']);
+  });
 }

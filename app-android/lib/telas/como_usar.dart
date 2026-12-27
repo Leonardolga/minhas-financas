@@ -69,13 +69,8 @@ class BotaoTema extends StatelessWidget {
             PopupMenuItem(value: ThemeMode.light, child: Text('☀️ Claro')),
             PopupMenuItem(value: ThemeMode.dark, child: Text('🌙 Escuro')),
           ],
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-            decoration: BoxDecoration(
-                border: Border.all(color: Theme.of(context).colorScheme.outline),
-                borderRadius: BorderRadius.circular(20)),
-            child: const Text('🌓 Tema'),
-          ),
+          // o mesmo formato dos botões ao lado; quem recebe o clique é o menu
+          child: IgnorePointer(child: OutlinedButton(onPressed: () {}, child: const Text('🌓 Tema'))),
         ),
       );
 }

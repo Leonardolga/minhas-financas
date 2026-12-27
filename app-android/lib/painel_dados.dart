@@ -36,7 +36,18 @@ class Historico {
   }
 }
 
+// o histórico inteiro é a conta mais pesada das telas de gráficos: fica guardado até alguma coisa mudar no arquivo
+final _guardado = Expando<(int, Historico)>();
+
 Future<Historico> lerHistorico(Banco b) async {
+  final mudancas = (await b.db.rawQuery('SELECT total_changes() AS n')).first['n'] as int;
+  if (_guardado[b.db] case (final antes, final h) when antes == mudancas) return h;
+  final h = await _calcularHistorico(b);
+  _guardado[b.db] = (mudancas, h);
+  return h;
+}
+
+Future<Historico> _calcularHistorico(Banco b) async {
   final lancs = await b.lancamentosEntre(DateTime(1900), DateTime(2200));
   final meses = <Mes>{for (final l in lancs) (l.data.year, l.data.month)};
   for (final f in await b.faturas()) {

@@ -115,6 +115,26 @@ def cartao_junto(por_categoria, itens):
     return ordenar(junto), ordenar(dentro)
 
 
+def pagas_adiantadas(faturas, ano, mes):
+    """Faturas que vencem depois, mas foram pagas neste mês e por isso contaram nele."""
+    chave = f"{ano:04d}-{mes:02d}"
+    return [f for f in faturas if str(f["conta_em"])[:7] == chave and str(f["vencimento"])[:7] != chave]
+
+
+def nota_do_cartao(faturas):
+    """O recado da aba do cartão: em que mês os gastos destas faturas entraram."""
+    antes = [f for f in faturas if str(f["conta_em"])[:7] != str(f["vencimento"])[:7]]
+    meses = ("janeiro fevereiro março abril maio junho julho agosto setembro outubro novembro dezembro").split()
+    if not antes:
+        return ("Estes gastos já entram no total do mês, cada um na sua categoria. "
+                "Aqui você vê o que tem dentro da fatura.")
+    dia = str(antes[0]["pago_em"])[:10]
+    quais = "estes gastos" if len(antes) == len(faturas) else "parte destes gastos"
+    contaram = "contaram" if len(antes) == len(faturas) else "contou"
+    return (f"Paga em {dia[8:10]}/{dia[5:7]}, antes do mês do vencimento: {quais} {contaram} em "
+            f"{meses[int(dia[5:7]) - 1]}, não neste mês. Aqui você vê o que tem dentro da fatura.")
+
+
 def para_dataframe(lancamentos):
     lancamentos = [l for l in lancamentos if not l.get("interna")]  # transferências entre contas próprias
     df = pd.DataFrame(lancamentos, columns=["data", "descricao", "valor", "tipo", "categoria", "forma", "pessoa"])

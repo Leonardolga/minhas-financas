@@ -225,3 +225,20 @@ def test_cartao_junto_uma_fatia_e_o_que_tem_dentro():
 def test_cartao_junto_sem_fatura_no_mes_nao_muda_nada():
     junto, dentro = A.cartao_junto({"Cartão de crédito": 50.0, "Casa": 80.0}, [])
     assert junto == [("Casa", 80.0), ("Cartão de crédito", 50.0)] and dentro == []
+
+
+def test_fatura_paga_adiantada_aparece_no_mes_em_que_contou():
+    fats = [{"id": 1, "vencimento": "2026-11-01", "conta_em": "2026-10-24", "pago_em": "2026-10-24"},
+            {"id": 2, "vencimento": "2026-12-01", "conta_em": "2026-11-25", "pago_em": "2026-11-25"},
+            {"id": 3, "vencimento": "2026-11-10", "conta_em": "2026-11-10", "pago_em": None}]
+    assert [f["id"] for f in A.pagas_adiantadas(fats, 2026, 11)] == [2]
+    assert A.pagas_adiantadas(fats, 2026, 12) == []
+
+
+def test_nota_da_aba_do_cartao_diz_em_que_mes_contou():
+    paga = {"vencimento": "2026-12-01", "conta_em": "2026-11-25", "pago_em": "2026-11-25"}
+    assert A.nota_do_cartao([paga]) == ("Paga em 25/11, antes do mês do vencimento: estes gastos contaram em "
+                                        "novembro, não neste mês. Aqui você vê o que tem dentro da fatura.")
+    normal = {"vencimento": "2026-12-01", "conta_em": "2026-12-01", "pago_em": None}
+    assert A.nota_do_cartao([normal]) == ("Estes gastos já entram no total do mês, cada um na sua categoria. "
+                                          "Aqui você vê o que tem dentro da fatura.")

@@ -258,6 +258,17 @@ _NOMES_BANCO = [
 _TIPOS_SAIDA = {"DEBIT", "PAYMENT", "CHECK", "FEE", "SRVCHG", "ATM", "POS", "CASH", "DIRECTDEBIT"}
 
 
+# linha de saldo ou de total do extrato: só a expressão inteira, para não engolir loja ("TOTALPASS", "SALDO LIVRE")
+_RE_RESUMO = re.compile(r"^(S A L D O|SALDO|TOTAL)"
+                        r"( (ANTERIOR|ATUAL|FINAL|INICIAL|DISPONIVEL|BLOQUEADO|PARCIAL|TOTAL|GERAL|EM CONTA( CORRENTE)?|"
+                        r"DA CONTA|NA DATA|NO DIA|DO DIA|DO PERIODO|DO MES|DE ENTRADAS|DE SAIDAS|DE CREDITOS|DE DEBITOS|"
+                        r"ENTRADAS|SAIDAS|CREDITOS|DEBITOS|EM \d.*))*[ :\d/.,R$()-]*$")
+
+
+def linha_de_resumo(descricao):
+    return bool(_RE_RESUMO.match(" ".join(normalizar_texto(descricao).split())))
+
+
 def decodificar(conteudo: bytes):
     """Texto do arquivo. Bancos brasileiros costumam gravar OFX e CSV em Windows-1252 (latin-1)."""
     try:
@@ -288,7 +299,7 @@ def ler_ofx(texto, banco="OFX"):
         dt, val = campo("DTPOSTED")[:8], campo("TRNAMT")
         if not dt or not val:
             continue
-        valor = float(val.replace(" ", "").replace(",", "."))
+        valor = valor_flex(val) if "," in val and "." in val else float(val.replace(" ", "").replace(",", "."))
         if valor > 0 and campo("TRNTYPE").upper() in _TIPOS_SAIDA:
             valor = -valor
         memo, nome = campo("MEMO"), campo("NAME")
@@ -410,7 +421,7 @@ def ler_csv_conhecido(texto, banco):
             desc = f"{l[c('Tipo')]} {l[c('Origem / Destino')]}".strip()
             s = None
         desc = re.sub(r"\s+", " ", desc or "").strip()
-        if not d or not v or not desc or normalizar_texto(desc).startswith(("SALDO", "TOTAL")):
+        if not d or not v or not desc or linha_de_resumo(desc):
             continue
         transacoes.append(Transacao(d, desc, round(v, 2)))
         if s is not None:
@@ -550,7 +561,7 @@ def ler_planilha(nome_arquivo, conteudo: bytes, formatos=None):
     for l in corpo:
         d = data_flex(l[idx["data"]])
         desc = re.sub(r"\s+", " ", l[idx["descricao"]]).strip()
-        if not d or not desc or normalizar_texto(desc).startswith(("SALDO", "S A L D O", "TOTAL")):
+        if not d or not desc or linha_de_resumo(desc):
             continue
         if "valor" in idx:
             v = valor_flex(l[idx["valor"]])

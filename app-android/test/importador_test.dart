@@ -1,4 +1,6 @@
+import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minhas_financas/importador.dart';
@@ -87,6 +89,13 @@ Data Lançamentos Valor (R\$)
     expect(valorFlex('-2.000'), -2000);
     expect(valorFlex('1500.5'), 1500.5);
     expect(valorFlex('\u221212,50'), -12.5);
+  });
+
+  test('arquivo estragado avisa em português, como no computador', () async {
+    final lixo = Uint8List.fromList(utf8.encode('isto nao e um pdf'));
+    for (final nome in ['a.pdf', 'a.xlsx']) {
+      await expectLater(() => lerExtrato(nome, lixo), throwsA(isA<FormatException>().having((e) => e.message, 'mensagem', contains('estragado'))), reason: nome);
+    }
   });
 
   // Extrato do Banco do Brasil em PDF (texto inventado, na ordem em que o pdfium lê o PDF real)

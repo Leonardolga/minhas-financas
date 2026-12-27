@@ -5,8 +5,10 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:xml/xml.dart';
 
+import 'pdf_texto.dart' show arquivoEstragado;
+
 List<List<String>> lerXlsx(Uint8List bytes) {
-  const erro = FormatException('Não consegui abrir esta planilha. Salve como .xlsx ou CSV e tente de novo.');
+  const erro = FormatException(arquivoEstragado);
   final Archive zip;
   try {
     zip = ZipDecoder().decodeBytes(bytes);

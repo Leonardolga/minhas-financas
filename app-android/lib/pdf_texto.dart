@@ -113,6 +113,9 @@ String montarTexto(List<Letra> letras, {bool porTopo = false}) {
 }
 
 /// No app, main() inicia o pdfium que vem junto (pdfrxFlutterInitialize) e marca isto; nos testes, baixa.
+const arquivoEstragado = 'Este arquivo está estragado ou não é do tipo que o nome diz. '
+    'Baixe de novo no site ou app do banco e tente outra vez.';
+
 bool pdfIniciado = false;
 Future<void> Function() iniciarPdf = pdfrxInitialize;
 
@@ -125,7 +128,12 @@ Future<List<PaginaPdf>> lerPdf(Uint8List bytes, {bool espacosSemLargura = false}
     await iniciarPdf();
     pdfIniciado = true;
   }
-  final doc = await PdfDocument.openData(bytes);
+  final PdfDocument doc;
+  try {
+    doc = await PdfDocument.openData(bytes);
+  } catch (_) {
+    throw const FormatException(arquivoEstragado);
+  }
   try {
     final paginas = <PaginaPdf>[];
     for (final p in doc.pages) {

@@ -103,7 +103,8 @@ class FaturaSalva {
   final DateTime vencimento;
   final double total; // o boleto
   final double gasto; // a soma das compras
-  const FaturaSalva(this.id, this.banco, this.cartao, this.vencimento, this.total, {this.gasto = 0});
+  final DateTime? emissao; // o dia do fechamento
+  const FaturaSalva(this.id, this.banco, this.cartao, this.vencimento, this.total, {this.gasto = 0, this.emissao});
   String get nome => cartao.isEmpty ? banco : '$banco final $cartao';
 }
 
@@ -278,7 +279,9 @@ class ItemSalvo {
   final String descricao, parcela, categoria;
   final double valor;
   final int categoriaId;
-  const ItemSalvo(this.id, this.data, this.descricao, this.parcela, this.valor, this.categoriaId, this.categoria);
+  final bool exterior; // compra feita fora do país
+  const ItemSalvo(this.id, this.data, this.descricao, this.parcela, this.valor, this.categoriaId, this.categoria,
+      {this.exterior = false});
 }
 
 class Meta {
@@ -1976,7 +1979,7 @@ class Banco {
       for (final r in l)
         FaturaSalva(r['id'] as int, r['banco'] as String, r['cartao'] as String,
             DateTime.parse(r['vencimento'] as String), (r['total'] as num).toDouble(),
-            gasto: (r['gasto'] as num?)?.toDouble() ?? 0)
+            gasto: (r['gasto'] as num?)?.toDouble() ?? 0, emissao: DateTime.tryParse(r['emissao'] as String? ?? ''))
     ];
   }
 
@@ -2085,7 +2088,8 @@ class Banco {
     return [
       for (final r in l)
         ItemSalvo(r['id'] as int, DateTime.parse(r['data'] as String), r['descricao'] as String,
-            r['parcela'] as String, (r['valor'] as num).toDouble(), r['categoria_id'] as int, r['categoria'] as String)
+            r['parcela'] as String, (r['valor'] as num).toDouble(), r['categoria_id'] as int, r['categoria'] as String,
+            exterior: r['internacional'] == 1)
     ];
   }
 

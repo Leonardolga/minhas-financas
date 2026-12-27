@@ -353,4 +353,18 @@ void main() {
     expect([for (final c in await cp.listar(b)) c.categoria], ['Casa Nova']);
     expect([for (final p in await b.previstos()) p.categoria], ['Casa Nova']);
   });
+
+  test('a fatura guardada traz o dia do fechamento e marca as compras do exterior', () async {
+    final b = await novoBanco();
+    final cat = (await b.categorias('saida')).first.id;
+    await b.salvarFatura(
+        Fatura('Banco', '1111', DateTime(2027, 1, 10), DateTime(2027, 1, 2), 30, 30, itens: [
+          ItemFatura(DateTime(2026, 12, 15), 'LOJA NACIONAL', 10),
+          ItemFatura(DateTime(2026, 12, 16), 'LOJA DE FORA', 20, internacional: true),
+        ]),
+        [cat, cat]);
+    final f = (await b.faturas()).single;
+    expect(f.emissao, DateTime(2027, 1, 2));
+    expect([for (final i in await b.itensFatura(f.id)) i.exterior], [false, true]);
+  });
 }

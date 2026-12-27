@@ -557,7 +557,8 @@ class _GraficosComputadorState extends State<GraficosComputador> {
         if (cartoes.length >= 2) filtro,
         Abas(const ['Gráficos', 'Tudo o que está na fatura'], _cartaoVer, (i) => setState(() => _cartaoVer = i)),
         for (final f in faturas)
-          Text('${f.banco} · cartão final ${f.cartao.isEmpty ? '?' : f.cartao} · vence em ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)}',
+          Text('${f.banco} · cartão final ${f.cartao.isEmpty ? '?' : f.cartao} · ${referenteA(f.vencimento)}'
+              '${f.emissao == null ? '' : ' · fechou em ${dataLonga(f.emissao!)}'} · vence em ${dataLonga(f.vencimento)}',
               style: const TextStyle(fontWeight: FontWeight.w700)),
       ]),
       const SizedBox(height: 8),
@@ -596,14 +597,15 @@ class _GraficosComputadorState extends State<GraficosComputador> {
         Expanded(
             child: TabelaEmPaginas(
           key: ValueKey('fatura ${e.ano} ${e.mes} $sel'),
-          titulos: const ['Data da compra', 'Descrição', 'Parcela', 'Valor (R\$)', 'Categoria'],
-          larguras: const [150, -5, 100, 140, -3],
+          titulos: const ['Data da compra', 'Descrição', 'Parcela', 'Valor (R\$)', 'Categoria', 'Exterior'],
+          larguras: const [150, -5, 100, 140, -3, 100],
           total: itens.length,
           chaves: {
             0: (i) => itens[i].data.millisecondsSinceEpoch,
             1: (i) => normalizar(itens[i].descricao),
             3: (i) => itens[i].valor,
             4: (i) => normalizar(itens[i].categoria),
+            5: (i) => itens[i].exterior ? 1 : 0,
           },
           linha: (i) {
             final it = itens[i];
@@ -613,6 +615,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
               celula(it.parcela),
               celula(brl(it.valor)),
               celula('${iconeCategoria(it.categoria)} ${it.categoria}  ▾'),
+              celula(it.exterior ? '☑' : '☐'),
             ];
           },
           aoTocar: (i) => trocarCategoriaDoItem(context, e, itens[i]),

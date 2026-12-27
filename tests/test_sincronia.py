@@ -289,3 +289,18 @@ def test_a_mesma_compra_escrita_de_dois_jeitos_nao_vira_duas(tmp_path):
     assert len(_tudo(cel)) == esperado and len(_tudo(pc)) == esperado
     arq, r = _sinc(cel, arq)
     assert len(_tudo(cel)) == esperado and r["recebido"]["novos"] == 0
+
+
+def test_dia_e_grupo_da_calculadora_vao_junto(tmp_path):
+    pc, app = Banco(tmp_path / "pc.db"), Banco(tmp_path / "app.db")
+    pc.salvar_item_calculadora("conta", "Aluguel", 900, dia=5)
+    pc.salvar_item_calculadora("destino", "Reserva", 100, grupo=pc.GRUPOS_DESTINO[1])
+    arq, _ = _sinc(pc, None)
+    arq, _ = _sinc(app, arq)
+    campos = "SELECT nome, dia, grupo FROM calculadora ORDER BY nome"
+    assert _sql(app, campos) == [("Aluguel", 5, None), ("Reserva", None, pc.GRUPOS_DESTINO[1])]
+    # mudar ou apagar o dia num aparelho chega no outro
+    _sql(app, "UPDATE calculadora SET dia = NULL WHERE nome = 'Aluguel'")
+    arq, _ = _sinc(app, arq)
+    arq, _ = _sinc(pc, arq)
+    assert _sql(pc, campos) == _sql(app, campos) == [("Aluguel", None, None), ("Reserva", None, pc.GRUPOS_DESTINO[1])]

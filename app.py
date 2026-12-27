@@ -9,6 +9,7 @@ import streamlit as st
 import hashlib
 import html
 import json
+import re
 from collections import Counter
 import logging
 import os
@@ -137,6 +138,12 @@ def escolher_perfil(nome):
     st.query_params["perfil"] = nome
 
 
+def digitado(texto):
+    """Nome ou descrição dentro de um texto formatado: aparece como foi escrito (um $ ou * não vira fórmula nem
+    itálico)."""
+    return re.sub(r"([\\`*_\[\]<>#$|~])", r"\\\1", str(texto))
+
+
 def brl(valor):
     s = f"{abs(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     return f"-R$ {s}" if valor < 0 else f"R$ {s}"
@@ -163,6 +170,9 @@ CSS_GERAL = """<style>
 .st-key-orc_red [data-testid="stProgressBarTrack"] > div {background: #ec4647 !important}
 .st-key-orc_orange [data-testid="stProgressBarTrack"] > div {background: #f5a524 !important}
 .st-key-orc_green [data-testid="stProgressBarTrack"] > div {background: #00b894 !important}
+/* valor grande quebra a linha em vez de virar "R$ 799.9..." */
+[data-testid="stMetricValue"], [data-testid="stMetricValue"] * {white-space: normal !important;
+  overflow: visible !important; text-overflow: clip !important}
 </style>"""
 
 
@@ -292,7 +302,7 @@ def cabecalho(chave, titulo, extra=None, explicar=False):
         st.caption(sobre)
     if chave in ("resumo", "painel", "insights", "lancamentos") and conta_filtro():
         nome = next((c["nome"] for c in banco().listar_contas() if c["id"] == conta_filtro()), "")
-        st.info(f"Mostrando só a conta **{nome}**. Para ver tudo, escolha *Todas as contas* na barra lateral.",
+        st.info(f"Mostrando só a conta **{digitado(nome)}**. Para ver tudo, escolha *Todas as contas* na barra lateral.",
                 icon="🏦")
 
 
@@ -2012,7 +2022,7 @@ def pagina_metas():
         pr = insights.progresso_meta(m, lancs, hoje)
         with st.container(border=True):
             c1, c2 = st.columns([5, 1], vertical_alignment="center")
-            c1.markdown(f"#### {m['nome']}")
+            c1.markdown(f"#### {digitado(m['nome'])}")
             c1.progress(pr["pct"], text=f"{brl(pr['juntado'])} de {brl(m['alvo'])} · {pr['pct'] * 100:.0f}%")
             c1.markdown(texto_meta(m, pr))
             d_meta = graficos.dados_meta(m, lancs, hoje)
@@ -2132,7 +2142,7 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
     for i in reais:
         c1, c2, c3, c4 = st.columns([5, 2, 1, 1], vertical_alignment="center")
         nome = (f"PIX {'de' if i['tipo'] == 'entrada' else 'para'} {i['pessoa']}" if i.get("pessoa") else i["nome"])
-        c1.markdown(f"{visual.icone(i['categoria'])} **{nome}**{' ↔' if i.get('interna') else ''} · {i['categoria']}")
+        c1.markdown(f"{visual.icone(i['categoria'])} **{digitado(nome)}**{' ↔' if i.get('interna') else ''} · {i['categoria']}")
         c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}**")
         with c3.popover("✏️", help="Editar este lançamento"):
             l = do_mes.get(i["id"])
@@ -2147,14 +2157,14 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
                     except ValueError as e:
                         st.error(str(e))
         with c4.popover("🗑️", help="Excluir este lançamento"):
-            st.markdown(f"Excluir **{nome}** ({brl(i['valor'])})? Não dá para desfazer.")
+            st.markdown(f"Excluir **{digitado(nome)}** ({brl(i['valor'])})? Não dá para desfazer.")
             if st.button("Excluir", type="primary", key=f"{chave}_exc_{i['id']}"):
                 b.excluir_lancamento(i["id"])
                 st.toast("Lançamento excluído.", icon="🗑️")
                 st.rerun()
     for i in previstos:
         c1, c2, c3, c4 = st.columns([5, 2, 1, 1], vertical_alignment="center")
-        c1.markdown(f"🗓️ **{i['nome']}** · previsto" + (f" · {i['categoria']}" if i["categoria"] else ""))
+        c1.markdown(f"🗓️ **{digitado(i['nome'])}** · previsto" + (f" · {i['categoria']}" if i["categoria"] else ""))
         c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}**")
         with c3.popover("✏️", help="Editar este previsto"):
             _form_previsto(b, f"{chave}_edp_{i['id']}", dia, i)
@@ -2163,13 +2173,13 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
             st.rerun()
     for i in [i for i in esperados if i.get("conta_pagar")]:
         c1, c2 = st.columns([5, 4], vertical_alignment="center")
-        c1.markdown(f"🧾 **{i['nome']}** · conta a pagar" + (f" · {i['categoria']}" if i["categoria"] else ""))
+        c1.markdown(f"🧾 **{digitado(i['nome'])}** · conta a pagar" + (f" · {i['categoria']}" if i["categoria"] else ""))
         c2.markdown(f"**{brl(-i['valor'])}**")
     esperados = [i for i in esperados if not i.get("conta_pagar")]
     for i in esperados:
         c1, c2 = st.columns([5, 4], vertical_alignment="center")
         quando = i.get("quando")
-        c1.markdown(f"🔁 **{i['nome']}** · costuma vir " + (f"neste dia ({quando})" if quando else "neste dia") + (f" · {i['categoria']}" if i["categoria"] else ""))
+        c1.markdown(f"🔁 **{digitado(i['nome'])}** · costuma vir " + (f"neste dia ({quando})" if quando else "neste dia") + (f" · {i['categoria']}" if i["categoria"] else ""))
         c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}** (média)")
     if esperados:
         st.caption("🔁 = se repete todo mês nos seus extratos (pelos 6 meses anteriores). Entra no saldo "
@@ -2678,7 +2688,7 @@ def quadro_conferencia(b, conta):
                 f"lançamentos dão {brl(r['esperado'])}: o banco tem {brl(abs(r['diferenca']))} {mais}, então {falta}. "
                 "Se faltar um período, importe o extrato dele.").replace("$", "\\$"), icon="⚠️")
     for motivo, l in r["suspeitos"]:
-        st.markdown(f"- {l['data']:%d/%m} · {l['descricao']} · {brl(l['valor'])}: **{motivo}**".replace("$", "\\$"))
+        st.markdown(f"- {l['data']:%d/%m} · {digitado(l['descricao'])} · {digitado(brl(l['valor']))}: **{motivo}**")
 
 
 def pagina_contas():
@@ -2840,7 +2850,7 @@ VALE_PARA = ["Só neste mês", "Deste mês em diante"]
 def janela_item_futuro(x, ano, mes):
     b = banco()
     if x["ref"] is None:
-        st.markdown(f"**{x['nome']}** · dia {x['dia']} · {brl(x['valor'])}".replace("$", "\\$"))
+        st.markdown(f"**{digitado(x['nome'])}** · dia {x['dia']} · {digitado(brl(x['valor']))}")
         st.write("A fatura vem do arquivo do cartão: para mudar, importe de novo ou mude os itens em "
                  "Gráficos e avisos › Cartão." if x["origem"] == "fatura" else
                  "Já está lançado neste mês: para mudar, abra Lançamentos.")
@@ -3195,8 +3205,8 @@ def mostrar_juntadas(b, juntadas, chave):
     """Anotado com outro nome que conta uma vez só junto com a conta que se repete: dá para separar."""
     for j in juntadas:
         c1, c2 = st.columns([4, 1], vertical_alignment="center")
-        c1.caption(f"👯 **{j['nome']}** e **{j['com']}** têm o mesmo valor ({brl(j['valor'])}) em dias próximos: "
-                   "contei uma vez só.".replace("$", "\\$"))
+        c1.caption(f"👯 **{digitado(j['nome'])}** e **{digitado(j['com'])}** têm o mesmo valor ({digitado(brl(j['valor']))}) em dias próximos: "
+                   "contei uma vez só.")
         if c2.button("São contas diferentes", key=f"sep_{chave}_{j['id']}", width="stretch"):
             b.separar_previsto(j["id"])
             st.rerun()
@@ -3366,7 +3376,7 @@ def janela_conta(conta=None):
 def janela_paguei(o, item=None):
     """item: linha de contas_pagar.a_vir, que vira conta cadastrada só quando a pessoa confirma."""
     b = banco()
-    st.markdown(f"**{o['nome']}** · vence em {o['vencimento']:%d/%m} · {brl(o['valor'])}")
+    st.markdown(f"**{digitado(o['nome'])}** · vence em {o['vencimento']:%d/%m} · {brl(o['valor'])}")
     como = st.radio("Como você pagou?", ["PIX, boleto ou banco", "Dinheiro"], horizontal=True, key="cp_como")
     c1, c2 = st.columns(2)
     quando = c1.date_input("Dia do pagamento", date.today(), format="DD/MM/YYYY", key="cp_quando")
@@ -3394,10 +3404,9 @@ def janela_ja_pagou():
         mesmo = s["tipo"] == "mesmo"
         with st.container(border=True):
             c1, c2, c3 = st.columns([5, 2, 2], vertical_alignment="center")
-            titulo = f"**{o['nome']}** · marcada como paga em dinheiro ({brl(o['paga']['valor'])})" if mesmo \
-                else f"**{o['nome']}** · {brl(o['valor'])} · vencimento {o['vencimento']:%d/%m}"
-            c1.markdown((titulo + f"  \n:gray[Extrato: {l['data']:%d/%m} · {l['descricao']} · {brl(l['valor'])}]")
-                        .replace("$", "\\$"))
+            titulo = f"**{digitado(o['nome'])}** · marcada como paga em dinheiro ({digitado(brl(o['paga']['valor']))})" \
+                if mesmo else f"**{digitado(o['nome'])}** · {digitado(brl(o['valor']))} · vencimento {o['vencimento']:%d/%m}"
+            c1.markdown((titulo + f"  \n:gray[Extrato: {l['data']:%d/%m} · {digitado(l['descricao'])} · {digitado(brl(l['valor']))}]"))
             c2.button("É o mesmo" if mesmo else "É essa", type="primary", width="stretch", key=f"cp_sim_{n}",
                       on_click=contas_pagar.confirmar, args=(b, s))
             c3.button("São dois" if mesmo else "Não é", width="stretch", key=f"cp_nao_{n}",
@@ -3472,7 +3481,7 @@ COMO_VEM = {"todo mês": ("todo mês", "🔁 Se repete"), "anotado": ("uma vez",
 def linha_a_vir(x, k, c, ano, mes):
     """Uma linha do que vai vir e ainda não foi cadastrado."""
     parcela, situacao = COMO_VEM[x["origem"]]
-    c[0].markdown(f"{visual.rotulo(x['categoria'] or 'Outras despesas').split()[0]} **{x['nome']}**")
+    c[0].markdown(f"{visual.rotulo(x['categoria'] or 'Outras despesas').split()[0]} **{digitado(x['nome'])}**")
     c[1].markdown(f"{x['vencimento']:%d/%m}")
     c[2].markdown(brl(x["valor"]).replace("$", "\\$"))
     c[3].markdown(parcela)
@@ -3528,7 +3537,7 @@ def pagina_pagar():
             linha_a_vir(o, f"{ano}_{mes}_{n}", c, ano, mes)
             continue
         k = f"{o['id']}_{o['mes']}"
-        c[0].markdown(f"{visual.rotulo(o['categoria'] or 'Outras despesas').split()[0]} **{o['nome']}**")
+        c[0].markdown(f"{visual.rotulo(o['categoria'] or 'Outras despesas').split()[0]} **{digitado(o['nome'])}**")
         c[1].markdown(f"{o['vencimento']:%d/%m}")
         c[2].markdown(brl(o["valor"]).replace("$", "\\$"))
         c[3].markdown(o["parcela"])
@@ -3552,8 +3561,7 @@ def quadro_contas_a_vencer(b):
                       "Contas vencidas e sem marcar, e as que vencem nos próximos 7 dias.")
         for o in lista[:5]:
             c1, c2 = st.columns([8, 1.4], vertical_alignment="center")
-            c1.markdown(f"{texto_situacao(o)} · **{o['nome']}** · {o['vencimento']:%d/%m} · {brl(o['valor'])}"
-                        .replace("$", "\\$"))
+            c1.markdown(f"{texto_situacao(o)} · **{digitado(o['nome'])}** · {o['vencimento']:%d/%m} · {digitado(brl(o['valor']))}")
             if c2.button("Paguei", key=f"cp_av_{o['id']}_{o['mes']}", type="primary", width="stretch"):
                 janela_paguei(o)
         st.page_link(PAGINAS["pagar"], label="Ver todas as contas a pagar", icon="🧾")
@@ -4135,7 +4143,7 @@ def perguntar_dobro_fatura(b, lidas):
         compras = [{"data": i.data.isoformat(), "valor": i.valor, "parcela": i.parcela} for i in fat.itens]
         igual = next((n for n, c in vistas if repetidos.mesma_fatura(compras, c)), None)
         if igual is not None:
-            st.warning(f"👯 **{nome}** tem as mesmas compras de **{igual}**: parece a mesma fatura.")
+            st.warning(f"👯 **{digitado(nome)}** tem as mesmas compras de **{digitado(igual)}**: parece a mesma fatura.")
             if not st.checkbox("São faturas diferentes: importar as duas", key=f"dobro_lote_{k}_{nome}"):
                 ignorar.add(k)
                 continue
@@ -4144,7 +4152,7 @@ def perguntar_dobro_fatura(b, lidas):
         if ja:
             quais = ", ".join(f"vencimento {pd.Timestamp(f['vencimento']):%d/%m/%Y} (final {f['cartao'] or '?'})"
                               for f in ja)
-            st.warning(f"👯 **{nome}** parece a fatura que já está no app: {quais}.")
+            st.warning(f"👯 **{digitado(nome)}** parece a fatura que já está no app: {quais}.")
             if st.radio("O que fazer?", ["Substituir a que já está", "São faturas diferentes"], horizontal=True,
                         key=f"dobro_fat_{k}_{nome}") == "Substituir a que já está":
                 trocar[k] = [f["id"] for f in ja]
@@ -4480,9 +4488,9 @@ def quadro_extrato(b, lidos, conta_de, chave):
         erros = conferencia.leitura(extrato.saldos, extrato.transacoes)
         if erros:
             dia, lido, banco_diz = erros[0]
-            st.error((f"**{nome}: a leitura não fecha com o saldo do banco** em {len(erros)} dia(s). O primeiro é "
-                      f"{dia:%d/%m/%Y}: pelo que foi lido daria {brl(lido)} e o banco diz {brl(banco_diz)}. "
-                      "Não apague nada por esta conferência e avise quem cuida do app.").replace("$", "\\$"), icon="🛑")
+            st.error((f"**{digitado(nome)}: a leitura não fecha com o saldo do banco** em {len(erros)} dia(s). O primeiro é "
+                      f"{dia:%d/%m/%Y}: pelo que foi lido daria {digitado(brl(lido))} e o banco diz {digitado(brl(banco_diz))}. "
+                      "Não apague nada por esta conferência e avise quem cuida do app."), icon="🛑")
             return
     contas = {}
     for _, _, extrato in lidos:
@@ -4710,7 +4718,7 @@ def revisar_extratos(b, arquivos, pasta_extratos):
         aviso_iguais("importado")
         for c in b.listar_contas():
             if c["id"] in conta_de.values() and b.conferir_saldo(c["id"]):
-                st.markdown(f"**{c['nome']}**")
+                st.markdown(f"**{digitado(c['nome'])}**")
                 quadro_conferencia(b, c)
         soltos = sum(1 for l in b.listar_lancamentos() if l["categoria"] in INCERTAS)
         if soltos:
@@ -4755,10 +4763,10 @@ def pagina_insights():
         if not estranhas and not alertas:
             st.success(f"Nada fora do normal em {nome_mes}.", icon="✅")
         icone_tipo = {"dobro": "👯 Em dobro", "acima": "⚡ Acima do normal", "nova": "🆕 Assinatura nova"}
-        for a in estranhas[:8]:
+        for n, a in enumerate(estranhas[:8]):
             c1, c2 = st.columns([8, 1], vertical_alignment="center")
-            c1.markdown(f"{icone_tipo[a['tipo']]} · **{a['nome']}** · {brl(a['valor'])} · :gray[{a['texto']}]")
-            if c2.button("Ver", key=f"estr_{a['tipo']}_{a['nome']}", type="tertiary"):
+            c1.markdown(f"{icone_tipo[a['tipo']]} · **{digitado(a['nome'])}** · {brl(a['valor'])} · :gray[{a['texto']}]")
+            if c2.button("Ver", key=f"estr_{n}", type="tertiary"):
                 ver_lancamentos(a["categoria"], ano, mes)
         for a in alertas[:6]:
             quanto = f"{a['pct']:+.0f}%" if a["pct"] is not None else "categoria nova"
@@ -5179,7 +5187,7 @@ def pagina_categorizar():
     if feitos:
         nome, onde, _ = feitos[-1]
         c1, c2 = st.columns([4, 1], vertical_alignment="center")
-        c1.success(f"{nome} foi para {visual.rotulo(onde)}.", icon="✅")
+        c1.success(f"{digitado(nome)} foi para {visual.rotulo(onde)}.", icon="✅")
         if c2.button("↩️ Desfazer", width="stretch"):
             b.desfazer_pendente(feitos.pop()[2])
             _limpar_caches()

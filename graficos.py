@@ -327,7 +327,7 @@ def dados_meta(meta, lancamentos, hoje):
     if prazo and prazo > criada and inicial < alvo:
         pontos.append({"data": pd.Timestamp(criada), "valor": inicial, "serie": "Caminho até a meta"})
         pontos.append({"data": pd.Timestamp(prazo), "valor": alvo, "serie": "Caminho até a meta"})
-    d = pd.DataFrame(pontos)
+    d = pd.DataFrame(pontos, columns=["data", "valor", "serie"])
     d["valor_txt"] = d["valor"].map(brl)
     return d
 

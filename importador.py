@@ -2,6 +2,7 @@
 import csv
 import hashlib
 import io
+import os
 import re
 from functools import lru_cache
 import unicodedata
@@ -292,15 +293,21 @@ def banco_do_ofx(texto, padrao="OFX"):
 
 def ler_ofx(texto, banco="OFX"):
     banco = banco_do_ofx(texto, banco)
-    transacoes = []
+    transacoes, ignoradas = [], []
     for bloco in re.findall(r"<STMTTRN>(.*?)(?:</STMTTRN>|(?=<STMTTRN>)|</BANKTRANLIST>)", texto, re.S | re.I):
         def campo(nome):
             m = re.search(rf"<{nome}>([^<\r\n]*)", bloco, re.I)
             return re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
         dt, val = campo("DTPOSTED")[:8], campo("TRNAMT")
-        if not dt or not val:
+        dia, valor = None, valor_flex(val)
+        try:
+            dia = datetime.strptime(dt, "%Y%m%d").date()
+        except ValueError:
+            pass
+        if not dia or valor is None:
+            if dt or val:
+                ignoradas.append(_ignorada(dt, campo("MEMO") or campo("NAME"), val))
             continue
-        valor = valor_flex(val) if "," in val and "." in val else float(val.replace(" ", "").replace(",", "."))
         if valor > 0 and campo("TRNTYPE").upper() in _TIPOS_SAIDA:
             valor = -valor
         memo, nome = campo("MEMO"), campo("NAME")
@@ -313,9 +320,9 @@ def ler_ofx(texto, banco="OFX"):
         else:  # alguns bancos põem o tipo num campo e o favorecido no outro
             desc = f"{memo} {nome}"
         if valor:
-            transacoes.append(Transacao(datetime.strptime(dt, "%Y%m%d").date(), desc or "Sem descrição", valor))
+            transacoes.append(Transacao(dia, desc or "Sem descrição", valor))
     fim = re.search(r"<DTEND>(\d{8})", texto, re.I)
-    periodo_fim = datetime.strptime(fim.group(1), "%Y%m%d").date() if fim else None
+    periodo_fim = data_flex(f"{fim.group(1)[:4]}-{fim.group(1)[4:6]}-{fim.group(1)[6:]}") if fim else None
     conta = re.search(r"<ACCTID>\s*([^<\r\n]+)", texto, re.I)
     agencia = re.search(r"<BRANCHID>\s*([^<\r\n]+)", texto, re.I)
     numero = "/".join(x.group(1).strip() for x in (agencia, conta) if x and x.group(1).strip())
@@ -325,29 +332,36 @@ def ler_ofx(texto, banco="OFX"):
         v = re.search(r"<BALAMT>\s*([-\d.,]+)", bal.group(1), re.I)
         d = re.search(r"<DTASOF>\s*(\d{8})", bal.group(1), re.I)
         if v:
-            saldo = float(v.group(1).replace(",", "."))
-            saldo_data = datetime.strptime(d.group(1), "%Y%m%d").date() if d else periodo_fim
-    return Extrato(banco, transacoes, periodo_fim, numero=numero, saldo=saldo, saldo_data=saldo_data)
+            saldo = valor_flex(v.group(1))
+            dia = d and data_flex(f"{d.group(1)[:4]}-{d.group(1)[4:6]}-{d.group(1)[6:]}")
+            saldo_data = dia or periodo_fim
+    return Extrato(banco, transacoes, periodo_fim, numero=numero, saldo=saldo, saldo_data=saldo_data,
+                   ignoradas=ignoradas)
 
 
 # ---------------- Nubank (CSV da conta e do cartão) ----------------
 def ler_nubank_csv(texto):
     leitor = csv.DictReader(io.StringIO(texto.lstrip("\ufeff")))
     campos = [c.strip().lower() for c in (leitor.fieldnames or [])]
-    transacoes = []
+    conta = "descrição" in campos or "descricao" in campos  # conta: Data,Valor,Identificador,Descrição
+    transacoes, ignoradas = [], []
     for linha in leitor:
         l = {k.strip().lower(): (v or "").strip() for k, v in linha.items() if k}
-        if "descrição" in campos or "descricao" in campos:  # conta: Data,Valor,Identificador,Descrição
-            d = datetime.strptime(l["data"], "%d/%m/%Y").date()
-            v = float(l["valor"])
-            desc = l.get("descrição") or l.get("descricao")
+        dt, val = (l.get("data", ""), l.get("valor", "")) if conta else (l.get("date", ""), l.get("amount", ""))
+        d, v = data_flex(dt), valor_flex(val)
+        if _ilegivel(dt, d, [val]):
+            ignoradas.append(_ignorada(*l.values()))
+            continue
+        if not d or not v:
+            continue
+        if conta:
+            desc = l.get("descrição") or l.get("descricao") or "Sem descrição"
         else:  # cartão: date,title,amount (valor positivo = compra)
-            d = datetime.strptime(l["date"], "%Y-%m-%d").date()
-            v = -float(l["amount"])
-            desc = l["title"]
-        if v:
-            transacoes.append(Transacao(d, desc, v))
-    return Extrato("Nubank", transacoes)
+            desc, v = l.get("title") or "Sem descrição", -v
+        transacoes.append(Transacao(d, desc, v))
+    if not transacoes and ignoradas:
+        raise ValueError("Não deu para ler nenhuma linha deste arquivo. Baixe de novo no app do banco.")
+    return Extrato("Nubank", transacoes, ignoradas=ignoradas)
 
 
 # ---------------- CSV com formato conhecido de outros bancos ----------------
@@ -401,9 +415,16 @@ def ler_csv_conhecido(texto, banco):
     linhas = _linhas_csv(texto, sep)
     i, col = _achar_cabecalho(linhas, nomes)
     c = lambda nome: col[normalizar_texto(nome)]  # noqa: E731
-    transacoes, saldos = [], []
+    transacoes, saldos, ignoradas = [], [], []
     for l in linhas[i + 1:]:
-        if len(l) < len(col):
+        if len(l) <= max(col.values()):
+            if any(re.search(r"\d", x) for x in l):
+                ignoradas.append(_ignorada(*l))
+            continue
+        dt_col, v_cols = {"Inter": ("Data Lançamento", ["Valor"]), "C6 Bank": ("Data Lançamento", ["Entrada(R$)", "Saída(R$)"]),
+                          "Mercado Pago": ("RELEASE_DATE", ["TRANSACTION_NET_AMOUNT"])}.get(banco, ("Data", ["Valor"]))
+        if _ilegivel(l[c(dt_col)], data_flex(l[c(dt_col)]), [l[c(x)] for x in v_cols]):
+            ignoradas.append(_ignorada(*l))
             continue
         if banco == "Inter":
             d, v = data_flex(l[c("Data Lançamento")]), valor_flex(l[c("Valor")])
@@ -427,7 +448,7 @@ def ler_csv_conhecido(texto, banco):
         transacoes.append(Transacao(d, desc, round(v, 2)))
         if s is not None:
             saldos.append((d, s))
-    ex = Extrato(banco, transacoes)
+    ex = Extrato(banco, transacoes, ignoradas=ignoradas)
     ex.saldo, ex.saldo_data = _saldo_mais_recente(saldos)
     return ex
 
@@ -526,8 +547,13 @@ def valor_flex(txt):
         return None
     t = t.replace("\u2212", "-").replace("\u2013", "-")  # sinal de menos "bonito" de alguns bancos
     negativo = t.startswith("-") or t.endswith("-") or t.endswith("D") or (t.startswith("(") and t.endswith(")"))
+    # só moeda, sinal, parênteses e D/C em volta: letra ou aspas no meio não viram outro número
+    t = re.sub(r"^(\+|-|\()?(BRL|US\$|\$)?", r"\1", t)
+    t = re.sub(r"(BRL)$", "", t)
+    if not re.fullmatch(r"[+\-(]{0,2}[\d.,]+[)\-]?[CD]?-?\)?", t):
+        return None
     t = re.sub(r"[^\d.,]", "", t)
-    if not t or not re.search(r"\d", t):
+    if not re.search(r"\d", t):
         return None
     if "," in t and "." in t:
         t = t.replace(".", "").replace(",", ".") if t.rfind(",") > t.rfind(".") else t.replace(",", "")
@@ -554,6 +580,26 @@ def data_flex(txt):
     return None
 
 
+def _ignorada(*partes):
+    """Como a linha que ficou de fora aparece no aviso."""
+    return " ".join(str(p).strip() for p in partes if str(p or "").strip())[:80]
+
+
+def data_possivel(d, hoje=None):
+    return 2000 <= d.year <= (hoje or date.today()).year + 6  # parcela e boleto podem estar alguns anos à frente
+
+
+VALOR_MAXIMO = 1e8  # acima disso é leitura errada (dois campos grudados), não um lançamento de casa
+
+
+def _ilegivel(data_txt, data_, valores):
+    """Linha com cara de lançamento (tem número onde vai o valor, ou data com valor escrito) que não deu para ler."""
+    valores = [v.strip() for v in valores if (v or "").strip()]
+    if any(re.search(r"\d", v) for v in valores):
+        return not data_ or all(valor_flex(v) is None for v in valores)
+    return bool(data_ and valores)
+
+
 def ler_planilha(nome_arquivo, conteudo: bytes, formatos=None):
     """Extrato em CSV/Excel de qualquer banco. `formatos` = {assinatura: mapa} salvos pela pessoa."""
     colunas, corpo = ler_tabela(nome_arquivo, conteudo)
@@ -569,10 +615,8 @@ def ler_planilha(nome_arquivo, conteudo: bytes, formatos=None):
         if linha_de_resumo(desc):
             continue
         valores = [l[idx[p]].strip() for p in ("valor", "credito", "debito") if p in idx and l[idx[p]].strip()]
-        tem_numero = any(re.search(r"\d", v) for v in valores)
-        if tem_numero and (not d or all(valor_flex(v) is None for v in valores)) \
-                or d and valores and not tem_numero:
-            ignoradas.append(" ".join(x.strip() for x in (l[idx["data"]], desc, *valores) if x.strip()))
+        if _ilegivel(l[idx["data"]], d, valores) or (d and not desc and any(valor_flex(v) for v in valores)):
+            ignoradas.append(_ignorada(l[idx["data"]], desc, *valores))
         if not d or not desc:
             continue
         if "valor" in idx:
@@ -603,19 +647,28 @@ ESTRAGADO = ("Este arquivo está estragado ou não é do tipo que o nome diz. "
 
 def ler_extrato(nome_arquivo, conteudo: bytes, formatos=None):
     try:
-        return _ler_extrato(nome_arquivo, conteudo, formatos)
+        ext = _ler_extrato(nome_arquivo, conteudo, formatos)
     except ValueError:
         raise
     except Exception as e:
         if arquivo_estragado(e):
             raise ValueError(ESTRAGADO) from e
         raise
+    ruins = [t for t in ext.transacoes if not data_possivel(t.data) or abs(t.valor) >= VALOR_MAXIMO]
+    if ruins:
+        ext.transacoes = [t for t in ext.transacoes if t not in ruins]
+        ext.ignoradas = ext.ignoradas + [_ignorada(f"{t.data:%d/%m/%Y}", t.descricao, f"{t.valor:.2f}") for t in ruins]
+    return ext
 
 
 def arquivo_estragado(erro):
     """O erro veio das bibliotecas que abrem o arquivo (PDF, Excel, CSV), e não do programa."""
     origem = type(erro).__module__.split(".")[0]
-    return origem in ("pdfplumber", "pdfminer", "zipfile", "openpyxl", "_csv", "csv", "xml") or (
+    bibliotecas = ("pdfplumber", "pdfminer", "openpyxl", "zipfile")
+    tb = erro.__traceback__
+    while tb and not any(f"{os.sep}{b}" in tb.tb_frame.f_code.co_filename for b in bibliotecas):
+        tb = tb.tb_next
+    return bool(tb) or origem in ("pdfplumber", "pdfminer", "zipfile", "openpyxl", "_csv", "csv", "xml") or (
         isinstance(erro, KeyError) and "archive" in str(erro))
 
 

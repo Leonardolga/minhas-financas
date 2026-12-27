@@ -420,7 +420,11 @@ class Banco:
         valores = (nome, round(float(alvo), 2), prazo.isoformat() if prazo else None,
                    round(float(inicial or 0), 2), 1 if usar_poupanca else 0,
                    max(0.0, min(100.0, round(float(100 if parte is None else parte), 1))))
+        from importador import normalizar_texto
         with self._conexao() as con:
+            for outra, dele in con.execute("SELECT id, nome FROM metas").fetchall():
+                if outra != meta_id and normalizar_texto(dele) == normalizar_texto(nome):
+                    raise ValueError(f"A meta '{dele}' já existe. Escolha outro nome.")
             if meta_id:
                 con.execute("UPDATE metas SET nome=?, alvo=?, prazo=?, inicial=?, usar_poupanca=?, parte=? WHERE id=?",
                             valores + (meta_id,))

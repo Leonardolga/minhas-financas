@@ -4,6 +4,7 @@ import 'painel.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'comum.dart';
+import 'dobro.dart';
 import 'como_usar.dart';
 import 'contas.dart' show ResultadoConferencia;
 
@@ -274,7 +275,7 @@ class TelaConferirExtrato extends StatefulWidget {
 class _TelaConferirExtratoState extends State<TelaConferirExtrato> {
   List<String> _chaves = [];
   Set<String> _ja = {};
-  Map<int, ({int id, DateTime data, String descricao})> _manuais = {}; // parecem já lançados à mão
+  Map<int, ({int id, DateTime data, String descricao, int categoriaId})> _manuais = {}; // parecem já lançados à mão
   final Set<int> _naoJuntar = {}; // a pessoa disse que são duas coisas diferentes
   int _consertados = 0; // lançamentos antigos com palavras coladas que ganharam o texto certo
   List<int> _cats = [];
@@ -1094,16 +1095,22 @@ class _TelaConferirFaturaState extends State<TelaConferirFatura> {
   }
 
   Future<void> _salvar() async {
-    final ok = await _carregando(context, 'Importando a fatura…', _gravar);
+    final dobro = await perguntarDobroDaFatura(context, widget.banco, widget.fatura, _cats, _mudou);
+    if (dobro == null || !mounted) return;
+    final (substituir, apagar) = dobro;
+    final ok = await _carregando(context, 'Importando a fatura…', () => _gravar(substituir, apagar));
     if (ok == true && mounted) Navigator.pop(context, true);
   }
 
-  Future<bool> _gravar() async {
+  Future<bool> _gravar(List<int> substituir, List<int> apagar) async {
     final f = widget.fatura;
     for (final i in _mudou) {
       await widget.banco.mudarIguais(f.itens[i].descricao, 'saida', _sugeridas[i], _cats[i]);
     }
-    await widget.banco.salvarFatura(f, _cats);
+    await widget.banco.salvarFatura(f, _cats, substituir: substituir);
+    for (final id in apagar) {
+      await widget.banco.excluirLancamento(id); // fica só a compra da fatura
+    }
     final feitos = <String>{};
     for (final i in _mudou) {
       if (feitos.add(normalizar(f.itens[i].descricao))) await widget.banco.aprenderRegra(f.itens[i].descricao, _cats[i]);

@@ -7,6 +7,7 @@ import '../formato.dart';
 import '../regras.dart';
 import 'categorias.dart' show criarNaHora, criarNaLista, novaCategoria;
 import 'comum.dart';
+import 'dobro.dart';
 
 /// Escolher a categoria de uma compra da fatura (usada também na página Gráficos do computador).
 Future<void> trocarCategoriaDoItem(BuildContext context, Estado e, ItemSalvo it) async {
@@ -71,6 +72,7 @@ class TelaCartao extends StatelessWidget {
                 'no lugar do pagamento da fatura.');
           }
           return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+            AvisoFaturasRepetidas(e),
             for (final f in s.data!) _Fatura(f, (it) => trocarCategoriaDoItem(context, e, it)),
           ]);
         },

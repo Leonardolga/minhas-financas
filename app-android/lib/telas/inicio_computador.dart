@@ -18,6 +18,7 @@ import 'futuro_computador.dart';
 import 'comum.dart';
 import 'quadros.dart';
 import 'tabela.dart';
+import 'dobro.dart';
 
 class _Dados {
   late int repetidos;
@@ -701,6 +702,7 @@ class InicioFuturo extends StatelessWidget {
                     'Antes dos gastos do dia a dia (mercado, combustível e outros que não têm dia certo).',
                     r.sobra < 0 ? corAlerta(context) : null),
               ]),
+              AvisoJuntadas(e, r.juntadas),
               if (r.diaADia > 0) ...[
                 const SizedBox(height: 8),
                 Text('O dia a dia costuma somar cerca de ${brl(r.diaADia)} num mês e não está nas contas acima.',

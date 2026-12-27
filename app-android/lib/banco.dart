@@ -14,6 +14,7 @@ import 'empresas.dart';
 import 'faturas.dart';
 import 'formas.dart';
 import 'formato.dart';
+import 'repetidos.dart';
 import 'importador.dart';
 import 'insights.dart' show fixasPadrao;
 import 'nomes.dart';
@@ -75,8 +76,9 @@ class Previsto {
   final bool contaPagar, paga; // vem de Contas a pagar (paga: não entra nas somas)
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
       this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = '',
-      this.contaPagar = false, this.paga = false, this.substitui = false});
+      this.contaPagar = false, this.paga = false, this.substitui = false, this.separado = false});
   final bool substitui; // conta que entrou no lugar de um item "de costume"
+  final bool separado; // a pessoa disse que não é a conta que se repete com o mesmo valor
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 
@@ -546,19 +548,26 @@ class Banco {
     }
   }
 
-  Future<List<Previsto>> previstos({int? contaId}) async => [
-        for (final r in await db.query('previstos',
-            where: contaId == null ? null : 'conta_id = ?', whereArgs: contaId == null ? null : [contaId],
-            orderBy: 'data, id'))
-          Previsto(
-              id: r['id'] as int,
-              data: DateTime.parse(r['data'] as String),
-              descricao: r['descricao'] as String,
-              valor: (r['valor'] as num).toDouble(),
-              tipo: r['tipo'] as String,
-              categoria: r['categoria'] as String? ?? '',
-              contaId: r['conta_id'] as int?)
-      ];
+  Future<List<Previsto>> previstos({int? contaId}) async {
+    final separados = {
+      for (final r in await db.query('config', where: "chave GLOB 'separado_*'")) r['chave'] as String
+    };
+    return [
+      for (final r in await db.query('previstos',
+          where: contaId == null ? null : 'conta_id = ?', whereArgs: contaId == null ? null : [contaId],
+          orderBy: 'data, id'))
+        Previsto(
+            id: r['id'] as int,
+            data: DateTime.parse(r['data'] as String),
+            descricao: r['descricao'] as String,
+            valor: (r['valor'] as num).toDouble(),
+            tipo: r['tipo'] as String,
+            categoria: r['categoria'] as String? ?? '',
+            contaId: r['conta_id'] as int?,
+            separado: separados.contains(_chaveSeparado(DateTime.parse(r['data'] as String), r['tipo'] as String,
+                (r['valor'] as num).toDouble(), r['descricao'] as String)))
+    ];
+  }
 
   Future<int> salvarPrevisto(Previsto p) async {
     if (p.descricao.trim().isEmpty) throw ArgumentError('Diga o que é, por exemplo: Salário, Conta de luz.');
@@ -1663,8 +1672,8 @@ class Banco {
   /// Grava os lançamentos importados (os que já existem são pulados). Devolve quantos entraram.
   /// {posição: lançamento feito à mão que parece ser o mesmo}: mesmo tipo e valor, até 3 dias de diferença, sem
   /// conta ou na mesma conta. Cada lançamento à mão casa com uma transação só (a mais perto).
-  Future<Map<int, ({int id, DateTime data, String descricao})>> parecidosManuais(
-      List<(int, Transacao)> transacoes, int? contaId) async {
+  Future<Map<int, ({int id, DateTime data, String descricao, int categoriaId})>> parecidosManuais(
+      List<(int, Transacao)> transacoes, int? contaId, {bool qualquerConta = false}) async {
     final manuais = await db.query('lancamentos', where: "chave IS NULL AND (origem IS NULL OR origem = 'manual')");
     final pares = <(int, int, int, Map<String, Object?>)>[];
     for (final (i, t) in transacoes) {
@@ -1677,17 +1686,18 @@ class Banco {
         if (m['tipo'] == t.tipo &&
             ((m['valor'] as num).toDouble() - t.valor.abs()).abs() < 0.005 &&
             longe <= 3 &&
-            (m['conta_id'] == null || m['conta_id'] == contaId)) {
+            (qualquerConta || m['conta_id'] == null || m['conta_id'] == contaId)) {
           pares.add((longe, i, m['id'] as int, m));
         }
       }
     }
     pares.sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : (a.$2 != b.$2 ? a.$2 - b.$2 : a.$3 - b.$3));
-    final out = <int, ({int id, DateTime data, String descricao})>{};
+    final out = <int, ({int id, DateTime data, String descricao, int categoriaId})>{};
     final usados = <int>{};
     for (final (_, i, id, m) in pares) {
       if (!out.containsKey(i) && usados.add(id)) {
-        out[i] = (id: id, data: DateTime.parse(m['data'] as String), descricao: m['descricao'] as String);
+        out[i] = (id: id, data: DateTime.parse(m['data'] as String), descricao: m['descricao'] as String,
+            categoriaId: m['categoria_id'] as int);
       }
     }
     return out;
@@ -1755,8 +1765,12 @@ class Banco {
       .isNotEmpty;
 
   /// Grava a fatura (substitui a mesma fatura importada antes). [categorias] = categoria de cada item.
-  Future<void> salvarFatura(Fatura f, List<int> categorias) async {
+  Future<void> salvarFatura(Fatura f, List<int> categorias, {List<int> substituir = const []}) async {
     await db.transaction((tx) async {
+      for (final velha in substituir) {
+        await tx.delete('fatura_itens', where: 'fatura_id = ?', whereArgs: [velha]);
+        await tx.delete('faturas', where: 'id = ?', whereArgs: [velha]);
+      }
       final onde = 'banco = ? AND cartao = ? AND vencimento = ?';
       final args = [f.banco, f.cartao, _iso(f.vencimento)];
       await tx.rawDelete('DELETE FROM fatura_itens WHERE fatura_id IN (SELECT id FROM faturas WHERE $onde)', args);
@@ -1782,6 +1796,81 @@ class Banco {
       }
     });
   }
+
+  // ---------------------------------------------------------------- antes de contar em dobro
+  Future<List<(FaturaSalva, List<(DateTime, double, String)>)>> _faturasComItens() async => [
+        for (final f in await faturas())
+          (f, [for (final i in await itensFatura(f.id)) (i.data, i.valor, i.parcela)])
+      ];
+
+  /// Faturas guardadas que parecem ser esta mesma, com outro final de cartão ou vencimento. A de mesmo banco,
+  /// final e vencimento não entra: essa já é substituída sozinha.
+  Future<List<FaturaSalva>> faturasParecidas(Fatura f) async {
+    final novos = [for (final i in f.itens) (i.data, i.valor, i.parcela)];
+    return [
+      for (final (g, itens) in await _faturasComItens())
+        if (!(g.banco == f.banco && g.cartao == f.cartao && g.vencimento == f.vencimento) && mesmaFatura(novos, itens)) g
+    ];
+  }
+
+  /// Pares de faturas guardadas quase iguais, para a pessoa conferir.
+  Future<List<(FaturaSalva, FaturaSalva)>> faturasRepetidas() async {
+    final ok = (await _listaConfig('faturas_ok')).toSet();
+    final todas = await _faturasComItens();
+    return [
+      for (var i = 0; i < todas.length; i++)
+        for (var j = i + 1; j < todas.length; j++)
+          if (!(ok.contains('${todas[i].$1.id}') && ok.contains('${todas[j].$1.id}')) &&
+              mesmaFatura(todas[i].$2, todas[j].$2))
+            (todas[i].$1, todas[j].$1)
+    ];
+  }
+
+  Future<void> naoSaoFaturasRepetidas(List<int> ids) async {
+    final ja = (await _listaConfig('faturas_ok')).toSet()..addAll([for (final i in ids) '$i']);
+    await definirConfig('faturas_ok', jsonEncode(ja.toList()));
+  }
+
+  /// {posição do item: lançamento anotado à mão que parece ser a mesma compra}.
+  Future<Map<int, ({int id, DateTime data, String descricao, int categoriaId})>> anotadosNaFatura(
+          List<ItemFatura> itens) =>
+      parecidosManuais([
+        for (var i = 0; i < itens.length; i++)
+          if (itens[i].valor > 0) (i, Transacao(itens[i].data, itens[i].descricao, -itens[i].valor))
+      ], null, qualquerConta: true);
+
+  /// O que já veio de um extrato ou fatura com o mesmo valor, até 3 dias de diferença: para avisar antes de
+  /// anotar à mão a mesma compra.
+  Future<List<({DateTime data, String descricao, double valor, String onde})>> jaLancado(
+      DateTime data, double valor, String tipo) async {
+    final args = [
+      _iso(DateTime(data.year, data.month, data.day - 3)),
+      _iso(DateTime(data.year, data.month, data.day + 3)),
+      valor.abs()
+    ];
+    const onde = 'data BETWEEN ? AND ? AND ABS(valor - ?) < 0.005';
+    final linhas = [
+      for (final r in await db.query('lancamentos',
+          where: 'chave IS NOT NULL AND $onde AND tipo = ?', whereArgs: [...args, tipo]))
+        (data: DateTime.parse(r['data'] as String), descricao: r['descricao'] as String,
+            valor: (r['valor'] as num).toDouble(), onde: 'extrato'),
+      if (tipo == 'saida')
+        for (final r in await db.query('fatura_itens', where: onde, whereArgs: args))
+          (data: DateTime.parse(r['data'] as String), descricao: r['descricao'] as String,
+              valor: (r['valor'] as num).toDouble(), onde: 'fatura'),
+    ];
+    int longe(DateTime d) => d.difference(data).inDays.abs();
+    return linhas..sort((a, b) => longe(a.data) - longe(b.data));
+  }
+
+  /// A pessoa disse que o anotado não é a conta que se repete: as duas voltam a contar.
+  Future<void> separarPrevisto(int id) async {
+    final p = (await previstos()).where((p) => p.id == id).firstOrNull;
+    if (p != null) await definirConfig(_chaveSeparado(p.data, p.tipo, p.valor, p.descricao), '1');
+  }
+
+  String _chaveSeparado(DateTime data, String tipo, double valor, String descricao) =>
+      'separado_${_iso(data)}_${tipo}_${valor.toStringAsFixed(2)}_$descricao';
 
   Future<List<FaturaSalva>> faturas({int? ano, int? mes}) async {
     final where = ano == null ? null : 'vencimento >= ? AND vencimento < ?';

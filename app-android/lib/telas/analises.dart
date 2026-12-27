@@ -11,6 +11,7 @@ import '../insights.dart';
 import '../regras.dart';
 import '../relatorio.dart';
 import 'comum.dart';
+import 'dobro.dart';
 
 Future<void> salvarRelatorio(BuildContext context, Estado e) async {
   final bytes = await relatorioDoMes(e.banco, e.ano, e.mes);
@@ -187,6 +188,7 @@ class ListaFalta extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 8),
       Text('Desmarque o que não vai ter ou toque no valor para corrigir.', style: pequeno),
+      AvisoJuntadas(e, f.juntadas),
       for (final i in f.itens)
         Row(children: [
           Checkbox(

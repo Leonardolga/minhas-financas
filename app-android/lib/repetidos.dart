@@ -131,3 +131,25 @@ Future<void> apagarCopias(Banco b, List<Lancamento> grupo) async {
   final fica = grupo.where((l) => !incertas.contains(l.categoria)).firstOrNull ?? grupo.first;
   await b.excluirLancamentos([for (final l in grupo) if (l.id != fica.id) l.id!]);
 }
+
+/// As duas listas de compras (dia, valor, parcela) são quase a mesma fatura? PDF e CSV da mesma fatura dão nomes
+/// e vencimentos diferentes, mas os dias e valores batem. Parcelas de números diferentes não são a mesma compra.
+bool mesmaFatura(List<(DateTime, double, String)> novos, List<(DateTime, double, String)> outros) {
+  if (novos.isEmpty || outros.isEmpty) return false;
+  final livres = <String, List<String>>{};
+  for (final (data, valor, parcela) in outros) {
+    livres.putIfAbsent(_chave(data, valor) , () => []).add(parcela.trim());
+  }
+  var comuns = 0;
+  for (final (data, valor, parcela) in novos) {
+    final parcelas = livres[_chave(data, valor)];
+    if (parcelas == null) continue;
+    final p = parcela.trim();
+    final i = parcelas.indexWhere((x) => x == p || x.isEmpty || p.isEmpty);
+    if (i >= 0) {
+      parcelas.removeAt(i);
+      comuns++;
+    }
+  }
+  return comuns * 5 >= (novos.length < outros.length ? novos.length : outros.length) * 3; // 60%
+}

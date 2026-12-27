@@ -12,6 +12,7 @@ import 'cartao.dart' show trocarCategoriaDoItem;
 import 'graficos_base.dart';
 import 'quadros.dart';
 import 'tabela.dart';
+import 'dobro.dart';
 
 class _Dados {
   final Historico h;
@@ -100,6 +101,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
                 '👥 PIX e pessoas'
               ], _aba, (i) => setState(() => _aba = i)),
               const SizedBox(height: 10),
+              if (_aba == 2) AvisoFaturasRepetidas(e),
               Expanded(
                   child: switch (_aba) {
                 0 => _esteMes(context, e, d),
@@ -461,7 +463,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
 
   // ---------------------------------------------------------------- cartão de crédito
   Widget _faturas(BuildContext context, Estado e, _Dados d) {
-    String nome(FaturaSalva f) => '${f.banco} · final ${f.cartao}';
+    String nome(FaturaSalva f) => '${f.banco} · final ${f.cartao.isEmpty ? '?' : f.cartao}';
     final cartoes = {for (final f in d.faturas) nome(f)}.toList()..sort();
     final sel = cartoes.length >= 2 && _cartao <= cartoes.length ? _cartao : 0;
     bool doCartao(FaturaSalva f) => sel == 0 || nome(f) == cartoes[sel - 1];
@@ -505,7 +507,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
         if (cartoes.length >= 2) filtro,
         Abas(const ['Gráficos', 'Tudo o que está na fatura'], _cartaoVer, (i) => setState(() => _cartaoVer = i)),
         for (final f in faturas)
-          Text('${f.banco} · cartão final ${f.cartao} · vence em ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)}',
+          Text('${f.banco} · cartão final ${f.cartao.isEmpty ? '?' : f.cartao} · vence em ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)}',
               style: const TextStyle(fontWeight: FontWeight.w700)),
       ]),
       const SizedBox(height: 8),

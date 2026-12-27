@@ -11,6 +11,7 @@ import 'categorias.dart' show criarNaHora, novaCategoria;
 import '../formas.dart';
 import '../formato.dart';
 import '../insights.dart' show ajudaFrequencia, frequencias;
+import 'dobro.dart';
 
 /// Abre a tela de novo lançamento (ou de edição, se [l] vier).
 /// [data]: dia já escolhido para um lançamento novo (ex.: o dia tocado no calendário).
@@ -133,6 +134,8 @@ class _TelaEditarState extends State<TelaEditar> {
     if (widget.emJanela && _lerData(_dataTxt.text) == null) {
       return setState(() => _erro = 'Digite a data assim: 25/12/2026');
     }
+    if (widget.lancamento == null && !await confirmarSeNovo(context, widget.banco, _data, v, _tipo)) return;
+    if (!mounted) return;
     try {
       await widget.banco.salvarLancamento(Lancamento(
           id: widget.lancamento?.id, data: _data, descricao: _desc.text, valor: v, tipo: _tipo,

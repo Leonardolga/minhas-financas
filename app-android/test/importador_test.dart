@@ -81,6 +81,14 @@ Data Lançamentos Valor (R\$)
     expect(dataFlex('2026-11-05'), DateTime(2026, 11, 5));
   });
 
+  test('ponto de milhar sem centavos e sinal de menos tipográfico, como no computador', () {
+    expect(valorFlex('1.500'), 1500);
+    expect(valorFlex('R\$ 1.234.567'), 1234567);
+    expect(valorFlex('-2.000'), -2000);
+    expect(valorFlex('1500.5'), 1500.5);
+    expect(valorFlex('\u221212,50'), -12.5);
+  });
+
   // Extrato do Banco do Brasil em PDF (texto inventado, na ordem em que o pdfium lê o PDF real)
   test('extrato do Banco do Brasil', () {
     const texto = '''Extrato de Conta Corrente

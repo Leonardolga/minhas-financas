@@ -503,6 +503,7 @@ DateTime? dataFlex(String txt) {
 /// Valor em qualquer formato comum: 1.234,56 · -1234.56 · R$ 1.234,56 D · (12,30) · 12,30-
 double? valorFlex(String txt) {
   var t = txt.trim().toUpperCase().replaceAll('R\$', '').replaceAll(' ', '').replaceAll('\u00a0', '');
+  t = t.replaceAll('\u2212', '-').replaceAll('\u2013', '-'); // sinal de menos "bonito" de alguns bancos
   if (t.isEmpty) return null;
   final neg = t.startsWith('-') || t.endsWith('-') || t.endsWith('D') || (t.startsWith('(') && t.endsWith(')'));
   t = t.replaceAll(RegExp(r'[^\d.,]'), '');
@@ -511,6 +512,8 @@ double? valorFlex(String txt) {
     t = t.lastIndexOf(',') > t.lastIndexOf('.') ? t.replaceAll('.', '').replaceAll(',', '.') : t.replaceAll(',', '');
   } else if (t.contains(',')) {
     t = t.replaceAll('.', '').replaceAll(',', '.');
+  } else if (RegExp(r'^[1-9]\d{0,2}(\.\d{3})+$').hasMatch(t)) {
+    t = t.replaceAll('.', ''); // 1.500 = mil e quinhentos
   }
   final v = double.tryParse(t);
   if (v == null) return null;

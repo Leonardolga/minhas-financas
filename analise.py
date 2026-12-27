@@ -21,15 +21,56 @@ EMISSORES = {
 }
 
 
-def pagamento_coberto(descricao, valor, faturas):
-    """O pagamento de cartão do extrato é de uma das `faturas` importadas? Só esse sai da conta dos gastos:
-    o pagamento de OUTRO cartão (sem fatura importada) continua valendo. Vale quando a descrição cita o emissor
-    da fatura, o valor é o da fatura, ou a descrição não diz de que cartão é."""
+def _emissores_citados(descricao):
     desc = "".join(c for c in unicodedata.normalize("NFD", descricao or "") if not unicodedata.combining(c)).upper()
-    if any(abs(float(valor) - float(f.get(t) or 0)) < 0.01 for f in faturas for t in ("total_fatura", "total_lancamentos")):
+    return {nome for nome, padrao in EMISSORES.items() if re.search(padrao, desc)}
+
+
+def _valor_igual(valor, faturas):
+    return any(abs(float(valor) - float(f.get(t) or 0)) < 0.01
+               for f in faturas for t in ("total_fatura", "total_lancamentos"))
+
+
+def _alvo(f):
+    """Quanto se espera pagar: o boleto, ou o gasto quando o boleto veio menor (pago antes de fechar)."""
+    return max(float(f.get("total_fatura") or 0), float(f.get("total_lancamentos") or 0))
+
+
+def pagamento_coberto(descricao, valor, faturas):
+    """Este pagamento, sozinho, pode ser de uma das `faturas`? Sim com o valor da fatura ou citando o emissor dela.
+    Sem dizer de que cartão é, só se for pelo menos metade da fatura: menos que isso é de outro cartão."""
+    if _valor_igual(valor, faturas):
         return True
-    citados = {nome for nome, padrao in EMISSORES.items() if re.search(padrao, desc)}
-    return not citados or any(f.get("banco") in citados for f in faturas)
+    citados = _emissores_citados(descricao)
+    if citados:
+        return any(f.get("banco") in citados for f in faturas)
+    return any(float(valor) >= _alvo(f) / 2 - 0.01 for f in faturas)
+
+
+def pagamentos_cobertos(pagamentos, faturas):
+    """pagamentos: [(valor, descrição)] de cartão no mês. Devolve as posições dos que são das `faturas` importadas
+    (esses saem da conta, para não somar em dobro). O pagamento de OUTRO cartão continua valendo, mesmo quando o
+    extrato não diz o banco: depois que a fatura já está paga, o que vier a mais sem nome não é dela."""
+    total = sum(_alvo(f) for f in faturas)
+    cobertos, pago = set(), 0.0
+
+    def cobrir(n):
+        nonlocal pago
+        cobertos.add(n)
+        pago += float(pagamentos[n][0])
+
+    sem_nome = []
+    for n, (valor, descricao) in enumerate(pagamentos):
+        citados = _emissores_citados(descricao)
+        if _valor_igual(valor, faturas) or any(f.get("banco") in citados for f in faturas):
+            cobrir(n)
+        elif not citados:
+            sem_nome.append(n)
+    for n in sorted(sem_nome, key=lambda n: -float(pagamentos[n][0])):
+        valor, falta = float(pagamentos[n][0]), total - pago
+        if total <= 0 or falta > 0.01 and valor <= falta * 1.1 and (valor >= total / 2 - 0.01 or pago > 0):
+            cobrir(n)
+    return cobertos
 
 
 def conta_em(f):
@@ -68,6 +109,22 @@ def datas_de_pagamento(faturas, lancamentos, folga=20):
     return datas
 
 
+def posicoes_cobertas(lancamentos, faturas_do_mes):
+    """Quais lançamentos são pagamento de fatura importada. faturas_do_mes: {(ano, mês): [faturas pagas nele]}."""
+    por_mes = {}
+    for n, l in enumerate(lancamentos):
+        if l["tipo"] == "saida" and l["categoria"] == CARTAO and not l.get("interna"):
+            d = str(l["data"])[:10]
+            por_mes.setdefault((int(d[:4]), int(d[5:7])), []).append(n)
+    fora = set()
+    for mes, posicoes in por_mes.items():
+        if mes in faturas_do_mes:
+            achados = pagamentos_cobertos([(lancamentos[n]["valor"], lancamentos[n]["descricao"]) for n in posicoes],
+                                          faturas_do_mes[mes])
+            fora |= {posicoes[i] for i in achados}
+    return fora
+
+
 def com_faturas(lancamentos, faturas, itens_fatura):
     """Lançamentos do jeito que o app inteiro conta os gastos: o pagamento do cartão ("Cartão de crédito") sai e
     entram as compras de dentro da fatura, cada uma na sua categoria, no mês em que a fatura vence (ou no do pagamento, se paga antes: conta_em). Assim Resumo,
@@ -75,14 +132,8 @@ def com_faturas(lancamentos, faturas, itens_fatura):
     meses = {}
     for f in faturas:
         meses.setdefault(mes_do_pagamento(f), []).append(f)
-    saida = []
-    for l in lancamentos:
-        d = str(l["data"])[:10]
-        do_mes = meses.get((int(d[:4]), int(d[5:7])))
-        if l["tipo"] == "saida" and l["categoria"] == CARTAO and do_mes and pagamento_coberto(
-                l["descricao"], l["valor"], do_mes):
-            continue
-        saida.append(l)
+    fora = posicoes_cobertas(lancamentos, meses)
+    saida = [l for n, l in enumerate(lancamentos) if n not in fora]
     for i in itens_fatura:
         saida.append({"data": conta_em(i), "descricao": i["descricao"], "valor": float(i["valor"]),
                       "tipo": "saida", "categoria": i["categoria"], "forma": "Cartão", "pessoa": "",

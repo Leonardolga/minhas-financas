@@ -70,7 +70,7 @@ def dados_ritmo(gastos, ano, mes, previsao=None, meses_media=6):
         for dia in range(1, dias + 1):
             vals = [c[min(dia, len(c)) - 1] for c in curvas]
             linhas.append({"dia": dia, "valor": sum(vals) / len(vals), "serie": "Média dos meses anteriores"})
-    if previsao and ate:
+    if previsao and ate and not previsao.get("sem_historico"):
         linhas.append({"dia": previsao["dia"], "valor": previsao["ate_agora"], "serie": "Previsão"})
         linhas.append({"dia": dias, "valor": previsao["previsto"], "serie": "Previsão"})
     d = pd.DataFrame(linhas)

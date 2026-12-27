@@ -336,7 +336,7 @@ def grafico_meta(d, alvo, cor_texto, cor_fundo):
     series = ["Juntado", "Caminho até a meta"]
     base = alt.Chart(d).encode(
         x=alt.X("data:T", title=None, axis=alt.Axis(labelExpr=MES_PT, labelAngle=0, grid=False, tickCount="month")),
-        y=alt.Y("valor:Q", title=None, axis=EIXO_REAIS, scale=alt.Scale(domainMax=alvo)),
+        y=alt.Y("valor:Q", title=None, axis=EIXO_REAIS, scale=alt.Scale(domainMax=alvo, clamp=True)),
         color=alt.Color("serie:N", scale=alt.Scale(domain=series, range=[VERDE, CINZA]),
                         legend=alt.Legend(title=None, orient="top")),
         strokeDash=alt.condition("datum.serie == 'Juntado'", alt.value([1, 0]), alt.value([5, 4])),

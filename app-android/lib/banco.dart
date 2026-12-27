@@ -950,12 +950,33 @@ class Banco {
   Future<void> renomearCategoria(int id, String nome) async {
     nome = maiuscula(nome.trim());
     if (nome.isEmpty) throw ArgumentError('Informe o nome da categoria.');
+    final antes = await db.query('categorias', columns: ['nome'], where: 'id = ?', whereArgs: [id]);
     try {
       await db.update('categorias', {'nome': nome}, where: 'id = ?', whereArgs: [id]);
     } on DatabaseException {
       throw ArgumentError('A categoria "$nome" já existe.');
     }
+    final antigo = antes.isEmpty ? null : antes.first['nome'] as String;
+    if (antigo != null && antigo != nome) await _renomearOndeGuardaONome(antigo, nome);
     await carregarIcones();
+  }
+
+  /// Contas fixas, contas a pagar e o anotado no calendário guardam o nome da categoria (db.py faz o mesmo).
+  Future<void> _renomearOndeGuardaONome(String antigo, String novo) async {
+    final fixas = await config('categorias_fixas');
+    if (fixas != null && fixas.isNotEmpty) {
+      final nomes = (jsonDecode(fixas) as List).cast<String>();
+      if (nomes.contains(antigo)) {
+        await definirCategoriasFixas({for (final n in nomes) n == antigo ? novo : n});
+      }
+    }
+    await db.update('previstos', {'categoria': novo}, where: 'categoria = ?', whereArgs: [antigo]);
+    for (final r in await db.query('config', where: "chave GLOB 'pagar_*'")) {
+      final conta = jsonDecode(r['valor'] as String) as Map<String, dynamic>;
+      if (conta['categoria'] == antigo) {
+        await definirConfig(r['chave'] as String, jsonEncode({...conta, 'categoria': novo}));
+      }
+    }
   }
 
   Future<void> excluirCategoria(int id) async {

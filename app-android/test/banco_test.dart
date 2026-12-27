@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minhas_financas/banco.dart';
+import 'package:minhas_financas/contas_pagar.dart' as cp;
 import 'package:minhas_financas/faturas.dart';
 import 'package:minhas_financas/importador.dart';
 import 'package:minhas_financas/insights.dart';
@@ -340,5 +341,16 @@ void main() {
     expect(nomeComparavel('Fulano Tal Teste'), nomeComparavel('Fulano de Tal Teste'));
     expect(nomeComparavel('Fulano Tal Teste') == nomeComparavel('Fulano Tal'), isFalse);
   });
-}
 
+  test('renomear a categoria leva junto as contas fixas, as contas a pagar e o anotado, como no computador', () async {
+    final b = await novoBanco();
+    final id = await b.criarCategoria('Minha Cat', 'saida');
+    await b.definirCategoriasFixas({'Minha Cat', 'Moradia'});
+    await cp.salvar(b, 'Internet', 100, DateTime(2026, 6, 10), categoria: 'Minha Cat');
+    await b.salvarPrevisto(Previsto(data: DateTime(2026, 7, 5), descricao: 'Conserto', valor: 50, tipo: 'saida', categoria: 'Minha Cat'));
+    await b.renomearCategoria(id, 'Casa Nova');
+    expect(await b.categoriasFixas(), {'Casa Nova', 'Moradia'});
+    expect([for (final c in await cp.listar(b)) c.categoria], ['Casa Nova']);
+    expect([for (final p in await b.previstos()) p.categoria], ['Casa Nova']);
+  });
+}

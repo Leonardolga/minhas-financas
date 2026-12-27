@@ -617,8 +617,9 @@ def cobrancas_estranhas(gastos, ano, mes, janela=6):
         return []
     avisos = []
     # 1. em dobro (PIX para pessoa fica de fora: pagar duas vezes a mesma pessoa é comum)
-    sem_pessoa = atual[(atual["pessoa"] == "") & (atual["parcela"] == "") & ~atual["categoria"].isin(
-        CATEGORIAS_POUPANCA)]
+    # estorno/devolução (valor negativo) não é cobrança
+    sem_pessoa = atual[(atual["pessoa"] == "") & (atual["parcela"] == "") & (atual["valor"] > 0)
+                       & ~atual["categoria"].isin(CATEGORIAS_POUPANCA)]
     vistos = set()
     for (desc, valor), grupo in sem_pessoa.groupby([sem_pessoa["descricao"].map(normalizar), "valor"]):
         if len(grupo) < 2 or not desc:

@@ -180,3 +180,10 @@ def test_sem_mes_anterior_nao_ha_previsao():
     g = I.gastos_detalhados(lancs, [], [])
     p = I.previsao_mes(g, 2026, 6, date(2026, 6, 4))
     assert p["sem_historico"] and p["previsto"] == 6000  # só o que já foi, nada esticado
+
+
+def test_estorno_repetido_nao_e_cobranca_em_dobro():
+    lancs = _historico() + [_l(date(2026, 6, 20), "ESTORNO LOJA", -35, "Compras"),
+                            _l(date(2026, 6, 20), "ESTORNO LOJA", -35, "Compras")]
+    avisos = I.cobrancas_estranhas(I.gastos_detalhados(lancs, [], []), 2026, 6)
+    assert [a for a in avisos if a["tipo"] == "dobro"] == []

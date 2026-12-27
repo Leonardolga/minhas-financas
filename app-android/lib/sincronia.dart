@@ -245,7 +245,12 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
     for (final r in await db.query('calculadora'))
       (
         [r['tipo'], r['nome']],
-        {'tipo': r['tipo'], 'nome': r['nome'], 'valor': _n(r['valor'])},
+        {
+          'tipo': r['tipo'], 'nome': r['nome'], 'valor': _n(r['valor']),
+          // dia e grupo só vão quando preenchidos: arquivos antigos, sem eles, continuam iguais
+          if (r['dia'] != null) 'dia': r['dia'],
+          if (r['grupo'] != null) 'grupo': r['grupo'],
+        },
         r['id'] as int
       )
   ]);
@@ -536,7 +541,7 @@ Future<void> _aplicar(DatabaseExecutor db, _Local antes, Doc depois) async {
     });
   }
   for (final (c, v) in mudados('calculadora')) {
-    await gravar('calculadora', 'calculadora', c, {'tipo': v['tipo'], 'nome': v['nome'], 'valor': v['valor']});
+    await gravar('calculadora', 'calculadora', c, {'tipo': v['tipo'], 'nome': v['nome'], 'valor': v['valor'], 'dia': v['dia'], 'grupo': v['grupo']});
   }
   for (final (_, v) in mudados('config')) {
     var nome = v['chave'] as String;

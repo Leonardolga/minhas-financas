@@ -96,3 +96,9 @@ def test_fatura_que_veio_pela_sincronizacao_guarda_o_gasto_e_nao_o_boleto(tmp_pa
     f = outro.listar_faturas()[0]
     assert (f["total_fatura"], f["total_lancamentos"]) == (0, 20)
     assert outro.faturas_que_nao_fecham() == []
+
+
+def test_regras_trazidas_usam_a_categoria_que_so_muda_na_grafia(b):
+    b.criar_categoria("Padaria do bairro", "saida")
+    b.importar_regras({"regras": [{"padrao": "PAO EXEMPLO", "categoria": "PADARIA DO BAÍRRO", "tipo": "saida"}]})
+    assert [c["nome"] for c in b.listar_categorias("saida") if "adaria" in c["nome"].lower()] == ["Padaria do bairro"]

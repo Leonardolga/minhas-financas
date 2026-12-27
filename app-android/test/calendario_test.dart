@@ -1,5 +1,6 @@
 // Calendário do mês e projeção do mês seguinte (dados inventados; mesmas contas do test_calendario.py).
 import 'package:flutter_test/flutter_test.dart';
+import 'package:minhas_financas/nomes.dart';
 import 'package:minhas_financas/banco.dart';
 import 'package:minhas_financas/calendario.dart';
 
@@ -269,7 +270,7 @@ void main() {
     Lancamento entrada(int m, double v, {int? fixa, String nome = 'PIX RECEBIDO PESSOA INVENTADA', int dia = 9}) =>
         Lancamento(
             data: DateTime(2026, m, dia), descricao: nome, valor: v, tipo: 'entrada', categoriaId: 1,
-            categoria: 'PIX', fixa: fixa);
+            categoria: 'PIX', fixa: fixa, pessoa: nome.startsWith('PIX') ? 'Pessoa Inventada' : null);
     List<double> previstas(List<Lancamento> l) => [
           for (final r in projecao(l, 2027, 1, DateTime(2026, 12, 20))!.recorrentes)
             if (r.tipo == 'entrada') r.valor
@@ -286,5 +287,12 @@ void main() {
         data: DateTime(2026, 6, dia), descricao: d, valor: v, tipo: tipo, categoriaId: 1, interna: interna);
     final s = saldoDoMes([l(3, 'PADARIA', 20, 'saida'), l(4, 'PARA MINHA CONTA', 100, 'saida', interna: true)], 2026, 6);
     expect([for (final x in s.internos) x.descricao], ['PARA MINHA CONTA']);
+  });
+
+  test('pagamento de fatura sem nome de banco entra na previsão, como no computador', () {
+    final ls = [for (final m in [3, 4, 5]) L(DateTime(2026, m, 10), 'PAGAMENTO DE FATURA', 500, cat: 'Cartão de crédito')];
+    final p = projecao(ls, 2026, 7, DateTime(2026, 6, 1))!;
+    expect([for (final r in p.recorrentes) (r.valor, r.dia)], [(500, 10)]);
+    expect(chaveNome('PAGAMENTO DE FATURA'), 'PAGAMENTO DE FATURA');
   });
 }

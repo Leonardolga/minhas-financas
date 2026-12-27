@@ -270,18 +270,12 @@ Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
   ];
 }
 
-String _semNumeros(String s) => normalizar(s.replaceAll(RegExp(r'\d+'), ' '));
 
 /// Nome para reconhecer a mesma cobrança em meses diferentes (no PIX vale a pessoa).
+// nomes parecidos da mesma empresa contam como um (mesmo nome do _chave_recorrente do computador)
 String chaveRecorrente(Gasto g) {
-  final apelido = apelidosNomes[chaveNome(g.descricao, g.pessoa)];
-  if (apelido != null) return apelido; // nomes parecidos da mesma empresa contam como um
-  if (g.pessoa.isNotEmpty) {
-    return {'Desconhecido', ...categoriasPoupanca}.contains(g.pessoa) ? '' : 'PESSOA ${normalizar(g.pessoa)}';
-  }
-  return _semNumeros(g.descricao)
-      .replaceFirst(RegExp(r'^(COMPRA DEBITO|PAGAMENTO DE BOLETO|DEBITO AUTOMATICO|PAGAMENTO DE)\s*'), '')
-      .trim();
+  final chave = chaveNome(g.descricao, g.pessoa);
+  return apelidosNomes[chave] ?? chave;
 }
 
 // ---------------------------------------------------------------- cobranças para conferir

@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from analise import conta_em, mes_do_pagamento, pagamento_coberto
+from analise import conta_em, mes_do_pagamento, posicoes_cobertas
 
 from importador import normalizar
 
@@ -39,13 +39,11 @@ def gastos_detalhados(lancamentos, faturas, itens_fatura):
     for f in faturas:
         meses_com_fatura.setdefault(mes_do_pagamento(f), []).append(f)
     linhas = []
-    for l in lancamentos:
-        if l["tipo"] != "saida" or l.get("interna"):
+    fora = posicoes_cobertas(lancamentos, meses_com_fatura)
+    for n, l in enumerate(lancamentos):
+        if l["tipo"] != "saida" or l.get("interna") or n in fora:
             continue
         d = l["data"] if isinstance(l["data"], date) else date.fromisoformat(str(l["data"]))
-        do_mes = meses_com_fatura.get((d.year, d.month))
-        if l["categoria"] == CARTAO and do_mes and pagamento_coberto(l["descricao"], l["valor"], do_mes):
-            continue
         linhas.append({"ano": d.year, "mes": d.month, "categoria": l["categoria"],
                        "descricao": l["descricao"], "valor": float(l["valor"]), "parcela": "",
                        "origem": "extrato", "pessoa": l.get("pessoa") or "", "data": d, "marca": l.get("fixa")})
@@ -552,7 +550,7 @@ def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, janela=6
         peso = (dia / dias) ** 3  # confiança no ritmo do mês cresce com os dias
         ritmo = peso * normais / dia + (1 - peso) * media_var / dias
     else:
-        ritmo = normais / dia
+        ritmo = 0.0  # sem mês para comparar, esticar os primeiros dias seria chute (e dos grandes)
     proj_var = normais + grandes + ritmo * (dias - dia)
 
     # ---- fixas ----
@@ -573,7 +571,7 @@ def previsao_mes(gastos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, janela=6
         por_cat[f["categoria"]] = por_cat.get(f["categoria"], 0.0) + f["valor_mes"]
     return {"ate_agora": ate_agora, "previsto": previsto, "dia": dia, "dias": dias,
             "fixas_faltando": faltando, "outras_fixas": outras_fixas, "compras_grandes": grandes,
-            "por_categoria": por_cat, "media_variaveis": media_var}
+            "por_categoria": por_cat, "media_variaveis": media_var, "sem_historico": not anteriores}
 
 
 def erro_da_previsao(gastos, ano, mes, dia, categorias_fixas=FIXAS_PADRAO, meses=6):

@@ -173,3 +173,10 @@ def test_previsao_com_extrato_atrasado_conta_ate_o_ultimo_gasto():
     assert atrasado["dia"] == 9
     assert atrasado["previsto"] == I.previsao_mes(g, 2026, 6, date(2026, 6, 9))["previsto"]
     assert I.previsao_mes(g, 2026, 6, date(2026, 6, 11))["dia"] == 11
+
+
+def test_sem_mes_anterior_nao_ha_previsao():
+    lancs = [_l(date(2026, 6, 3), "PLANO DE SAUDE", 6000, "Saúde")]
+    g = I.gastos_detalhados(lancs, [], [])
+    p = I.previsao_mes(g, 2026, 6, date(2026, 6, 4))
+    assert p["sem_historico"] and p["previsto"] == 6000  # só o que já foi, nada esticado

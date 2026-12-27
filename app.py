@@ -3004,7 +3004,11 @@ def pagina_resumo():
     caixa_kpis = st.container(key="kpis")
     c1, c2, c3, c4 = caixa_kpis.columns(4)
     kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3), linhas=not celular)
-    if previsao and falta:
+    if previsao and previsao["sem_historico"]:
+        c4.metric("Previsão de gastos", "—", "precisa de um mês anterior", delta_color="off", delta_arrow="off",
+                  border=True, help="Ainda não dá para prever: importe ou anote pelo menos um mês anterior. "
+                                    f"Já gasto neste mês: {brl(previsao['ate_agora'])}.")
+    elif previsao and falta:
         c4.metric("Previsão de gastos", brl(previsao["previsto"]), f"faltam {brl(falta['total'])}",
                   delta_color="off", delta_arrow="off", border=True,
                   help=f"Já gasto: {brl(previsao['ate_agora'])}, mais o que falta pagar: {brl(falta['total'])}. "

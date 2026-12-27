@@ -250,3 +250,26 @@ def test_situacao_da_fatura_no_quadro_do_inicio():
     assert A.situacao_fatura(paga, 2026, 12) == ("✓ Paga em 25/11 · contou em novembro", False)
     aberta = {"vencimento": "2026-12-10", "conta_em": "2026-12-10", "pago_em": None}
     assert A.situacao_fatura(aberta, 2026, 12) == ("Sem pagamento no extrato · conta neste mês", True)
+
+
+def _fat(total=1900.0, gasto=1900.0, banco="Itaú"):
+    return {"id": 1, "banco": banco, "vencimento": "2026-12-01", "total_fatura": total, "total_lancamentos": gasto}
+
+
+def test_pagamento_de_outro_cartao_sem_nome_do_banco_nao_some():
+    pagos = [(1900.0, "PAGAMENTO DE FATURA"), (430.0, "PAGAMENTO DE FATURA")]
+    assert A.pagamentos_cobertos(pagos, [_fat()]) == {0}
+    assert A.pagamentos_cobertos([(430.0, "PAGAMENTO DE FATURA")], [_fat()]) == set()
+
+
+def test_fatura_paga_em_duas_vezes_ou_com_boleto_zerado_nao_dobra():
+    pagos = [(900.0, "PAGTO FATURA"), (1000.0, "PAGTO FATURA")]
+    assert A.pagamentos_cobertos(pagos, [_fat()]) == {0, 1}
+    assert A.pagamentos_cobertos([(1900.0, "PAGTO FATURA")], [_fat(total=0.0)]) == {0}
+    assert A.pagamentos_cobertos([(80.0, "FATURA PAGA ITAU")], [_fat()]) == {0}
+    assert A.pagamentos_cobertos([(80.0, "BOLETO PORTOSEG")], [_fat()]) == set()
+
+
+def test_outro_cartao_sem_nome_nao_muda_o_mes_da_fatura():
+    l = [{"data": "2026-11-25", "valor": 430.0, "tipo": "saida", "categoria": A.CARTAO, "descricao": "PAGTO FATURA"}]
+    assert A.datas_de_pagamento([_fat()], l) == {}

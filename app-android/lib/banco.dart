@@ -1916,21 +1916,21 @@ class Banco {
     };
   }
 
-  /// O quadro "Fatura do cartão" do Início: (fatura, quanto foi gasto nela, recado). São as que vencem no mês e as que
-  /// vencem depois mas foram pagas nele. O valor é o das compras: o boleto pode ser zero se foi paga antes de fechar.
-  Future<List<(FaturaSalva, double, String)>> quadroDaFatura(int ano, int mes) async {
+  /// O quadro "Fatura do cartão" do Início: (fatura, quanto foi gasto nela, situação, conta neste mês?). São as que
+  /// vencem no mês e as que vencem depois mas foram pagas nele. O valor é o das compras: o boleto pode ser zero.
+  Future<List<(FaturaSalva, double, String, bool)>> quadroDaFatura(int ano, int mes) async {
     final (todas, datas) = await _faturasEPagamentos();
-    final r = <(FaturaSalva, double, String)>[];
+    final r = <(FaturaSalva, double, String, bool)>[];
     for (final f in todas) {
-      final conta = contaEm(f.vencimento, datas[f.id]);
+      final pago = datas[f.id];
+      final conta = contaEm(f.vencimento, pago);
       final vence = f.vencimento.year == ano && f.vencimento.month == mes;
       final contaAqui = conta.year == ano && conta.month == mes;
       if (!vence && !contaAqui) continue;
       final gasto = (await itensFatura(f.id)).fold(0.0, (a, i) => a + i.valor);
-      final nota = conta == f.vencimento
-          ? ''
-          : 'Paga em ${dataCurta(conta)}: ${contaAqui ? 'contada neste mês' : 'contada em ${meses[conta.month - 1].toLowerCase()}, não neste mês'}';
-      r.add((f, gasto, nota));
+      final situacao = '${pago == null ? 'Sem pagamento no extrato' : '✓ Paga em ${dataCurta(pago)}'} · '
+          '${contaAqui ? 'conta neste mês' : 'contou em ${meses[conta.month - 1].toLowerCase()}'}';
+      r.add((f, gasto, situacao, contaAqui));
     }
     return r..sort((a, b) => a.$1.vencimento.compareTo(b.$1.vencimento));
   }

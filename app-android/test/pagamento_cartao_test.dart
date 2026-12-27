@@ -61,13 +61,13 @@ void main() {
     await b.salvarLancamento(Lancamento(data: DateTime(2026, 11, 25), descricao: 'FATURA PAGA ITAU', valor: 150,
         tipo: 'saida', categoriaId: s['Cartão de crédito']!));
     final nov = await b.quadroDaFatura(2026, 11);
-    expect([for (final (fat, gasto, nota) in nov) (fat.vencimento, gasto, nota)], [
-      (DateTime(2026, 11, 1), 80.0, ''),
-      (DateTime(2026, 12, 1), 150.0, 'Paga em 25/11: contada neste mês'),
+    expect([for (final (fat, gasto, situacao, aqui) in nov) (fat.vencimento, gasto, situacao, aqui)], [
+      (DateTime(2026, 11, 1), 80.0, 'Sem pagamento no extrato · conta neste mês', true),
+      (DateTime(2026, 12, 1), 150.0, '✓ Paga em 25/11 · conta neste mês', true),
     ]);
     final dez = await b.quadroDaFatura(2026, 12);
-    expect([for (final (_, gasto, nota) in dez) (gasto, nota)],
-        [(150.0, 'Paga em 25/11: contada em novembro, não neste mês')]);
+    expect([for (final (_, gasto, situacao, aqui) in dez) (gasto, situacao, aqui)],
+        [(150.0, '✓ Paga em 25/11 · contou em novembro', false)]);
   });
 
   test('o recado da aba do cartão diz em que mês contou', () {

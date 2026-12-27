@@ -14,6 +14,7 @@ import '../insights.dart';
 import '../regras.dart';
 import 'analises.dart';
 import 'como_usar.dart';
+import 'graficos_base.dart' show azul;
 import 'futuro_computador.dart';
 import 'comum.dart';
 import 'quadros.dart';
@@ -31,7 +32,7 @@ class _Dados {
   late List<LinhaOrcamento> orcamento;
   late List<Cobranca> cobrancas;
   late List<FaturaSalva> faturas;
-  List<(FaturaSalva, double, String)> quadroFatura = [];
+  List<(FaturaSalva, double, String, bool)> quadroFatura = [];
   late List<Meta> metas;
   late Map<String, (double, double)> porConta;
   (double, double, double)? investimentos;
@@ -112,7 +113,9 @@ class InicioComputador extends StatelessWidget {
     final r = d.mes;
 
     // cada quadro preenche o seu lugar na grade; se o conteúdo não couber, encolhe um pouco em vez de rolar
-    _Quadro quadro(String titulo, List<Widget> filhos, {String? botao, String? destino, String? ajuda}) => _Quadro(
+    _Quadro quadro(String titulo, List<Widget> filhos,
+            {String? botao, String? destino, String? ajuda, String? rodape}) =>
+        _Quadro(
         titulo,
         Card(
           margin: EdgeInsets.zero,
@@ -138,7 +141,16 @@ class InicioComputador extends StatelessWidget {
                   ),
                 ),
               ),
-              if (botao != null) TextButton(onPressed: () => irPara(destino!), child: Text(botao)),
+              if (botao != null && rodape == null)
+                TextButton(onPressed: () => irPara(destino!), child: Text(botao)),
+              if (botao != null && rodape != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6, bottom: 6),
+                  child: Row(children: [
+                    Expanded(child: Text(rodape, style: t.bodySmall)),
+                    FilledButton(onPressed: () => irPara(destino!), child: Text('$botao ›')),
+                  ]),
+                ),
             ]),
           ),
         ));
@@ -344,6 +356,8 @@ class InicioComputador extends StatelessWidget {
     for (final x in d.ins.dicas.take(avisos.length < 3 ? 3 - avisos.length : 0)) {
       avisos.add(('💰', x.titulo, ': até ${brl(x.economia * 12)} por ano'));
     }
+    final cartoes = {for (final (x, _, _, _) in d.quadroFatura) x.nome};
+    final umCartao = cartoes.length == 1 ? cartoes.first : null; // o nome vai no rodapé, não em cada bloco
     final quadros = <_Quadro>[
       quadro('💡 Avisos', [
         if (avisos.isEmpty) const Text('✅ Nada fora do normal neste mês.'),
@@ -358,12 +372,10 @@ class InicioComputador extends StatelessWidget {
       ], botao: 'Ver todos os avisos', destino: 'avisos'),
       if (d.faturas.isNotEmpty || d.quadroFatura.isNotEmpty || r.cartao != 0)
         quadro('💳 Fatura do cartão', [
-          for (final (x, gasto, nota) in d.quadroFatura) ...[
-            linha('${x.nome} · vence ${dataCurta(x.vencimento)} · ${referenteA(x.vencimento)}', brl(gasto)),
-            if (nota.isNotEmpty) linha(nota, ''),
-          ],
+          for (final (x, gasto, situacao, aqui) in d.quadroFatura)
+            _BlocoFatura(x, gasto, situacao, aqui, comNome: umCartao == null, compacto: curta),
           if (d.quadroFatura.isEmpty) linha('Já somada nas categorias', brl(r.cartao)),
-        ], botao: 'Ver a fatura', destino: 'cartao'),
+        ], botao: 'Ver a fatura', destino: 'cartao', rodape: umCartao),
       if (d.investimentos case (final aplicado, final resgatado, final liquido))
         quadro('📈 Investimentos',
             ajuda: 'Aplicações e resgates de CDB reconhecidos nos extratos. O rendimento (juros) continua como entrada.',
@@ -752,6 +764,59 @@ class AvisoTopo extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Uma fatura no quadro do Início: o vencimento e de que mês são as compras, o valor gasto e a situação. A que conta
+/// no mês fica destacada.
+class _BlocoFatura extends StatelessWidget {
+  const _BlocoFatura(this.fatura, this.gasto, this.situacao, this.aqui, {required this.comNome, required this.compacto});
+  final FaturaSalva fatura;
+  final double gasto;
+  final String situacao;
+  final bool aqui, comNome, compacto; // compacto: janela baixa, o mês das compras vai na linha do vencimento
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final cores = Theme.of(context).colorScheme;
+    final apagado = cores.onSurfaceVariant;
+    final pago = situacao.startsWith('✓');
+    final corSituacao = !aqui ? apagado : (pago ? corEntrada(context) : corAlerta(context));
+    final compras = referenteA(fatura.vencimento).replaceFirst('referente a', 'compras de');
+    return Container(
+      width: double.infinity,
+      margin: EdgeInsets.only(bottom: compacto ? 5 : 8),
+      padding: EdgeInsets.symmetric(horizontal: 12, vertical: compacto ? 4 : 9),
+      decoration: BoxDecoration(
+          color: aqui ? azul.withValues(alpha: .10) : null,
+          border: Border.all(color: aqui ? azul : cores.outlineVariant),
+          borderRadius: BorderRadius.circular(12)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text.rich(TextSpan(
+                text: 'Vence ${dataCurta(fatura.vencimento)}',
+                style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+                children: [
+                  TextSpan(
+                      text: '${compacto ? ' · ${compras.replaceFirst('compras de ', '')}' : '\n$compras'}'
+                          '${comNome ? ' · ${fatura.nome}' : ''}',
+                      style: t.bodySmall?.copyWith(color: apagado)),
+                ])),
+          ])),
+          Text(brl(gasto),
+              style: t.titleLarge?.copyWith(fontWeight: FontWeight.w700, color: aqui ? null : apagado)),
+        ]),
+        SizedBox(height: compacto ? 1 : 6),
+        Container(
+          padding: EdgeInsets.symmetric(horizontal: 10, vertical: compacto ? 1 : 3),
+          decoration: BoxDecoration(color: corSituacao.withValues(alpha: .14), borderRadius: BorderRadius.circular(20)),
+          child: Text(situacao, style: t.bodySmall?.copyWith(color: corSituacao, fontWeight: FontWeight.w700)),
+        ),
+      ]),
+    );
+  }
 }
 
 class _Quadro {

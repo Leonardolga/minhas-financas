@@ -8,10 +8,28 @@ import 'banco_test.dart' show novoBanco;
 void main() {
   test('pagamento de outro cartão continua nos gastos', () {
     final itau = [FaturaSalva(1, 'Itaú', '1111', DateTime(2026, 12, 1), 300)];
-    expect(pagamentoCoberto('PAGAMENTO DE FATURA FATURA PAGA ITAU MULTIPL', 300, itau), isTrue);
-    expect(pagamentoCoberto('PAGAMENTO DE BOLETO PORTOSEG SA', 40, itau), isFalse);
-    expect(pagamentoCoberto('PAGTO FATURA', 40, itau), isFalse); // sem banco e muito menor: é outro cartão
-    expect(pagamentoCoberto('PAGTO FATURA', 280, itau), isTrue);
+    bool coberto(String d, double v) => pagamentosCobertos([(v, d)], itau).isNotEmpty;
+    expect(coberto('PAGAMENTO DE FATURA FATURA PAGA ITAU MULTIPL', 300), isTrue);
+    expect(coberto('PAGAMENTO DE BOLETO PORTOSEG SA', 40), isFalse);
+    expect(coberto('PAGTO FATURA', 40), isFalse); // sem banco e muito menor: é outro cartão
+    expect(coberto('PAGTO FATURA', 280), isTrue);
+  });
+
+  test('em duas vezes virando o mês, dois cartões e nome do banco: cada um na sua fatura', () {
+    FaturaSalva f(int i, String banco, DateTime venc, double v) => FaturaSalva(i, banco, '1111', venc, v, gasto: v);
+    expect(casarPagamentos([f(1, 'Itaú', DateTime(2026, 12, 1), 1000)], [
+      (DateTime(2026, 11, 28), 700, 'PAGTO FATURA'),
+      (DateTime(2026, 12, 1), 300, 'PAGTO FATURA'),
+    ]), {0: 1, 1: 1});
+    expect(casarPagamentos([f(1, 'Itaú', DateTime(2026, 12, 28), 1560), f(2, 'Nubank', DateTime(2026, 12, 20), 3680)], [
+      (DateTime(2026, 12, 22), 3766, 'PAGTO FATURA'),
+      (DateTime(2026, 12, 28), 1639, 'PAGTO FATURA'),
+    ]), {0: 2, 1: 1});
+    expect(casarPagamentos([f(1, 'Itaú', DateTime(2026, 11, 1), 1562), f(2, 'Nubank', DateTime(2026, 11, 3), 3155)], [
+      (DateTime(2026, 10, 31), 2200, 'PAGTO FATURA'),
+      (DateTime(2026, 11, 3), 955, 'PAGTO FATURA'),
+      (DateTime(2026, 11, 3), 1582, 'FATURA PAGA ITAU'),
+    ]), {0: 2, 1: 2, 2: 1});
   });
 
   test('pagamento de outro cartão sem nome de banco não some', () {

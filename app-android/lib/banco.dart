@@ -126,53 +126,82 @@ bool _valorIgual(double valor, List<FaturaSalva> faturas) =>
 /// Quanto se espera pagar: o boleto, ou o gasto quando o boleto veio menor (pago antes de fechar).
 double _alvo(FaturaSalva f) => f.total > f.gasto ? f.total : f.gasto;
 
-/// Este pagamento, sozinho, pode ser de uma das [faturas]? Sem dizer de que cartão é, só se for pelo menos metade.
-bool pagamentoCoberto(String descricao, double valor, List<FaturaSalva> faturas) {
-  if (_valorIgual(valor, faturas)) return true;
-  final citados = _emissoresCitados(descricao);
-  if (citados.isNotEmpty) return faturas.any((f) => citados.contains(f.banco));
-  return faturas.any((f) => valor >= _alvo(f) / 2 - 0.01);
-}
+/// {posição do pagamento: id da fatura que ele paga}. Dia nulo = sem conferir a data. Vale o pagamento a até [folga]
+/// dias do vencimento ou no mesmo mês dele. Na ordem: 1º o de mesmo valor; 2º o que diz o banco da fatura; 3º o que
+/// não diz banco nenhum, se couber no que ainda falta e for pelo menos metade (ou completar outro). O que sobrar é de
+/// OUTRO cartão e continua nos gastos. Igual ao analise.py do computador.
+Map<int, int> casarPagamentos(List<FaturaSalva> faturas, List<(DateTime?, double, String)> pagamentos, {int folga = 20}) {
+  final pago = {for (final f in faturas) f.id: 0.0};
+  final feito = <int, int>{};
+  final citados = [for (final p in pagamentos) _emissoresCitados(p.$3)];
 
-/// Posições dos pagamentos de cartão do mês que são das [faturas] importadas (esses saem da conta). O de OUTRO
-/// cartão continua valendo, mesmo sem o banco no extrato. Igual ao analise.py do computador.
-Set<int> pagamentosCobertos(List<(double, String)> pagamentos, List<FaturaSalva> faturas) {
-  final total = faturas.fold<double>(0, (a, f) => a + _alvo(f));
-  final cobertos = <int>{};
-  var pago = 0.0;
-  void cobrir(int n) {
-    cobertos.add(n);
-    pago += pagamentos[n].$1;
+  int dist(FaturaSalva f, int n) {
+    final dia = pagamentos[n].$1;
+    return dia == null ? 0 : (dia.difference(f.vencimento).inHours / 24).round().abs();
   }
 
-  final semNome = <int>[];
-  for (var n = 0; n < pagamentos.length; n++) {
-    final (valor, descricao) = pagamentos[n];
-    final citados = _emissoresCitados(descricao);
-    if (_valorIgual(valor, faturas) || faturas.any((f) => citados.contains(f.banco))) {
-      cobrir(n);
-    } else if (citados.isEmpty) {
-      semNome.add(n);
+  bool perto(FaturaSalva f, int n) {
+    final dia = pagamentos[n].$1;
+    return dist(f, n) <= folga || (dia!.year == f.vencimento.year && dia.month == f.vencimento.month);
+  }
+
+  void dar(int n, FaturaSalva f) {
+    feito[n] = f.id;
+    pago[f.id] = pago[f.id]! + pagamentos[n].$2;
+  }
+
+  int comparar(List<num> a, List<num> b) {
+    for (var i = 0; i < a.length; i++) {
+      final c = a[i].compareTo(b[i]);
+      if (c != 0) return c;
     }
+    return 0;
   }
-  semNome.sort((a, b) => pagamentos[b].$1.compareTo(pagamentos[a].$1));
-  for (final n in semNome) {
-    final valor = pagamentos[n].$1, falta = total - pago;
-    if (total <= 0 || (falta > 0.01 && valor <= falta * 1.1 && (valor >= total / 2 - 0.01 || pago > 0))) cobrir(n);
+
+  final iguais = <(List<num>, int, FaturaSalva)>[
+    for (final f in faturas)
+      for (var n = 0; n < pagamentos.length; n++)
+        if (_valorIgual(pagamentos[n].$2, [f]) && perto(f, n))
+          ([citados[n].isNotEmpty && !citados[n].contains(f.banco) ? 1 : 0, dist(f, n), f.id, n], n, f)
+  ]..sort((a, b) => comparar(a.$1, b.$1));
+  for (final (_, n, f) in iguais) {
+    if (!feito.containsKey(n) && pago[f.id] == 0) dar(n, f);
   }
-  return cobertos;
+
+  double falta(FaturaSalva f) => _alvo(f) - pago[f.id]!;
+  bool cabe(int n, FaturaSalva f) {
+    final valor = pagamentos[n].$2;
+    if (citados[n].isNotEmpty) return citados[n].contains(f.banco);
+    return _alvo(f) <= 0 ||
+        (falta(f) > 0.01 && valor <= falta(f) * 1.1 && (valor >= _alvo(f) / 2 - 0.01 || pago[f.id]! > 0));
+  }
+
+  // quem diz o banco; depois o valor que fecha a fatura, o dia mais perto e o maior pagamento
+  List<num> ordem(int n, FaturaSalva f) {
+    final valor = pagamentos[n].$2, sobra = (valor - falta(f)).abs();
+    final resto = falta(f) > 0 ? falta(f) : 0.0;
+    return [citados[n].isEmpty ? 1 : 0, sobra > 0.1 * resto ? 1 : 0, dist(f, n), sobra, -valor, n, f.id];
+  }
+
+  while (true) {
+    // um de cada vez: o que falta em cada fatura muda a cada pagamento
+    (List<num>, int, FaturaSalva)? melhor;
+    for (var n = 0; n < pagamentos.length; n++) {
+      if (feito.containsKey(n)) continue;
+      for (final f in faturas) {
+        if (!perto(f, n) || !cabe(n, f)) continue;
+        final chave = ordem(n, f);
+        if (melhor == null || comparar(chave, melhor.$1) < 0) melhor = (chave, n, f);
+      }
+    }
+    if (melhor == null) return feito;
+    dar(melhor.$2, melhor.$3);
+  }
 }
 
-/// Os lançamentos de um mês que são pagamento das [faturas] importadas pagas nele.
-Set<Lancamento> pagamentosDeFatura(Iterable<Lancamento> doMes, List<FaturaSalva> faturas) {
-  if (faturas.isEmpty) return {};
-  final cartao = [
-    for (final l in doMes)
-      if (l.tipo == 'saida' && !l.interna && l.categoria == 'Cartão de crédito') l
-  ];
-  final fora = pagamentosCobertos([for (final l in cartao) (l.valor, l.descricao)], faturas);
-  return {for (final n in fora) cartao[n]};
-}
+/// Posições dos pagamentos que são das [faturas] (sem conferir datas).
+Set<int> pagamentosCobertos(List<(double, String)> pagamentos, List<FaturaSalva> faturas) =>
+    casarPagamentos(faturas, [for (final (v, d) in pagamentos) (null, v, d)]).keys.toSet();
 
 /// O recado da aba do cartão: em que mês os gastos das [faturas] faturas mostradas entraram. [antes]: as pagas num mês
 /// anterior ao do vencimento (pagasAntes).
@@ -189,36 +218,17 @@ String notaDoCartao(int faturas, Map<int, DateTime> antes) {
 DateTime contaEm(DateTime vencimento, DateTime? pago) =>
     pago != null && pago.year * 12 + pago.month < vencimento.year * 12 + vencimento.month ? pago : vencimento;
 
-/// Dia do pagamento de cada fatura no extrato, até [folga] dias do vencimento: primeiro o de mesmo valor,
-/// depois o mais perto. Cada pagamento vale para uma fatura só (igual ao analise.py do computador).
-Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, double, String)> pagos,
-    {int folga = 20}) {
-  final candidatos = <(int, int, int, int, DateTime)>[];
-  for (final f in faturas) {
-    for (var n = 0; n < pagos.length; n++) {
-      final (dia, valor, desc) = pagos[n];
-      final dist = (dia.difference(f.vencimento).inHours / 24).round().abs();
-      if (dist <= folga && pagamentoCoberto(desc, valor, [f])) {
-        final igual = _valorIgual(valor, [f]);
-        candidatos.add((igual ? 0 : 1, dist, f.id, n, dia));
-      }
-    }
+/// Dia do pagamento de cada fatura no extrato; paga em partes, o dia da maior.
+Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, double, String)> pagos, {int folga = 20}) =>
+    _datasDosCasados(casarPagamentos(faturas, pagos, folga: folga), pagos);
+
+Map<int, DateTime> _datasDosCasados(Map<int, int> casados, List<(DateTime, double, String)> pagos) {
+  final maiores = <int, (double, DateTime)>{};
+  for (final MapEntry(key: n, value: id) in casados.entries) {
+    final (dia, valor, _) = pagos[n];
+    if (!maiores.containsKey(id) || valor > maiores[id]!.$1) maiores[id] = (valor, dia);
   }
-  candidatos.sort((a, b) {
-    for (final c in [a.$1 - b.$1, a.$2 - b.$2, a.$3 - b.$3, a.$4 - b.$4]) {
-      if (c != 0) return c;
-    }
-    return 0;
-  });
-  final datas = <int, DateTime>{};
-  final usados = <int>{};
-  for (final (_, _, id, n, dia) in candidatos) {
-    if (!datas.containsKey(id) && !usados.contains(n)) {
-      datas[id] = dia;
-      usados.add(n);
-    }
-  }
-  return datas;
+  return {for (final e in maiores.entries) e.key: e.value.$2};
 }
 
 class GrupoNomes {
@@ -1264,8 +1274,7 @@ class Banco {
   Future<ResumoMes> resumo(int ano, int mes, {int? contaId}) async {
     final lancs = (await lancamentos(ano, mes, contaId: contaId)).where((l) => !l.interna).toList();
     final itens = contaId != null ? <ItemSalvo>[] : await itensFaturasDoMes(ano, mes);
-    final fats = contaId != null ? <FaturaSalva>[] : await faturasPagas(ano, mes);
-    final daFatura = pagamentosDeFatura(lancs, fats);
+    final daFatura = contaId != null ? <int>{} : await idsDePagamentoDeFatura();
     var ent = 0.0, sai = 0.0;
     final porCat = <String, double>{};
     void somar(String cat, double v) {
@@ -1276,7 +1285,7 @@ class Banco {
     for (final l in lancs) {
       if (l.tipo == 'entrada') {
         ent += l.valor;
-      } else if (!daFatura.contains(l)) {
+      } else if (!daFatura.contains(l.id)) {
         somar(l.categoria, l.valor);
       }
     }
@@ -2016,16 +2025,29 @@ class Banco {
   }
 
   Future<(List<FaturaSalva>, Map<int, DateTime>)> _faturasEPagamentos() async {
+    final (todas, pagos, _) = await _pagamentosNoExtrato();
+    return (todas, _datasDosCasados(casarPagamentos(todas, pagos), pagos));
+  }
+
+  /// Os lançamentos que são pagamento de fatura importada, olhando o extrato inteiro (saem das somas).
+  Future<Set<int>> idsDePagamentoDeFatura() async {
+    final (todas, pagos, ids) = await _pagamentosNoExtrato();
+    return {for (final n in casarPagamentos(todas, pagos).keys) ids[n]};
+  }
+
+  Future<(List<FaturaSalva>, List<(DateTime, double, String)>, List<int>)> _pagamentosNoExtrato() async {
     final todas = await faturas();
-    if (todas.isEmpty) return (todas, <int, DateTime>{});
-    final pagos = await db.rawQuery('SELECT l.data, l.valor, l.descricao FROM lancamentos l '
-        "JOIN categorias c ON c.id = l.categoria_id WHERE l.tipo = 'saida' AND c.nome = 'Cartão de crédito'");
+    if (todas.isEmpty) return (todas, <(DateTime, double, String)>[], <int>[]);
+    final linhas = await db.rawQuery('SELECT l.id, l.data, l.valor, l.descricao FROM lancamentos l '
+        "JOIN categorias c ON c.id = l.categoria_id WHERE l.tipo = 'saida' AND c.nome = 'Cartão de crédito' "
+        'AND c.interna = 0 ORDER BY l.data DESC, l.id DESC');
     return (
       todas,
-      datasDePagamento(todas, [
-        for (final r in pagos)
+      [
+        for (final r in linhas)
           (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble(), r['descricao'] as String)
-      ])
+      ],
+      [for (final r in linhas) r['id'] as int]
     );
   }
 

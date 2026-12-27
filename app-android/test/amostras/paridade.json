@@ -1,0 +1,188 @@
+{
+ "lancamentos": [
+  [
+   "2026-09-05",
+   "SALARIO",
+   4000,
+   "entrada",
+   "Salário"
+  ],
+  [
+   "2026-09-10",
+   "PADARIA EXEMPLO",
+   45.9,
+   "saida",
+   "Mercado"
+  ],
+  [
+   "2026-09-12",
+   "APLICACAO CDB",
+   500,
+   "saida",
+   "Aplicação"
+  ],
+  [
+   "2026-10-05",
+   "SALARIO",
+   4000,
+   "entrada",
+   "Salário"
+  ],
+  [
+   "2026-10-06",
+   "PAGAMENTO DE FATURA",
+   430,
+   "saida",
+   "Cartão de crédito"
+  ],
+  [
+   "2026-10-08",
+   "PAGAMENTO DE FATURA",
+   1900,
+   "saida",
+   "Cartão de crédito"
+  ],
+  [
+   "2026-10-09",
+   "RESGATE CDB",
+   200,
+   "entrada",
+   "Resgate"
+  ],
+  [
+   "2026-10-20",
+   "POUPANCA",
+   300,
+   "saida",
+   "Poupança"
+  ],
+  [
+   "2026-11-05",
+   "SALARIO",
+   4000,
+   "entrada",
+   "Salário"
+  ],
+  [
+   "2026-11-07",
+   "PAGTO FATURA",
+   900,
+   "saida",
+   "Cartão de crédito"
+  ],
+  [
+   "2026-11-09",
+   "PAGTO FATURA",
+   1000,
+   "saida",
+   "Cartão de crédito"
+  ],
+  [
+   "2026-11-15",
+   "BOLETO PORTOSEG",
+   80,
+   "saida",
+   "Cartão de crédito"
+  ],
+  [
+   "2026-11-25",
+   "FATURA PAGA ITAU",
+   600,
+   "saida",
+   "Cartão de crédito"
+  ],
+  [
+   "2026-12-05",
+   "SALARIO",
+   4000,
+   "entrada",
+   "Salário"
+  ],
+  [
+   "2026-12-10",
+   "FARMACIA EXEMPLO",
+   70.25,
+   "saida",
+   "Farmácia"
+  ]
+ ],
+ "faturas": [
+  [
+   "2026-10-08",
+   1900,
+   [
+    [
+     "2026-09-15",
+     "LOJA MODELO",
+     1500,
+     "Compras"
+    ],
+    [
+     "2026-09-20",
+     "MERCADO MODELO",
+     400,
+     "Mercado"
+    ]
+   ]
+  ],
+  [
+   "2026-11-08",
+   1900,
+   [
+    [
+     "2026-10-15",
+     "LOJA MODELO",
+     1900,
+     "Compras"
+    ]
+   ]
+  ],
+  [
+   "2026-12-01",
+   600,
+   [
+    [
+     "2026-11-15",
+     "CINEMA MODELO",
+     600,
+     "Lazer"
+    ]
+   ]
+  ]
+ ],
+ "esperado": {
+  "2026-09": {
+   "entradas": 4000.0,
+   "saidas": 45.9,
+   "categorias": {
+    "Mercado": 45.9
+   }
+  },
+  "2026-10": {
+   "entradas": 4000.0,
+   "saidas": 2630.0,
+   "categorias": {
+    "Cartão de crédito": 430.0,
+    "Compras": 1500.0,
+    "Mercado": 400.0,
+    "Poupança": 300.0
+   }
+  },
+  "2026-11": {
+   "entradas": 4000.0,
+   "saidas": 2580.0,
+   "categorias": {
+    "Cartão de crédito": 80.0,
+    "Compras": 1900.0,
+    "Lazer": 600.0
+   }
+  },
+  "2026-12": {
+   "entradas": 4000.0,
+   "saidas": 70.25,
+   "categorias": {
+    "Farmácia": 70.25
+   }
+  }
+ }
+}

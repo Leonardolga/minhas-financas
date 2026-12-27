@@ -3,8 +3,9 @@ import json
 from collections import Counter
 import re
 import sqlite3
+from types import SimpleNamespace
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import conferencia
@@ -126,6 +127,11 @@ def regra_casa(padrao, descricao_normalizada):
 def maiuscula(nome):
     """Primeira letra maiúscula, o resto como a pessoa escreveu ('cabeleireiro' → 'Cabeleireiro')."""
     return nome[:1].upper() + nome[1:] if nome else nome
+
+def _chave_separado(previsto):
+    return (f"separado_{str(previsto['data'])[:10]}_{previsto['tipo']}_{float(previsto['valor']):.2f}_"
+            f"{previsto['descricao']}")
+
 
 class Banco:
     def __init__(self, caminho=DB_PADRAO, chave=None):
@@ -452,8 +458,10 @@ class Banco:
             sql, args = sql + " WHERE conta_id = ?", (conta_id,)
         with self._conexao() as con:
             linhas = [dict(r) for r in con.execute(sql + " ORDER BY data, id", args)]
+            separados = {r[0] for r in con.execute("SELECT chave FROM config WHERE chave GLOB 'separado_*'")}
         for l in linhas:
             l["data"] = date.fromisoformat(l["data"])
+            l["separado"] = _chave_separado(l) in separados
         return linhas
 
     def salvar_previsto(self, data_, descricao, valor, tipo, categoria="", conta_id=None, previsto_id=None):
@@ -1042,7 +1050,60 @@ class Banco:
         self._aplicar_regras_fixas(con)
 
     # ---------- Faturas de cartão ----------
-    def salvar_fatura(self, fatura, arquivo=None, categorias=None):
+    def _faturas_com_itens(self):
+        with self._conexao() as con:
+            fats = [dict(r) for r in con.execute("SELECT * FROM faturas ORDER BY vencimento, id")]
+            for f in fats:
+                f["itens"] = [dict(r) for r in con.execute(
+                    "SELECT data, valor, parcela FROM fatura_itens WHERE fatura_id = ?", (f["id"],))]
+        return fats
+
+    def faturas_parecidas(self, fatura):
+        """Faturas já guardadas que parecem ser esta mesma, com outro final de cartão ou vencimento. A de mesmo
+        banco, final e vencimento não entra: essa já é substituída sozinha."""
+        novos = [{"data": i.data.isoformat(), "valor": i.valor, "parcela": i.parcela} for i in fatura.itens]
+        chave = (fatura.banco, fatura.cartao, fatura.vencimento.isoformat())
+        return [f for f in self._faturas_com_itens()
+                if (f["banco"], f["cartao"], f["vencimento"]) != chave and repetidos.mesma_fatura(novos, f["itens"])]
+
+    def faturas_repetidas(self):
+        """Pares de faturas guardadas quase iguais, para a pessoa conferir."""
+        ok = set(json.loads(self.obter_config("faturas_ok", "[]")))
+        fats = self._faturas_com_itens()
+        return [(a, b) for n, a in enumerate(fats) for b in fats[n + 1:]
+                if not (a["id"] in ok and b["id"] in ok) and repetidos.mesma_fatura(a["itens"], b["itens"])]
+
+    def nao_sao_faturas_repetidas(self, ids):
+        ja = set(json.loads(self.obter_config("faturas_ok", "[]")))
+        self.definir_config("faturas_ok", json.dumps(sorted(ja | set(ids))))
+
+    def anotados_na_fatura(self, itens, dias=3):
+        """{posição do item: lançamento anotado à mão que parece ser a mesma compra}."""
+        compras = [(n, SimpleNamespace(data=i.data, valor=-i.valor)) for n, i in enumerate(itens) if i.valor > 0]
+        return self.parecidos_manuais(compras, dias=dias, qualquer_conta=True)
+
+    def ja_lancado(self, data_, valor, tipo, dias=3):
+        """O que já veio de um extrato ou fatura com o mesmo valor, até `dias` de diferença: para avisar antes
+        de anotar à mão a mesma compra."""
+        de, ate = (data_ - timedelta(days=dias)).isoformat(), (data_ + timedelta(days=dias)).isoformat()
+        args = (de, ate, round(abs(valor), 2))
+        with self._conexao() as con:
+            linhas = [dict(r, onde="extrato") for r in con.execute(
+                "SELECT data, descricao, valor FROM lancamentos WHERE chave_importacao IS NOT NULL"
+                " AND data BETWEEN ? AND ? AND ABS(valor - ?) < 0.005 AND tipo = ?", args + (tipo,))]
+            if tipo == "saida":
+                linhas += [dict(r, onde="fatura") for r in con.execute(
+                    "SELECT data, descricao, valor FROM fatura_itens WHERE data BETWEEN ? AND ?"
+                    " AND ABS(valor - ?) < 0.005", args)]
+        return sorted(linhas, key=lambda x: abs((date.fromisoformat(x["data"]) - data_).days))
+
+    def separar_previsto(self, previsto_id):
+        """A pessoa disse que o anotado não é a conta que se repete: as duas voltam a contar."""
+        p = next((p for p in self.listar_previstos() if p["id"] == previsto_id), None)
+        if p:
+            self.definir_config(_chave_separado(p), "1")
+
+    def salvar_fatura(self, fatura, arquivo=None, categorias=None, substituir=()):
         """Grava a fatura (substitui a mesma fatura importada antes). categorias: lista opcional
         de categoria_id na ordem dos itens. Retorna (fatura_id, substituiu)."""
         with self._conexao() as con:
@@ -1051,13 +1112,15 @@ class Banco:
                 (fatura.banco, fatura.cartao, fatura.vencimento.isoformat()),
             ).fetchone()
             anteriores = {}  # mantém categorias que a pessoa já tinha ajustado
-            if antiga:
+            trocadas = list(substituir) + ([antiga[0]] if antiga else [])
+            for velha in trocadas:
                 for d, desc, parc, v, cid in con.execute(
                     "SELECT data, descricao, parcela, valor, categoria_id FROM fatura_itens WHERE fatura_id = ?",
-                    (antiga[0],),
+                    (velha,),
                 ):
                     anteriores[(d, desc, parc, round(v, 2))] = cid
-                con.execute("DELETE FROM faturas WHERE id = ?", (antiga[0],))
+                    anteriores.setdefault((d, round(v, 2)), cid)  # outro arquivo escreve o nome de outro jeito
+                con.execute("DELETE FROM faturas WHERE id = ?", (velha,))
             cur = con.execute(
                 "INSERT INTO faturas (banco, cartao, vencimento, emissao, total_fatura, total_lancamentos, arquivo)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -1069,6 +1132,8 @@ class Banco:
                 cid = categorias[n] if categorias else None
                 if cid is None:
                     cid = anteriores.get((item.data.isoformat(), item.descricao, item.parcela, round(item.valor, 2)))
+                    if cid is None:
+                        cid = anteriores.get((item.data.isoformat(), round(item.valor, 2)))
                 if cid is None:
                     cid = self._sugerir(con, item.descricao, "saida", ignorar_internos=True)
                 con.execute(
@@ -1077,7 +1142,7 @@ class Banco:
                     (fid, item.data.isoformat(), item.descricao, item.parcela, item.valor,
                      int(item.internacional), cid),
                 )
-            return fid, bool(antiga)
+            return fid, bool(trocadas)
 
     def listar_faturas(self, ano=None, mes=None):
         sql = "SELECT * FROM faturas"
@@ -1382,20 +1447,21 @@ class Banco:
                 )
             }
 
-    def parecidos_manuais(self, transacoes, conta_id=None, dias=3):
+    def parecidos_manuais(self, transacoes, conta_id=None, dias=3, qualquer_conta=False):
         """{posição na lista: lançamento feito à mão que parece ser o mesmo}: mesmo tipo e valor, até `dias` de
         diferença, sem conta ou na mesma conta. Cada lançamento à mão casa com uma transação só (a mais perto)."""
         with self._conexao() as con:
             manuais = [dict(r) for r in con.execute(
-                "SELECT id, data, descricao, valor, tipo, conta_id FROM lancamentos"
-                " WHERE chave_importacao IS NULL AND origem = 'manual'")]
+                "SELECT l.id, l.data, l.descricao, l.valor, l.tipo, l.conta_id, l.categoria_id, c.nome AS categoria"
+                " FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id"
+                " WHERE l.chave_importacao IS NULL AND l.origem = 'manual'")]
         pares = []
         for i, t in transacoes:
             tipo = "entrada" if t.valor > 0 else "saida"
             for m in manuais:
                 longe = abs((t.data - date.fromisoformat(m["data"])).days)
                 if m["tipo"] == tipo and abs(m["valor"] - abs(t.valor)) < 0.005 and longe <= dias \
-                        and m["conta_id"] in (None, conta_id):
+                        and (qualquer_conta or m["conta_id"] in (None, conta_id)):
                     pares.append((longe, i, m["id"], m))
         out, usados = {}, set()
         for _, i, mid, m in sorted(pares, key=lambda p: p[:3]):

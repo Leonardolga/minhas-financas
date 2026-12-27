@@ -7,7 +7,7 @@ from functools import lru_cache
 
 import pandas as pd
 
-from analise import conta_em, mes_do_pagamento, posicoes_cobertas
+from analise import conta_em, posicoes_cobertas
 
 from importador import normalizar
 
@@ -35,11 +35,8 @@ def gastos_detalhados(lancamentos, faturas, itens_fatura):
 
     O pagamento ("Cartão de crédito") de uma fatura importada sai do extrato e os itens dela entram no
     mês do vencimento. Assim nada conta em dobro."""
-    meses_com_fatura = {}
-    for f in faturas:
-        meses_com_fatura.setdefault(mes_do_pagamento(f), []).append(f)
     linhas = []
-    fora = posicoes_cobertas(lancamentos, meses_com_fatura)
+    fora = posicoes_cobertas(lancamentos, faturas)
     for n, l in enumerate(lancamentos):
         if l["tipo"] != "saida" or l.get("interna") or n in fora:
             continue

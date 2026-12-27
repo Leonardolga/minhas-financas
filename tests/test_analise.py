@@ -273,3 +273,33 @@ def test_fatura_paga_em_duas_vezes_ou_com_boleto_zerado_nao_dobra():
 def test_outro_cartao_sem_nome_nao_muda_o_mes_da_fatura():
     l = [{"data": "2026-11-25", "valor": 430.0, "tipo": "saida", "categoria": A.CARTAO, "descricao": "PAGTO FATURA"}]
     assert A.datas_de_pagamento([_fat()], l) == {}
+
+
+def _f(i, banco, venc, valor):
+    return {"id": i, "banco": banco, "vencimento": venc, "total_fatura": valor, "total_lancamentos": valor}
+
+
+def _p(d, valor, desc="PAGAMENTO DE FATURA"):
+    return {"data": d, "valor": valor, "tipo": "saida", "categoria": A.CARTAO, "descricao": desc}
+
+
+def _fora(fats, pagos):
+    return sorted(n for n in range(len(pagos)) if n not in {pagos.index(x) for x in A.com_faturas(pagos, fats, [])
+                                                              if x in pagos})
+
+
+def test_fatura_paga_em_duas_vezes_virando_o_mes_nao_dobra():
+    fats = [_f(1, "Itaú", "2026-12-01", 1000.0)]
+    assert _fora(fats, [_p("2026-11-28", 700.0), _p("2026-12-01", 300.0)]) == [0, 1]
+
+
+def test_dois_cartoes_no_mes_cada_pagamento_vai_para_a_sua_fatura():
+    fats = [_f(1, "Itaú", "2026-12-28", 1560.0), _f(2, "Nubank", "2026-12-20", 3680.0)]
+    assert _fora(fats, [_p("2026-12-22", 3766.0), _p("2026-12-28", 1639.0)]) == [0, 1]
+
+
+def test_pagamento_sem_nome_nao_tira_a_data_de_quem_diz_o_banco():
+    fats = [_f(1, "Itaú", "2026-11-01", 1562.0), _f(2, "Nubank", "2026-11-03", 3155.0)]
+    pagos = [_p("2026-10-31", 2200.0), _p("2026-11-03", 955.0), _p("2026-11-03", 1582.0, "FATURA PAGA ITAU")]
+    assert _fora(fats, pagos) == [0, 1, 2]
+    assert A.datas_de_pagamento(fats, pagos) == {1: "2026-11-03", 2: "2026-10-31"}

@@ -36,41 +36,62 @@ def _alvo(f):
     return max(float(f.get("total_fatura") or 0), float(f.get("total_lancamentos") or 0))
 
 
-def pagamento_coberto(descricao, valor, faturas):
-    """Este pagamento, sozinho, pode ser de uma das `faturas`? Sim com o valor da fatura ou citando o emissor dela.
-    Sem dizer de que cartão é, só se for pelo menos metade da fatura: menos que isso é de outro cartão."""
-    if _valor_igual(valor, faturas):
-        return True
-    citados = _emissores_citados(descricao)
-    if citados:
-        return any(f.get("banco") in citados for f in faturas)
-    return any(float(valor) >= _alvo(f) / 2 - 0.01 for f in faturas)
+def casar(faturas, pagamentos, folga=20):
+    """{posição do pagamento: id da fatura que ele paga}. pagamentos: [(dia, valor, descrição)] de cartão no extrato;
+    dia None = sem conferir a data. Vale o pagamento a até `folga` dias do vencimento ou no mesmo mês dele. Na ordem:
+    1º o de mesmo valor; 2º o que diz o banco da fatura; 3º o que não diz banco nenhum, se couber no que ainda falta
+    e for pelo menos metade (ou completar outro). O que sobrar é de OUTRO cartão e continua nos gastos."""
+    venc = {f["id"]: date.fromisoformat(str(f["vencimento"])[:10]) if f.get("vencimento") else None for f in faturas}
+    pago = {f["id"]: 0.0 for f in faturas}
+    feito = {}
+
+    def dist(f, n):
+        dia = pagamentos[n][0]
+        return abs((dia - venc[f["id"]]).days) if dia and venc[f["id"]] else 0
+
+    def perto(f, n):
+        dia, v = pagamentos[n][0], venc[f["id"]]
+        return dist(f, n) <= folga or (dia.year, dia.month) == (v.year, v.month)
+
+    def dar(n, f):
+        feito[n] = f["id"]
+        pago[f["id"]] += float(pagamentos[n][1])
+
+    citados = [_emissores_citados(desc) for _, _, desc in pagamentos]
+    iguais = sorted((bool(citados[n]) and f.get("banco") not in citados[n], dist(f, n), f["id"], n, i)
+                    for i, f in enumerate(faturas) for n, (_, valor, _d) in enumerate(pagamentos)
+                    if _valor_igual(valor, [f]) and perto(f, n))
+    for *_, fid, n, i in iguais:
+        if n not in feito and pago[fid] == 0:
+            dar(n, faturas[i])
+
+    def falta(f):
+        return _alvo(f) - pago[f["id"]]
+
+    def cabe(n, f):
+        valor = float(pagamentos[n][1])
+        if citados[n]:
+            return f.get("banco") in citados[n]
+        return _alvo(f) <= 0 or falta(f) > 0.01 and valor <= falta(f) * 1.1 and (
+            valor >= _alvo(f) / 2 - 0.01 or pago[f["id"]] > 0)
+
+    def ordem(par):  # quem diz o banco; depois o valor que fecha a fatura, o dia mais perto e o maior pagamento
+        n, f = par
+        valor = float(pagamentos[n][1])
+        sobra = abs(valor - falta(f))
+        return (not citados[n], sobra > 0.1 * max(falta(f), 0), dist(f, n), sobra, -valor, n, f["id"])
+
+    while True:  # um de cada vez: o que falta em cada fatura muda a cada pagamento
+        pares = [(n, f) for n in range(len(pagamentos)) if n not in feito
+                 for f in faturas if perto(f, n) and cabe(n, f)]
+        if not pares:
+            return feito
+        dar(*min(pares, key=ordem))
 
 
 def pagamentos_cobertos(pagamentos, faturas):
-    """pagamentos: [(valor, descrição)] de cartão no mês. Devolve as posições dos que são das `faturas` importadas
-    (esses saem da conta, para não somar em dobro). O pagamento de OUTRO cartão continua valendo, mesmo quando o
-    extrato não diz o banco: depois que a fatura já está paga, o que vier a mais sem nome não é dela."""
-    total = sum(_alvo(f) for f in faturas)
-    cobertos, pago = set(), 0.0
-
-    def cobrir(n):
-        nonlocal pago
-        cobertos.add(n)
-        pago += float(pagamentos[n][0])
-
-    sem_nome = []
-    for n, (valor, descricao) in enumerate(pagamentos):
-        citados = _emissores_citados(descricao)
-        if _valor_igual(valor, faturas) or any(f.get("banco") in citados for f in faturas):
-            cobrir(n)
-        elif not citados:
-            sem_nome.append(n)
-    for n in sorted(sem_nome, key=lambda n: -float(pagamentos[n][0])):
-        valor, falta = float(pagamentos[n][0]), total - pago
-        if total <= 0 or falta > 0.01 and valor <= falta * 1.1 and (valor >= total / 2 - 0.01 or pago > 0):
-            cobrir(n)
-    return cobertos
+    """pagamentos: [(valor, descrição)]. Posições dos que são das `faturas` (sem conferir datas)."""
+    return set(casar(faturas, [(None, v, d) for v, d in pagamentos]))
 
 
 def conta_em(f):
@@ -88,51 +109,39 @@ def mes_do_pagamento(f):
     return int(d[:4]), int(d[5:7])
 
 
+def casar_extrato(faturas, lancamentos, folga=20):
+    """{posição em `lancamentos`: id da fatura que aquele pagamento de cartão paga}."""
+    posicoes = [n for n, l in enumerate(lancamentos)
+                if l["tipo"] == "saida" and l["categoria"] == CARTAO and not l.get("interna")]
+    feito = casar(faturas, [(date.fromisoformat(str(lancamentos[n]["data"])[:10]), float(lancamentos[n]["valor"]),
+                             lancamentos[n]["descricao"]) for n in posicoes], folga)
+    return {posicoes[i]: fid for i, fid in feito.items()}
+
+
 def datas_de_pagamento(faturas, lancamentos, folga=20):
-    """{id da fatura: dia do pagamento}. Procura no extrato o pagamento de cartão daquela fatura, até `folga` dias
-    antes ou depois do vencimento: primeiro o de mesmo valor, depois o mais perto do vencimento. Cada pagamento
-    vale para uma fatura só."""
-    pagos = [(date.fromisoformat(str(l["data"])[:10]), float(l["valor"]), l["descricao"], n)
-             for n, l in enumerate(lancamentos) if l["tipo"] == "saida" and l["categoria"] == CARTAO]
-    candidatos = []
-    for f in faturas:
-        venc = date.fromisoformat(str(f["vencimento"])[:10])
-        for dia, valor, desc, n in pagos:
-            if abs((dia - venc).days) <= folga and pagamento_coberto(desc, valor, [f]):
-                igual = any(abs(valor - float(f.get(t) or 0)) < 0.01 for t in ("total_fatura", "total_lancamentos"))
-                candidatos.append((not igual, abs((dia - venc).days), f["id"], n, dia))
-    datas, usados = {}, set()
-    for _, _, fid, n, dia in sorted(candidatos):
-        if fid not in datas and n not in usados:
-            datas[fid] = dia.isoformat()
-            usados.add(n)
-    return datas
+    """{id da fatura: dia do pagamento}; paga em partes, o dia da maior."""
+    maiores = {}
+    for n, fid in casar_extrato(faturas, lancamentos, folga).items():
+        l = lancamentos[n]
+        if fid not in maiores or float(l["valor"]) > maiores[fid][0]:
+            maiores[fid] = (float(l["valor"]), str(l["data"])[:10])
+    return {fid: dia for fid, (_, dia) in maiores.items()}
 
 
-def posicoes_cobertas(lancamentos, faturas_do_mes):
-    """Quais lançamentos são pagamento de fatura importada. faturas_do_mes: {(ano, mês): [faturas pagas nele]}."""
-    por_mes = {}
-    for n, l in enumerate(lancamentos):
-        if l["tipo"] == "saida" and l["categoria"] == CARTAO and not l.get("interna"):
-            d = str(l["data"])[:10]
-            por_mes.setdefault((int(d[:4]), int(d[5:7])), []).append(n)
-    fora = set()
-    for mes, posicoes in por_mes.items():
-        if mes in faturas_do_mes:
-            achados = pagamentos_cobertos([(lancamentos[n]["valor"], lancamentos[n]["descricao"]) for n in posicoes],
-                                          faturas_do_mes[mes])
-            fora |= {posicoes[i] for i in achados}
-    return fora
+def posicoes_cobertas(lancamentos, faturas):
+    """Quais lançamentos são pagamento de fatura importada. Quem já casou com o extrato inteiro (db.listar_faturas)
+    manda os ids em "pagamentos": assim olhar um mês só não muda a resposta."""
+    if faturas and all("pagamentos" in f for f in faturas):
+        ids = {i for f in faturas for i in f["pagamentos"]}
+        return {n for n, l in enumerate(lancamentos) if l.get("id") in ids}
+    return set(casar_extrato(faturas, lancamentos))
 
 
 def com_faturas(lancamentos, faturas, itens_fatura):
     """Lançamentos do jeito que o app inteiro conta os gastos: o pagamento do cartão ("Cartão de crédito") sai e
     entram as compras de dentro da fatura, cada uma na sua categoria, no mês em que a fatura vence (ou no do pagamento, se paga antes: conta_em). Assim Resumo,
     Painel, Orçamento, Insights e relatório mostram os mesmos números."""
-    meses = {}
-    for f in faturas:
-        meses.setdefault(mes_do_pagamento(f), []).append(f)
-    fora = posicoes_cobertas(lancamentos, meses)
+    fora = posicoes_cobertas(lancamentos, faturas)
     saida = [l for n, l in enumerate(lancamentos) if n not in fora]
     for i in itens_fatura:
         saida.append({"data": conta_em(i), "descricao": i["descricao"], "valor": float(i["valor"]),

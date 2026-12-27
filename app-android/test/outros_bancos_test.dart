@@ -118,4 +118,14 @@ void main() {
     expect(() => lerExtrato('nubank.csv', b(fatNubank)),
         throwsA(isA<FormatException>().having((e) => e.message, 'msg', contains('fatura do cartão'))));
   });
+
+  test('loja que começa com "Total" ou "Saldo" não some do extrato; OFX com milhar', () {
+    const csv = 'Data;Histórico;Valor (R\$)\n01/06/2026;SALDO ANTERIOR;100,00\n02/06/2026;TOTALPASS;-99,90\n'
+        '03/06/2026;SALDO LIVRE LOJA;-10,00\n04/06/2026;SALDO DO DIA;90,00\n05/06/2026;TOTAL DE SAIDAS;-109,90\n'
+        '05/06/2026;S A L D O;90,00\n05/06/2026;TOTAL;90,00\n06/06/2026;TOTAL FIT ACADEMIA;-80,00\n';
+    expect([for (final t in lerPlanilha('x.csv', csv).transacoes) t.descricao],
+        ['TOTALPASS', 'SALDO LIVRE LOJA', 'TOTAL FIT ACADEMIA']);
+    const ofx = '<OFX><STMTTRN><DTPOSTED>20260601<TRNAMT>-1.234,56<MEMO>ALUGUEL</STMTTRN></OFX>';
+    expect(lerOfx(ofx).transacoes.single.valor, -1234.56);
+  });
 }

@@ -284,6 +284,14 @@ String bancoDoOfx(String texto, [String padrao = 'OFX']) {
 
 DateTime _ymd(String s) => DateTime(int.parse(s.substring(0, 4)), int.parse(s.substring(4, 6)), int.parse(s.substring(6, 8)));
 
+// linha de saldo ou de total do extrato: só a expressão inteira, para não engolir loja ("TOTALPASS", "SALDO LIVRE")
+final _reResumo = RegExp(r'^(S A L D O|SALDO|TOTAL)'
+    r'( (ANTERIOR|ATUAL|FINAL|INICIAL|DISPONIVEL|BLOQUEADO|PARCIAL|TOTAL|GERAL|EM CONTA( CORRENTE)?|DA CONTA|NA DATA|'
+    r'NO DIA|DO DIA|DO PERIODO|DO MES|DE ENTRADAS|DE SAIDAS|DE CREDITOS|DE DEBITOS|ENTRADAS|SAIDAS|CREDITOS|DEBITOS|'
+    r'EM \d.*))*[ :\d/.,R$()-]*$');
+
+bool linhaDeResumo(String descricao) => _reResumo.hasMatch(normalizar(descricao).replaceAll(RegExp(r'\s+'), ' ').trim());
+
 Extrato lerOfx(String texto) {
   final banco = bancoDoOfx(texto);
   final transacoes = <Transacao>[];
@@ -298,7 +306,9 @@ Extrato lerOfx(String texto) {
 
     final dt = campo('DTPOSTED'), val = campo('TRNAMT');
     if (dt.length < 8 || val.isEmpty) continue;
-    var valor = double.tryParse(val.replaceAll(' ', '').replaceAll(',', '.'));
+    var valor = val.contains(',') && val.contains('.')
+        ? valorFlex(val)
+        : double.tryParse(val.replaceAll(' ', '').replaceAll(',', '.'));
     if (valor == null) continue;
     if (valor > 0 && _tiposSaida.contains(campo('TRNTYPE').toUpperCase())) valor = -valor;
     final memo = campo('MEMO'), nome = campo('NAME');
@@ -429,8 +439,7 @@ Extrato lerCsvConhecido(String texto, String banco) {
         desc = '${l[c('Tipo')]} ${l[c('Origem / Destino')]}';
     }
     desc = _espacos(desc);
-    final n = normalizar(desc);
-    if (d == null || v == null || v == 0 || desc.isEmpty || n.startsWith('SALDO') || n.startsWith('TOTAL')) continue;
+    if (d == null || v == null || v == 0 || desc.isEmpty || linhaDeResumo(desc)) continue;
     transacoes.add(Transacao(d, desc, (v * 100).roundToDouble() / 100));
     if (s != null) saldos.add((d, s));
   }
@@ -588,8 +597,7 @@ Extrato _lerTabela(String nome, List<List<String>> linhas, Map<String, Map<Strin
   for (final l in corpo) {
     final d = dataFlex(l[idx['data']!]);
     final desc = l[idx['descricao']!].replaceAll(RegExp(r'\s+'), ' ').trim();
-    final nd = normalizar(desc);
-    if (d == null || desc.isEmpty || nd.startsWith('SALDO') || nd.startsWith('S A L D O') || nd.startsWith('TOTAL')) {
+    if (d == null || desc.isEmpty || linhaDeResumo(desc)) {
       continue;
     }
     double? v;

@@ -422,7 +422,10 @@ class Banco:
                    max(0.0, min(100.0, round(float(100 if parte is None else parte), 1))))
         from importador import normalizar_texto
         with self._conexao() as con:
-            for outra, dele in con.execute("SELECT id, nome FROM metas").fetchall():
+            todas = con.execute("SELECT id, nome FROM metas").fetchall()
+            # só ao criar ou trocar o nome: repetidas que já existiam continuam podendo ser mexidas
+            mesmo = any(i == meta_id and normalizar_texto(d) == normalizar_texto(nome) for i, d in todas)
+            for outra, dele in [] if mesmo else todas:
                 if outra != meta_id and normalizar_texto(dele) == normalizar_texto(nome):
                     raise ValueError(f"A meta '{dele}' já existe. Escolha outro nome.")
             if meta_id:

@@ -1526,6 +1526,11 @@ def grafico_rosca(cat_atual, centro, titulo_var=None):
     """Rosca de despesas. cat_atual: categoria, atual, participacao e (opcional) var_txt."""
     cat_atual = cat_atual.copy()
     if len(cat_atual) > 8:  # no máximo 8 fatias
+        cartao = list(cat_atual["categoria"]).index(analise.CARTAO) if analise.CARTAO in set(cat_atual["categoria"]) else 0
+        if cartao >= 7:  # o cartão não some dentro de "Demais": é nele que se clica para ver o que tem
+            ordem = list(range(len(cat_atual)))
+            ordem.insert(6, ordem.pop(cartao))
+            cat_atual = cat_atual.iloc[ordem]
         resto = cat_atual.iloc[7:]
         extra = {"categoria": "Demais", "atual": resto["atual"].sum(), "participacao": resto["participacao"].sum()}
         if "mes_anterior" in cat_atual:
@@ -1559,6 +1564,54 @@ def grafico_rosca(cat_atual, centro, titulo_var=None):
     # altura = rosca + linhas da legenda (2 por linha), com folga para não cortar
     altura = 2 * 115 + 30 + 32 * ((len(legendas) + 1) // 2)
     st.altair_chart((rosca + meio).properties(height=altura, padding={"top": 12, "bottom": 8}), width="stretch")
+
+
+def para_onde_foi(b, df, ano, mes, saidas):
+    """A rosca do mês. Com fatura importada no mês, começa com o cartão numa fatia só, que abre por dentro."""
+    def do_cartao(a, m):
+        return [(l["categoria"], l["valor"]) for l in b.lancamentos_com_faturas(a, m, conta_filtro())
+                if l.get("origem") == "cartão"]
+
+    cat = analise.despesas_por_categoria(df, ano, mes)
+    itens = do_cartao(ano, mes)
+    chave = f"cartao_{st.session_state.get('perfil', '')}_{ano}_{mes}"
+    dentro_aberto = bool(itens) and st.session_state.get(chave + "_aberto", False)
+    if dentro_aberto:
+        _, dentro = analise.cartao_junto(dict(zip(cat["categoria"], cat["atual"])), itens)
+        c_titulo, c_voltar = st.columns([3, 1], vertical_alignment="center")
+        c_titulo.subheader("💳 Cartão de crédito · por dentro")
+        if c_voltar.button("‹ Voltar", key=chave + "_voltar", type="primary", width="stretch"):
+            st.session_state[chave + "_aberto"] = False
+            st.rerun()
+        total = sum(v for _, v in dentro)
+        d = pd.DataFrame(dentro, columns=["categoria", "atual"])
+        d["participacao"] = d["atual"] / total * 100
+        grafico_rosca(d, brl(total))
+        st.caption("As porcentagens aqui são sobre o total do cartão. Os totais do mês não mudam.")
+        return
+    st.subheader("Para onde foi o dinheiro", help="**Cartão junto:** as compras das faturas do mês numa fatia só, "
+                 "que você abre para ver o que tem dentro. **Por categoria:** cada compra do cartão somada à categoria "
+                 "dela." if itens else None)
+    junto = False
+    if itens:
+        junto = st.segmented_control("Como mostrar", ["Cartão junto", "Por categoria"], default="Cartão junto",
+                                     key=f"ver_cartao_{st.session_state.get('perfil', '')}",
+                                     label_visibility="collapsed") != "Por categoria"
+    if junto:
+        antes = dict(analise.cartao_junto(dict(zip(cat["categoria"], cat["mes_anterior"])),
+                                          do_cartao(*analise.mes_anterior(ano, mes)))[0])
+        fatias, _ = analise.cartao_junto(dict(zip(cat["categoria"], cat["atual"])), itens)
+        cat = pd.DataFrame(fatias, columns=["categoria", "atual"])
+        cat["participacao"] = cat["atual"] / cat["atual"].sum() * 100
+        cat["mes_anterior"] = [antes.get(c, 0.0) for c in cat["categoria"]]
+    cat = cat[cat["atual"] > 0]
+    if cat.empty:
+        st.caption("Sem despesas neste mês.")
+        return
+    grafico_rosca(cat, brl(saidas), "vs mês anterior")
+    if junto and st.button("💳 Ver o que tem no cartão ›", key=chave + "_abrir", type="primary", width="stretch"):
+        st.session_state[chave + "_aberto"] = True
+        st.rerun()
 
 
 def secao_cartao(b, ano, mes):
@@ -3643,14 +3696,9 @@ def pagina_painel():
                        + " Linha azul acima da cinza = gastando mais rápido que o normal.")
         cat = analise.despesas_por_categoria(df, ano, mes)
         orc = b.obter_orcamento()
-        cat_atual = cat[cat["atual"] > 0].copy()
         col_rosca, col_orc = st.columns([1, 1], gap="large") if orc else (st.container(), None)
         with col_rosca:
-            st.subheader("Para onde foi o dinheiro")
-            if cat_atual.empty:
-                st.caption("Sem despesas neste mês.")
-            else:
-                grafico_rosca(cat_atual, brl(atual["saidas"]), "vs mês anterior")
+            para_onde_foi(b, df, ano, mes, atual["saidas"])
         if orc:
             with col_orc:
                 st.subheader("Orçamento do mês")

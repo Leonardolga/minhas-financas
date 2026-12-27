@@ -211,3 +211,17 @@ def test_banco_conta_a_fatura_paga_antes_no_mes_do_pagamento(tmp_path):
     previstas = __import__("calendario").mes_futuro([], 2027, 1, date(2026, 12, 29), faturas=[
         {"nome": "Fatura Itaú", "vencimento": date(2027, 1, 1), "valor": 0.0}])
     assert not previstas or not previstas["contas"]
+
+
+def test_cartao_junto_uma_fatia_e_o_que_tem_dentro():
+    por_cat = {"Saúde": 2400.0, "Mercado": 1040.0, "Jogos": 340.0, "Cartão de crédito": 100.0}
+    itens = [("Mercado", 500.0), ("Mercado", 120.0), ("Jogos", 340.0)]
+    junto, dentro = A.cartao_junto(por_cat, itens)
+    assert junto == [("Saúde", 2400.0), ("Cartão de crédito", 1060.0), ("Mercado", 420.0)]
+    assert dentro == [("Mercado", 620.0), ("Jogos", 340.0), (A.SEM_FATURA, 100.0)]
+    assert sum(v for _, v in junto) == sum(por_cat.values())
+
+
+def test_cartao_junto_sem_fatura_no_mes_nao_muda_nada():
+    junto, dentro = A.cartao_junto({"Cartão de crédito": 50.0, "Casa": 80.0}, [])
+    assert junto == [("Casa", 80.0), ("Cartão de crédito", 50.0)] and dentro == []

@@ -1666,8 +1666,7 @@ def secao_cartao(b, ano, mes):
     c2.metric("Compras novas", brl(gasto - parcelas))
     c3.metric("Parcelas de compras antigas", brl(parcelas))
     c4.metric("Valor do boleto", brl(boleto))
-    nota = ("Estes gastos já entram no total do mês como \"Cartão de crédito\" (o pagamento da fatura no "
-            "extrato). Aqui você vê o que tem dentro dela.")
+    nota = analise.nota_do_cartao(faturas)
     if boleto < gasto - 0.01:
         nota += " O boleto ficou menor porque parte da fatura foi paga antes do fechamento."
     st.caption(nota)
@@ -3570,8 +3569,16 @@ def quadro_avisos(gastos, ano, mes):
 def quadro_fatura(b, ano, mes, a_ant, m_ant):
     titulo_quadro("💳", "Fatura do cartão")
     do_mes = b.listar_faturas(ano, mes)
+
+    def adiantadas():
+        for f in analise.pagas_adiantadas(b.listar_faturas(), ano, mes):
+            venc, pago = pd.Timestamp(f["vencimento"]), pd.Timestamp(f["pago_em"])
+            st.caption(f"A fatura de {venc:%d/%m} ({brl(f['total_lancamentos'])}) foi paga em {pago:%d/%m}: "
+                       "contada neste mês.".replace("$", "\\$"))
+
     if not do_mes:
         st.caption(f"Nenhuma fatura com vencimento em {MESES[mes - 1].lower()}.")
+        adiantadas()
         st.page_link(PAGINAS["importar"], label="Importar faturas", icon="📥")
         return
     gasto_f = sum(f["total_lancamentos"] for f in do_mes)
@@ -3584,6 +3591,7 @@ def quadro_fatura(b, ano, mes, a_ant, m_ant):
         if f["conta_em"][:7] != str(f["vencimento"])[:7]:
             pago = pd.Timestamp(f["pago_em"])
             st.caption(f"Paga em {pago:%d/%m}: contada em {MESES[pago.month - 1].lower()}, não neste mês.")
+    adiantadas()
     itens = pd.DataFrame(b.itens_fatura([f["id"] for f in do_mes]))
     if not itens.empty:
         top = itens[itens["valor"] > 0].groupby("categoria")["valor"].sum().nlargest(3)

@@ -2130,6 +2130,9 @@ def _rotulo_dia(d, dias_com):
     return f"{d:%d/%m} ({calendario.SEMANA[(d.weekday() + 1) % 7]})" + ("  •" if d in dias_com else "")
 
 
+VALE_PARA = ["Só neste mês", "Deste mês em diante"]
+
+
 @st.dialog("Mudar o valor")
 def janela_valor_calendario(item, ano, mes):
     b = banco()
@@ -2141,8 +2144,8 @@ def janela_valor_calendario(item, ano, mes):
                             key=f"cv_valor_{k}")
     todo_mes = False
     if not conta or conta["vezes"] != 1:
-        vale = st.radio("Vale para", ["Só este mês", "Daqui para frente"], horizontal=True, key=f"cv_vale_{k}")
-        todo_mes = vale == "Daqui para frente"
+        vale = st.radio("Vale para", VALE_PARA, horizontal=True, key=f"cv_vale_{k}")
+        todo_mes = vale == VALE_PARA[1]
         if todo_mes and not conta and item["tipo"] == "saida":
             st.caption("Vira uma conta em **Contas a pagar**: se não for paga no dia, aparece como atrasada.")
     c1, c2 = st.columns(2)
@@ -2150,7 +2153,7 @@ def janela_valor_calendario(item, ano, mes):
         if c1.button("Salvar", type="primary", width="stretch", key=f"cv_ok_{k}"):
             contas_pagar.mudar_no_calendario(b, item, ano, mes, date.today(), valor, todo_mes)
             st.rerun()
-        if c2.button("Não vai ter", width="stretch", key=f"cv_nao_{k}",
+        if c2.button("🗑️ Tirar", width="stretch", key=f"cv_nao_{k}",
                      help="Tira da previsão, conforme o 'Vale para'."):
             contas_pagar.tirar_do_calendario(b, item, ano, mes, date.today(), todo_mes)
             st.rerun()
@@ -2896,7 +2899,6 @@ def faixa_saldo(b, lancs, ano, mes):
                        "o saldo (Calendário › Informar o saldo de hoje) e os lançamentos repetidos.", icon="⚠️")
 
 
-VALE_PARA = ["Só neste mês", "Deste mês em diante"]
 
 
 @st.dialog("Previsto para o mês")

@@ -57,17 +57,3 @@ jobs:
         with:
           name: Minhas-Financas-apk
           path: Minhas-Financas.apk
-      - name: Publicar release
-        if: steps.chave.outputs.tem == 'sim'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          V=$(grep '^version:' pubspec.yaml | sed 's/version: *//; s/+.*//')
-          TAG="android-v$V"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" ../Minhas-Financas.apk --clobber
-          else
-            gh release create "$TAG" ../Minhas-Financas.apk --latest=false \
-              --title "App Android $V" \
-              --notes "Baixe o Minhas-Financas.apk no celular Android e abra. Se pedir, permita instalar apps desta fonte."
-          fi

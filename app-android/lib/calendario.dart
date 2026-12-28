@@ -2,7 +2,7 @@
 // mês seguinte pelos meses anteriores. Mesmas contas do calendario.py do computador.
 import 'banco.dart';
 import 'contas_pagar.dart' as cp;
-import 'contas_pagar.dart' show parecida;
+import 'contas_pagar.dart' show parecida, mesmoNome;
 import 'datas.dart';
 import 'formas.dart';
 import 'formato.dart';
@@ -114,6 +114,25 @@ SaldoDoMes saldoDoMes(List<Lancamento> lancs, int ano, int mes, [List<Conta> con
 /// Transferência entre as próprias contas não muda o total; aplicar e resgatar muda o que está na conta.
 bool _mexeNoSaldo(Lancamento l) => !l.interna || l.categoria == aplicacao || l.categoria == resgate;
 
+/// O que a pessoa anotou para o mês e já foi lançado: mesmo tipo e valor, até 2 dias antes do dia anotado ou
+/// depois dele. Cada lançamento serve para um só.
+Set<Previsto> jaLancados(List<Lancamento> lancs, List<Previsto> previstos, int ano, int mes) {
+  final doMes = [for (final l in lancs) if (l.data.year == ano && l.data.month == mes && !l.interna) l];
+  final feitos = Set<Previsto>.identity(), usados = <int>{};
+  for (final x in previstos) {
+    if (x.contaPagar || x.esperado || x.data.year != ano || x.data.month != mes) continue;
+    for (var i = 0; i < doMes.length; i++) {
+      final l = doMes[i];
+      if (usados.contains(i) || l.tipo != x.tipo || l.data.day < x.data.day - 2) continue;
+      if ((l.valor - x.valor).abs() >= 0.01) continue;
+      usados.add(i);
+      feitos.add(x);
+      break;
+    }
+  }
+  return feitos;
+}
+
 /// Cada dia do mês com o que entrou, o que saiu e o saldo no fim do dia.
 /// Previstos ([previstos]) só contam nos dias que ainda não chegaram; com eles, esses dias mostram o saldo previsto.
 MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> contas,
@@ -142,8 +161,11 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
   ];
   repetidos.addAll(semAnotadas(
       [for (final p in soEsperados) if (!repetidos.contains(p)) p], anotadosMes, _dePrevisto, (p) => p.data.day).$2);
+  // anotado que já foi lançado (até hoje) não conta de novo num dia que vem
+  final lancados = jaLancados(
+      [for (final l in lancs) if (hoje == null || !_soDia(l.data).isAfter(_soDia(hoje))) l], previstos, ano, mes);
   for (final p in previstos) {
-    if (p.paga || repetidos.contains(p)) continue;
+    if (p.paga || repetidos.contains(p) || lancados.contains(p)) continue;
     if (p.data.year == ano &&
         p.data.month == mes &&
         (hoje == null || _soDia(p.data).isAfter(_soDia(hoje)) || p.faltaExtrato && !_soDia(p.data).isBefore(_soDia(hoje)))) {
@@ -702,9 +724,10 @@ class Falta {
 
 const _folga = 4; // dias: conta que era para ter vindo antes disso provavelmente não vem (ou mudou de nome)
 
-typedef DadosDeConta = (String tipo, double valor, String nome, String categoria);
-DadosDeConta _deRecorrente(ContaPrevista r) => (r.tipo, r.valor, r.nome, r.categoria);
-DadosDeConta _dePrevisto(Previsto r) => (r.tipo, r.valor, r.descricao, r.categoria);
+typedef DadosDeConta = (String tipo, double valor, String nome, String categoria, int dia);
+const _diasMesmaConta = 3; // com nomes diferentes, até onde os dias podem distar e ainda ser a mesma conta
+DadosDeConta _deRecorrente(ContaPrevista r) => (r.tipo, r.valor, r.nome, r.categoria, r.dia);
+DadosDeConta _dePrevisto(Previsto r) => (r.tipo, r.valor, r.descricao, r.categoria, r.data.day);
 
 /// Tira do que "costuma se repetir" o que já está em Contas a pagar (um por conta), para não contar duas
 /// vezes. Devolve (o que sobrou, o que saiu).
@@ -712,10 +735,14 @@ DadosDeConta _dePrevisto(Previsto r) => (r.tipo, r.valor, r.descricao, r.categor
   final resto = [...itens], fora = <T>[];
   for (final c in contas) {
     if (c.substitui) continue; // já entrou no lugar de um item que foi tirado pelo nome
+    final venc = c.diaVencimento ?? c.data.day;
     int? melhor;
     for (var i = 0; i < resto.length; i++) {
-      final (tipo, valor, nome, categoria) = dados(resto[i]);
+      final (tipo, valor, nome, categoria, dia) = dados(resto[i]);
+      // sem nada no nome em comum, só é a mesma se cair em dias próximos: duas contas de mesmo valor (ou da
+      // mesma categoria) em dias distantes são duas contas, e esconder uma sumiria com o gasto
       if (tipo != 'saida' || !parecida(c.valor, c.descricao, c.categoria, valor, nome, categoria)) continue;
+      if (!mesmoNome(c.descricao, nome) && (dia - venc).abs() > _diasMesmaConta) continue;
       if (melhor == null || (valor - c.valor).abs() < (dados(resto[melhor]).$2 - c.valor).abs()) melhor = i;
     }
     if (melhor != null) fora.add(resto.removeAt(melhor));
@@ -735,7 +762,7 @@ typedef Juntada = ({int? id, String nome, String com, double valor});
     if (x.contaPagar || x.separado || x.esperado) continue;
     int? melhor;
     for (var i = 0; i < resto.length; i++) {
-      final (tipo, valor, _, _) = dados(resto[i]);
+      final (tipo, valor, _, _, _) = dados(resto[i]);
       final longe = (dia(resto[i]) - x.data.day).abs();
       if (tipo != x.tipo || longe > 3 || (valor - x.valor).abs() >= 0.01) continue;
       if (melhor == null || longe < (dia(resto[melhor]) - x.data.day).abs()) melhor = i;

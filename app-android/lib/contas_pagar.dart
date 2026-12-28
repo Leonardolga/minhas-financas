@@ -275,11 +275,13 @@ Future<void> desmarcar(Banco b, String id, String mes) async {
 
 Set<String> _palavras(String t) => {for (final p in _norm(t).split(' ')) if (p.length >= 4) p};
 
+bool mesmoNome(String nome, String outro) => _palavras(nome).intersection(_palavras(outro)).isNotEmpty;
+
 /// Pode ser a mesma conta: valor quase igual (juros, centavos) ou, com o mesmo nome ou categoria, até 30%.
 bool parecida(double valor, String nome, String categoria, double outroValor, String outroNome, String outraCategoria) {
   final dif = (outroValor - valor).abs();
   if (dif <= (valor * 0.03 > 5 ? valor * 0.03 : 5)) return true;
-  final junto = _palavras(nome).intersection(_palavras(outroNome)).isNotEmpty ||
+  final junto = mesmoNome(nome, outroNome) ||
       (categoria == outraCategoria && categoria != '' && categoria != 'Outras despesas');
   return junto && dif <= valor * 0.3;
 }
@@ -366,6 +368,7 @@ Future<List<Previsto>> previstos(Banco b, int ano, int mes, DateTime hoje) async
           data: ano == hoje.year && mes == hoje.month && !o.vencimento.isAfter(hoje)
               ? _noMes(ano, mes, dia1.month == mes ? dia1.day : 31)
               : o.vencimento,
+          diaVencimento: o.vencimento.day,
           descricao: o.conta.nome, valor: o.conta.valor, tipo: 'saida', categoria: o.conta.categoria,
           esperado: true, contaPagar: true, paga: o.paga != null, substitui: o.conta.substitui,
           chaveFalta: 'previsto|pagar:${o.conta.id}:${o.mes}')
@@ -393,6 +396,7 @@ Future<void> _pagasForaDoExtrato(Banco b, DateTime hoje, List<Previsto> saida) a
     saida.removeWhere((x) => x.chaveFalta == ref);
     saida.add(Previsto(
         data: p.data.isAfter(amanha) ? p.data : amanha,
+        diaVencimento: c.vencimento.day,
         descricao: '${c.nome} (paga, falta no extrato)', valor: p.valor, tipo: 'saida', categoria: c.categoria,
         esperado: true, contaPagar: true, faltaExtrato: true, substitui: c.substitui, chaveFalta: ref));
   }

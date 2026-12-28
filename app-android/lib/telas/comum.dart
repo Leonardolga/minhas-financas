@@ -1,3 +1,6 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import '../estado.dart';
 import 'painel.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,6 +38,20 @@ Future<double?> pedirValor(BuildContext context, String titulo, {double? inicial
 void avisar(BuildContext context, Object erro) {
   final msg = erro is ArgumentError ? '${erro.message}' : '$erro';
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+}
+
+/// Abre o "Salvar como" e grava o arquivo. No Windows um PDF aberto fica travado: avisa em vez de calar.
+Future<Uri?> salvarArquivo(BuildContext context,
+    {required String nome, required Uint8List bytes, required String titulo, String? tipo}) async {
+  try {
+    return await FilePicker.saveFile(
+        fileName: nome, bytes: bytes, mimeType: tipo ?? 'application/octet-stream', dialogTitle: titulo);
+  } on FileSystemException {
+    if (context.mounted) {
+      avisar(context, 'Não deu para salvar. Se esse arquivo estiver aberto, feche e tente de novo, ou mude o nome.');
+    }
+    return null;
+  }
 }
 
 /// Avisa quantos lançamentos iguais mudaram junto, com o botão para deixar só o que a pessoa trocou.

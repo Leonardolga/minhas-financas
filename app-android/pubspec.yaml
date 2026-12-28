@@ -53,6 +53,7 @@ dependencies:
   xml: ^7.2.0
 
 dev_dependencies:
+  file_picker_platform_interface: ^4.5.0
   flutter_test:
     sdk: flutter
 

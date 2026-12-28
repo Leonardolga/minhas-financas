@@ -96,7 +96,7 @@ Future<bool> fazerCopia(BuildContext context, Banco b) async {
   if (arquivo == null || !context.mounted) return false;
   final h = DateTime.now();
   final nome = 'minhas-financas-${h.year}-${h.month.toString().padLeft(2, '0')}-${h.day.toString().padLeft(2, '0')}.mfbk';
-  final uri = await FilePicker.saveFile(fileName: nome, bytes: arquivo, dialogTitle: 'Onde guardar a cópia');
+  final uri = await salvarArquivo(context, nome: nome, bytes: arquivo, titulo: 'Onde guardar a cópia');
   if (uri == null) return false;
   await b.definirConfig('ultima_copia', h.toIso8601String());
   if (context.mounted) avisar(context, 'Cópia salva. Ela está criptografada com a sua senha.');

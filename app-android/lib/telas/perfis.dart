@@ -195,11 +195,11 @@ String conteudoRegras(List<Map<String, String>> escolhidas) => const JsonEncoder
 
 Future<void> salvarRegras(BuildContext context, List<Map<String, String>> escolhidas) async {
   final hoje = DateTime.now().toIso8601String().substring(0, 10);
-  final uri = await FilePicker.saveFile(
-      fileName: 'regras-compartilhadas-$hoje.json',
+  final uri = await salvarArquivo(context,
+      nome: 'regras-compartilhadas-$hoje.json',
       bytes: utf8.encode(conteudoRegras(escolhidas)),
-      mimeType: 'application/json',
-      dialogTitle: 'Onde salvar o arquivo de regras');
+      tipo: 'application/json',
+      titulo: 'Onde salvar o arquivo de regras');
   if (uri != null && context.mounted) avisar(context, 'Arquivo salvo com ${qtd(escolhidas.length, 'regra')}.');
 }
 

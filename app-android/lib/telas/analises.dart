@@ -1,4 +1,3 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../cores.dart';
@@ -16,8 +15,10 @@ import 'dobro.dart';
 Future<void> salvarRelatorio(BuildContext context, Estado e) async {
   final bytes = await relatorioDoMes(e.banco, e.ano, e.mes);
   final nome = 'relatorio-${e.ano}-${e.mes.toString().padLeft(2, '0')}.pdf';
-  final uri = await FilePicker.saveFile(fileName: nome, bytes: bytes, mimeType: 'application/pdf',
-      dialogTitle: 'Onde salvar o relatório');
+  final uri = !context.mounted
+      ? null
+      : await salvarArquivo(context,
+          nome: nome, bytes: bytes, tipo: 'application/pdf', titulo: 'Onde salvar o relatório');
   if (uri != null && context.mounted) avisar(context, 'Relatório salvo ($nome).');
 }
 

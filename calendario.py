@@ -58,6 +58,7 @@ def _item_previsto(p):
         item.update(previsto=False, esperado=True, conta_pagar=True)
         if p.get("falta_extrato"):
             item["nome"] += " (paga, falta no extrato)"
+            item["falta_extrato"] = True
     if p.get("esperado"):  # vem da média dos meses anteriores, não foi a pessoa que pôs
         item.update(previsto=False, esperado=True, grupo=p.get("grupo"), dia_costume=p.get("dia_costume"), quando=p.get("quando"))
     return item
@@ -397,7 +398,10 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
     a_contar = [p for n, p in enumerate(previstos) if not p.get("paga") and n not in feitos_]
     for p in a_contar + [dict(e, esperado=True) for e in esperados]:
         d = _data(p)
-        if d.year == ano and d.month == mes and (hoje is None or d > hoje or p.get("falta_extrato") and d >= hoje):
+        pago_em = p.get("paga_em")  # pago e ainda fora do extrato: aparece no dia em que a pessoa pagou
+        if pago_em and hoje and pago_em <= hoje and (pago_em.year, pago_em.month) == (ano, mes):
+            prev_dia.setdefault(pago_em.day, []).append(p)
+        elif d.year == ano and d.month == mes and (hoje is None or d > hoje or p.get("falta_extrato") and d >= hoje):
             prev_dia.setdefault(d.day, []).append(p)
     dias, menor = [], None
     tot_ent = tot_sai = 0.0
@@ -422,7 +426,13 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
         s = round(saldo, 2)
         if menor is None or s < menor[1]:
             menor = (dia, s)
-        dias.append({"dia": dia, "entradas": round(entradas + pe, 2), "saidas": round(saidas + psai, 2),
+        # marcas do quadrinho: o que está atrasado (no dia de hoje) e o que foi pago e o extrato não trouxe
+        atrasadas = [{"nome": p["descricao"], "valor": p["valor"], "desde": p["atrasada_desde"]}
+                     for p in contas_do_mes if dia == hoje and p.get("atrasada_desde") and not p.get("paga")
+                     and not p.get("falta_extrato")]
+        pagas = [{"nome": p["descricao"], "valor": p["valor"]} for p in contas_do_mes if p.get("paga_em") == dia]
+        dias.append({"atrasadas": atrasadas, "pagas": pagas,
+                     "dia": dia, "entradas": round(entradas + pe, 2), "saidas": round(saidas + psai, 2),
                      "itens": [_item(l) for l in ls] + [_item_previsto(p) for p in ps], "saldo": s,
                      "projetado": projetado})
     feitos = [x["saldo"] for x in dias if x["saldo"] is not None and not x["projetado"]]
@@ -823,6 +833,12 @@ def html_grade(dias, hoje=None, escolhido=None, projetado=False):
         if projetado or x.get("projetado"):
             classes.append("cal-proj")
         linhas = [f'<div class="cal-num">{d.day}</div>']
+        if x.get("atrasadas"):
+            n = len(x["atrasadas"])
+            linhas.append(f'<div class="cal-atr">⚠ {n} atrasada{"s" if n > 1 else ""}</div>')
+        if x.get("pagas"):
+            n = len(x["pagas"])
+            linhas.append(f'<div class="cal-paga">✓ {n} paga{"s" if n > 1 else ""}</div>')
         if x["entradas"]:
             linhas.append(f'<div class="cal-ent">▲ {_curto(x["entradas"])}</div>')
         saidas = x["saidas"] - x.get("variavel_do_dia", 0)
@@ -838,8 +854,14 @@ def html_grade(dias, hoje=None, escolhido=None, projetado=False):
     if any(x["saldo"] is not None for x in dias):
         legenda += ('<span><span class="cal-amostra cal-pos">saldo</span> quanto fica no fim do dia</span>'
                     '<span><span class="cal-amostra cal-neg">saldo</span> ficou negativo</span>')
+    if any(x.get("atrasadas") for x in dias):
+        legenda += '<span class="cal-atr">⚠ atrasada</span>'
+    if any(x.get("pagas") for x in dias):
+        legenda += '<span class="cal-paga">✓ paga, falta no extrato</span>'
     legenda += "</div>"
     return f"""<style>
+.cal-atr {{background:#e5534b; color:#fff; border-radius:5px; padding:0 5px; font-weight:700; font-size:.85em;}}
+.cal-paga {{color:#00a383; font-weight:700; font-size:.85em;}}
 .cal-legenda {{display:flex; flex-wrap:wrap; gap:6px 18px; font-size:1rem; margin-bottom:8px;}}
 .cal-amostra {{border-radius:5px; padding:1px 8px; font-weight:700;}}
 .cal-grade {{display:grid; grid-template-columns:repeat(7, minmax(0, 1fr)); gap:5px; font-size:1.05rem;}}

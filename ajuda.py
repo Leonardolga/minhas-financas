@@ -118,9 +118,10 @@ PAGINAS = {
         "(parcelas): depois da última ela some sozinha.",
         "Aparecem junto, sem cadastrar, as contas que **se repetem**, o que você anotou no calendário e a fatura "
         "do cartão. **Paguei** ou ✏️ passam a linha para as suas contas.",
-        "Clique em **Paguei**. Em **dinheiro**, o app já lança o gasto. No banco, só marca.",
-        "Quando o extrato trouxer o pagamento, o app pergunta se é essa conta. Nada é marcado sem o seu ok, "
-        "e não conta duas vezes.",
+        "Clique em **Paguei** e diga **quando pagou**. Em **dinheiro**, o app já lança o gasto. No banco, só marca.",
+        "Quando o extrato trouxer um pagamento com o **mesmo nome**, o app marca como paga e avisa (dá para "
+        "desfazer em **Não é essa**). Na dúvida, ele pergunta. Nunca conta duas vezes.",
+        "No **Calendário**, a conta atrasada aparece em vermelho no dia de hoje até ser paga.",
         "As atrasadas e as que vencem em até 7 dias aparecem no **Início** e em **Avisos**.",
         "O que falta pagar entra no calendário, na projeção e na previsão de gastos.",
     ]),
@@ -254,7 +255,7 @@ PAGINAS = {
 FAQ = [
     ("Começando", "Como marco o que já paguei e o que falta?",
      "Em **🎯 Planejar › 🧾 Contas a pagar**, cadastre a conta (uma vez, todo mês ou em parcelas) e clique em "
-     "**Paguei** quando pagar. Se o extrato trouxer o pagamento, o app pergunta se é essa conta."),
+     "**Paguei** quando pagar. Se o extrato trouxer o pagamento com o mesmo nome, o app marca sozinho e avisa."),
     ("Começando", "Por onde eu começo?",
      "1. Na barra da esquerda, clique em **📥 Importar extrato ou fatura** e escolha o extrato do seu banco.\n"
      "2. Confira as categorias na tabela e clique em **Importar**.\n"

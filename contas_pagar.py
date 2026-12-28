@@ -516,6 +516,53 @@ def tirar_item(b, item, ano, mes, todo_mes):
         _mudar_costume(b, ref, m, todo_mes, {"fora": True})
 
 
+# ---------- mudar direto pelo calendário ----------
+
+def mudar_no_calendario(b, item, ano, mes, hoje, valor, todo_mes):
+    """`item` é uma linha de um dia do calendário: conta a pagar, o que costuma vir (mês de hoje) ou o que a
+    projeção repete. `todo_mes` = deste mês em diante."""
+    _conferir(item["nome"], valor)
+    valor = round(float(valor), 2)
+    if item.get("conta_pagar"):
+        _, conta_id, m = item["id"].split(":")
+        _mudar_conta(b, conta_id, m, todo_mes, {"valor": valor})
+    elif item.get("chave_falta"):
+        chave, ref = item["chave_falta"], _ref_de_costume(item)
+        if not todo_mes:  # continua sendo uma estimativa, só com outro valor neste mês
+            aj = b.ajustes_falta(ano, mes)
+            b.definir_ajustes_falta(ano, mes, {**aj, "valores": {**aj.get("valores", {}), chave: valor}})
+        elif item["tipo"] == "entrada":
+            _mudar_costume(b, ref, _mes(ano, mes), True, {"valor": valor})
+        else:
+            _mudar_costume(b, ref, _mes(ano, mes), True, {"fora": True})
+            salvar(b, item["nome"], valor, item["data"], None, categoria=item["categoria"], costume=ref)
+    else:
+        ref = {"tipo": item["tipo"], "chave": item["chave"], "dia_meio": item["dia_meio"]}
+        mudar_item(b, {"ref": ref, "categoria": item["categoria"]}, ano, mes, item["nome"], valor, item["dia"],
+                   todo_mes)
+
+
+def tirar_do_calendario(b, item, ano, mes, hoje, todo_mes):
+    """Não vai ter."""
+    if item.get("conta_pagar"):
+        _, conta_id, m = item["id"].split(":")
+        _mudar_conta(b, conta_id, m, todo_mes, {"fora": True})
+    elif item.get("chave_falta"):
+        if todo_mes:
+            _mudar_costume(b, _ref_de_costume(item), _mes(ano, mes), True, {"fora": True})
+        else:
+            aj = b.ajustes_falta(ano, mes)
+            b.definir_ajustes_falta(ano, mes, {**aj, "tirados": sorted({*aj.get("tirados", []), item["chave_falta"]})})
+    else:
+        ref = {"tipo": item["tipo"], "chave": item["chave"], "dia_meio": item["dia_meio"]}
+        _mudar_costume(b, ref, _mes(ano, mes), todo_mes, {"fora": True})
+
+
+def _ref_de_costume(item):
+    chave, dia_meio = item["chave_falta"].rsplit("|", 1)
+    return {"tipo": item["tipo"], "chave": chave, "dia_meio": int(dia_meio)}
+
+
 # ---------- o que vai vir e ainda não é uma conta cadastrada ----------
 
 def a_vir(b, ano, mes, hoje, lancamentos, faturas=()):

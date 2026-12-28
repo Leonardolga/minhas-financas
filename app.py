@@ -2130,6 +2130,43 @@ def _rotulo_dia(d, dias_com):
     return f"{d:%d/%m} ({calendario.SEMANA[(d.weekday() + 1) % 7]})" + ("  •" if d in dias_com else "")
 
 
+@st.dialog("Mudar o valor")
+def janela_valor_calendario(item, ano, mes):
+    b = banco()
+    st.markdown(f"**{digitado(item['nome'])}** · hoje está {digitado(brl(item['valor']))}")
+    k = f"{ano}_{mes}_{item.get('id') or item.get('chave_falta') or item.get('chave')}"
+    conta = next((c for c in contas_pagar.listar(b) if item.get("conta_pagar") and c["id"] == item["id"].split(":")[1]),
+                 None)
+    valor = st.number_input("Novo valor (R$)", min_value=0.01, value=float(item["valor"]), step=10.0, format="%.2f",
+                            key=f"cv_valor_{k}")
+    todo_mes = False
+    if not conta or conta["vezes"] != 1:
+        vale = st.radio("Vale para", ["Só este mês", "Daqui para frente"], horizontal=True, key=f"cv_vale_{k}")
+        todo_mes = vale == "Daqui para frente"
+        if todo_mes and not conta and item["tipo"] == "saida":
+            st.caption("Vira uma conta em **Contas a pagar**: se não for paga no dia, aparece como atrasada.")
+    c1, c2 = st.columns(2)
+    try:
+        if c1.button("Salvar", type="primary", width="stretch", key=f"cv_ok_{k}"):
+            contas_pagar.mudar_no_calendario(b, item, ano, mes, date.today(), valor, todo_mes)
+            st.rerun()
+        if c2.button("Não vai ter", width="stretch", key=f"cv_nao_{k}",
+                     help="Tira da previsão, conforme o 'Vale para'."):
+            contas_pagar.tirar_do_calendario(b, item, ano, mes, date.today(), todo_mes)
+            st.rerun()
+    except ValueError as e:
+        st.error(str(e))
+
+
+def _linha_em_projecao(texto, valor, item, dia, chave):
+    """Uma linha do que ainda não foi pago nem lançado, com o ✏️ para mudar o valor."""
+    c1, c2, c3 = st.columns([5, 3, 1], vertical_alignment="center")
+    c1.markdown(texto)
+    c2.markdown(valor)
+    if c3.button("✏️", key=chave, help="Mudar o valor ou tirar"):
+        janela_valor_calendario(item, dia.year, dia.month)
+
+
 def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto=False):
     """Escolher um dia, ver o que entrou e saiu nele e adicionar uma entrada ou saída.
     Dia que já chegou: vira lançamento de verdade. Dia que ainda não chegou: fica como previsto
@@ -2174,24 +2211,29 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
         if c4.button("🗑️", key=f"{chave}_del_{i['id']}", help="Tirar este previsto do calendário"):
             b.excluir_previsto(i["id"])
             st.rerun()
-    for a in x.get("atrasadas", []):
-        c1, c2 = st.columns([5, 4], vertical_alignment="center")
-        c1.markdown(f"⚠️ **{digitado(a['nome'])}** · :red[atrasada desde {a['desde']:%d/%m}] · falta pagar")
-        c2.markdown(f"**{brl(-a['valor'])}**")
+    for n, a in enumerate(x.get("atrasadas", [])):
+        _linha_em_projecao(f"⚠️ **{digitado(a['nome'])}** · :red[atrasada desde {a['desde']:%d/%m}] · falta pagar",
+                           f"**{brl(-a['valor'])}**", {**a, "tipo": "saida"}, dia, f"{chave}_atr_{n}")
     for a in x.get("pagas", []):
         c1, c2 = st.columns([5, 4], vertical_alignment="center")
         c1.markdown(f"✅ **{digitado(a['nome'])}** · paga neste dia, ainda falta no extrato")
         c2.markdown(f"**{brl(-a['valor'])}**")
-    for i in [i for i in esperados if i.get("conta_pagar") and not (x.get("pagas") and i.get("falta_extrato"))]:
-        c1, c2 = st.columns([5, 4], vertical_alignment="center")
-        c1.markdown(f"🧾 **{digitado(i['nome'])}** · conta a pagar" + (f" · {i['categoria']}" if i["categoria"] else ""))
-        c2.markdown(f"**{brl(-i['valor'])}**")
+    for n, i in enumerate([i for i in esperados if i.get("conta_pagar")
+                           and not (x.get("pagas") and i.get("falta_extrato"))]):
+        texto = f"🧾 **{digitado(i['nome'])}** · conta a pagar" + (f" · {i['categoria']}" if i["categoria"] else "")
+        if i.get("falta_extrato"):  # já foi paga: não há o que mudar
+            c1, c2 = st.columns([5, 4], vertical_alignment="center")
+            c1.markdown(texto)
+            c2.markdown(f"**{brl(-i['valor'])}**")
+        else:
+            _linha_em_projecao(texto, f"**{brl(-i['valor'])}**", i, dia, f"{chave}_cta_{n}_{i['id']}")
     esperados = [i for i in esperados if not i.get("conta_pagar")]
-    for i in esperados:
-        c1, c2 = st.columns([5, 4], vertical_alignment="center")
+    for n, i in enumerate(esperados):
         quando = i.get("quando")
-        c1.markdown(f"🔁 **{digitado(i['nome'])}** · costuma vir " + (f"neste dia ({quando})" if quando else "neste dia") + (f" · {i['categoria']}" if i["categoria"] else ""))
-        c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}** (média)")
+        texto = (f"🔁 **{digitado(i['nome'])}** · costuma vir " + (f"neste dia ({quando})" if quando else "neste dia")
+                 + (f" · {i['categoria']}" if i["categoria"] else ""))
+        _linha_em_projecao(texto, f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}** (média)", i, dia,
+                           f"{chave}_rep_{n}_{dia.day}")
     if esperados:
         st.caption("🔁 = se repete todo mês nos seus extratos (pelos 6 meses anteriores). Entra no saldo "
                    "previsto até o lançamento de verdade chegar.")

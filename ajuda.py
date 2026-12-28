@@ -122,6 +122,8 @@ PAGINAS = {
         "Quando o extrato trouxer um pagamento com o **mesmo nome**, o app marca como paga e avisa (dá para "
         "desfazer em **Não é essa**). Na dúvida, ele pergunta. Nunca conta duas vezes.",
         "No **Calendário**, a conta atrasada aparece em vermelho no dia de hoje até ser paga.",
+        "No **Calendário**, o ✏️ ao lado de uma conta ainda não paga muda o valor (só este mês ou daqui para "
+        "frente) ou diz que ela **não vai ter**.",
         "As atrasadas e as que vencem em até 7 dias aparecem no **Início** e em **Avisos**.",
         "O que falta pagar entra no calendário, na projeção e na previsão de gastos.",
     ]),

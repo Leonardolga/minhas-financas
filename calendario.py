@@ -64,6 +64,7 @@ def _item_previsto(p):
 
 
 EXCECAO = 2  # lancamentos.fixa: a pessoa disse que foi exceção (não entra na projeção)
+DIAS_MESMA_CONTA = 3  # com nomes diferentes, até onde os dias podem distar e ainda ser a mesma conta
 FOLGA = 4  # dias: conta que era para ter vindo antes disso provavelmente não vem (ou mudou de nome)
 
 
@@ -98,16 +99,38 @@ def _novos(mudancas, ano, mes):
 def sem_repetidas(itens, contas, campo="nome"):
     """Tira do que "costuma se repetir" o que já está em Contas a pagar (um por conta), para não contar duas
     vezes. Devolve (o que sobrou, o que saiu)."""
-    from contas_pagar import parecida
+    from contas_pagar import mesmo_nome, parecida
     resto, fora = list(itens), []
     for c in contas:
         if c.get("substitui"):  # já entrou no lugar de um item que foi tirado pelo nome
             continue
+        venc = c.get("dia_vencimento") or _data(c).day
+        # sem nada no nome em comum, só é a mesma se cair em dias próximos: duas contas de mesmo valor
+        # (ou da mesma categoria) em dias distantes são duas contas, e esconder uma sumiria com o gasto
         iguais = [i for i, r in enumerate(resto) if r["tipo"] == "saida" and parecida(
-            c["valor"], c["descricao"], c["categoria"], r["valor"], r[campo], r["categoria"])]
+            c["valor"], c["descricao"], c["categoria"], r["valor"], r[campo], r["categoria"])
+            and (mesmo_nome(c["descricao"], r[campo])
+                 or abs((r.get("dia") or _data(r).day) - venc) <= DIAS_MESMA_CONTA)]
         if iguais:
             fora.append(resto.pop(min(iguais, key=lambda i: abs(resto[i]["valor"] - c["valor"]))))
     return resto, fora
+
+
+def ja_lancados(lancamentos, previstos, ano, mes):
+    """Posições (em `previstos`) do que a pessoa anotou para o mês e já foi lançado: mesmo tipo e valor, até
+    2 dias antes do dia anotado ou depois dele. Cada lançamento serve para um só."""
+    do_mes = [l for l in lancamentos if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna")]
+    feitos, usados = set(), set()
+    for n, x in enumerate(previstos):
+        d = _data(x)
+        if x.get("conta_pagar") or x.get("esperado") or (d.year, d.month) != (ano, mes):
+            continue
+        achado = next((i for i, l in enumerate(do_mes) if i not in usados and l["tipo"] == x["tipo"]
+                       and _data(l).day >= d.day - 2 and abs(float(l["valor"]) - float(x["valor"])) < 0.01), None)
+        if achado is not None:
+            usados.add(achado)
+            feitos.add(n)
+    return feitos
 
 
 def sem_anotadas(itens, anotados, dia=lambda r: r["dia"]):
@@ -369,7 +392,10 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
     anotados_mes = [p for p in previstos if (_data(p).year, _data(p).month) == (ano, mes)
                     and (hoje is None or _data(p) > hoje)]
     esperados = sem_anotadas(esperados, anotados_mes, lambda r: _data(r).day)[0]
-    for p in [p for p in previstos if not p.get("paga")] + [dict(e, esperado=True) for e in esperados]:
+    # anotado que já foi lançado (o que ainda não passou de hoje) não conta de novo num dia que vem
+    feitos_ = ja_lancados([l for l in lancamentos if hoje is None or _data(l) <= hoje], previstos, ano, mes)
+    a_contar = [p for n, p in enumerate(previstos) if not p.get("paga") and n not in feitos_]
+    for p in a_contar + [dict(e, esperado=True) for e in esperados]:
         d = _data(p)
         if d.year == ano and d.month == mes and (hoje is None or d > hoje or p.get("falta_extrato") and d >= hoje):
             prev_dia.setdefault(d.day, []).append(p)

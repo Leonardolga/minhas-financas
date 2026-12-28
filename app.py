@@ -929,9 +929,10 @@ def janela_editar_varios(escolhidos, chave):
     ids = [l["id"] for l in escolhidos]
     saidas = [l for l in escolhidos if l["tipo"] == "saida"]
     entradas = [l for l in escolhidos if l["tipo"] == "entrada"]
-    total = sum(l["valor"] for l in saidas) - sum(l["valor"] for l in entradas)
-    st.markdown(f"**{n} lançamentos marcados**, somando **{brl(abs(total))}** em "
-                f"{'saídas' if total >= 0 else 'entradas'}.".replace("$", "\\$"))
+    # entradas e saídas marcadas juntas aparecem separadas: uma descontada da outra não diz nada
+    partes = [f"**{brl(sum(l['valor'] for l in lista))}** em {nome}"
+              for nome, lista in (("saídas", saidas), ("entradas", entradas)) if lista]
+    st.markdown(f"**{n} lançamentos marcados**, somando {' e '.join(partes)}.".replace("$", "\\$"))
     tipo = "saida" if saidas else "entrada"
     nomes = {c["id"]: c["nome"] for c in b.listar_categorias(tipo)}
     cat_id = st.selectbox("Categoria", [None, *nomes], key=f"{chave}_lote_cat",

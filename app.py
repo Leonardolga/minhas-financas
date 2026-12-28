@@ -268,7 +268,9 @@ def cabecalho(chave, titulo, extra=None, explicar=False):
     if chave != "importar":  # no Importar o aviso aparece junto do resultado
         aviso_iguais()
     abas_da_secao(chave)
-    if chave in ("resumo", "pagar", "insights", "importar", "lancamentos"):
+    if chave in ("resumo", "pagar", "insights", "importar", "lancamentos", "calendario"):
+        aviso_pago_pelo_extrato(banco())
+        aviso_sem_extrato(banco())
         aviso_ja_pagou(banco())
         aviso_repetidos(banco())
     if e_celular():
@@ -2172,7 +2174,15 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
         if c4.button("🗑️", key=f"{chave}_del_{i['id']}", help="Tirar este previsto do calendário"):
             b.excluir_previsto(i["id"])
             st.rerun()
-    for i in [i for i in esperados if i.get("conta_pagar")]:
+    for a in x.get("atrasadas", []):
+        c1, c2 = st.columns([5, 4], vertical_alignment="center")
+        c1.markdown(f"⚠️ **{digitado(a['nome'])}** · :red[atrasada desde {a['desde']:%d/%m}] · falta pagar")
+        c2.markdown(f"**{brl(-a['valor'])}**")
+    for a in x.get("pagas", []):
+        c1, c2 = st.columns([5, 4], vertical_alignment="center")
+        c1.markdown(f"✅ **{digitado(a['nome'])}** · paga neste dia, ainda falta no extrato")
+        c2.markdown(f"**{brl(-a['valor'])}**")
+    for i in [i for i in esperados if i.get("conta_pagar") and not (x.get("pagas") and i.get("falta_extrato"))]:
         c1, c2 = st.columns([5, 4], vertical_alignment="center")
         c1.markdown(f"🧾 **{digitado(i['nome'])}** · conta a pagar" + (f" · {i['categoria']}" if i["categoria"] else ""))
         c2.markdown(f"**{brl(-i['valor'])}**")
@@ -2185,7 +2195,7 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
     if esperados:
         st.caption("🔁 = se repete todo mês nos seus extratos (pelos 6 meses anteriores). Entra no saldo "
                    "previsto até o lançamento de verdade chegar.")
-    if not x["itens"]:
+    if not x["itens"] and not x.get("atrasadas") and not x.get("pagas"):
         st.caption("Nada neste dia.")
     if rotulo_saldo and x.get("saldo") is not None:
         st.caption(f"{rotulo_saldo} no fim do dia{' (previsto)' if x.get('projetado') else ''}: **{brl(x['saldo'])}**")
@@ -3379,13 +3389,19 @@ def janela_paguei(o, item=None):
     b = banco()
     st.markdown(f"**{digitado(o['nome'])}** · vence em {o['vencimento']:%d/%m} · {brl(o['valor'])}")
     como = st.radio("Como você pagou?", ["PIX, boleto ou banco", "Dinheiro"], horizontal=True, key="cp_como")
-    c1, c2 = st.columns(2)
-    quando = c1.date_input("Dia do pagamento", date.today(), format="DD/MM/YYYY", key="cp_quando")
-    valor = c2.number_input("Valor pago (R$)", min_value=0.01, value=float(o["valor"]), format="%.2f",
+    hoje = date.today()
+    escolhas = ["Hoje"] + (["No vencimento"] if o["vencimento"] < hoje else []) + ["Outro dia"]
+    resposta = st.segmented_control("Pagou quando?", escolhas, key=f"cp_quando_{o['id']}_{o['mes']}")
+    quando = {"Hoje": hoje, "No vencimento": o["vencimento"]}.get(resposta)
+    if resposta == "Outro dia":
+        quando = st.date_input("Dia do pagamento", None, max_value=hoje, format="DD/MM/YYYY",
+                               key=f"cp_dia_{o['id']}_{o['mes']}")
+    valor = st.number_input("Valor pago (R$)", min_value=0.01, value=float(o["valor"]), format="%.2f",
                             key=f"cp_pago_{o['id']}_{o['mes']}")
     st.caption("Em dinheiro, o app já lança o gasto. No banco, só marca: o gasto vem no extrato."
                )
-    if st.button("Marcar como paga", type="primary", width="stretch"):
+    if st.button("Marcar como paga", type="primary", width="stretch", disabled=quando is None,
+                 help="Diga antes em que dia pagou." if quando is None else None):
         conta_id = contas_pagar.assumir(b, item, *periodo()) if item else o["id"]
         contas_pagar.pagar(b, conta_id, o["mes"], quando, valor, "dinheiro" if como == "Dinheiro" else "banco")
         st.rerun()
@@ -3404,6 +3420,10 @@ def janela_ja_pagou():
         o, l = s["conta"], s["lanc"]
         mesmo = s["tipo"] == "mesmo"
         with st.container(border=True):
+            if len(s["opcoes"]) > 1:  # mais de uma parcela em aberto: a mais antiga vem escolhida
+                o = st.selectbox(f"Qual parcela de {o['nome']} é essa?", s["opcoes"], key=f"cp_qual_{n}",
+                                 format_func=lambda x: f"a de {x['vencimento']:%d/%m} · {brl(x['valor'])}")
+                s = {**s, "conta": o, "mes": o["mes"]}
             c1, c2, c3 = st.columns([5, 2, 2], vertical_alignment="center")
             titulo = f"**{digitado(o['nome'])}** · marcada como paga em dinheiro ({digitado(brl(o['paga']['valor']))})" \
                 if mesmo else f"**{digitado(o['nome'])}** · {digitado(brl(o['valor']))} · vencimento {o['vencimento']:%d/%m}"
@@ -3429,6 +3449,47 @@ def aviso_ja_pagou(b):
         c1.markdown(f"🧾 **{n} pagamento(s) no extrato** combinam com contas a pagar.")
         if c2.button("Conferir", type="primary", width="stretch", key="cp_conferir"):
             janela_ja_pagou()
+
+
+def aviso_pago_pelo_extrato(b):
+    """O que o app marcou sozinho: a pessoa confere, e desfaz se não for."""
+    lista = contas_pagar.novidades(b)
+    if not lista:
+        return
+    with st.container(border=True):
+        st.markdown(f"✅ **Marquei como paga pelo extrato ({len(lista)})**")
+        for x in lista[:4]:
+            k = f"{x['id']}_{x['mes']}"
+            c1, c2, c3 = st.columns([6, 1.2, 1.8], vertical_alignment="center")
+            texto = f"**{digitado(x['nome'])}** · {date.fromisoformat(x['data']):%d/%m} · {digitado(brl(x['valor']))}"
+            if x["antes"]:
+                texto += f" (você tinha marcado {date.fromisoformat(x['antes']['data']):%d/%m}; fiquei com o do extrato)"
+            c1.markdown(texto)
+            c2.button("Ok", key=f"cp_visto_{k}", width="stretch", type="primary",
+                      on_click=contas_pagar.visto, args=(b, x))
+            c3.button("Não é essa", key=f"cp_desf_{k}", width="stretch",
+                      on_click=contas_pagar.desfazer_automatico, args=(b, x))
+        if len(lista) > 4:
+            st.caption(f"E mais {len(lista) - 4}.")
+
+
+def aviso_sem_extrato(b):
+    """Marcada como paga e o extrato daqueles dias não mostra."""
+    lista = contas_pagar.sem_extrato(b)
+    if not lista:
+        return
+    with st.container(border=True):
+        st.markdown(f"🔎 **Marcada como paga, mas o extrato não mostra ({len(lista)})**")
+        for x in lista[:3]:
+            k = f"{x['id']}_{x['mes']}"
+            c1, c2, c3 = st.columns([5, 2.4, 1.6], vertical_alignment="center")
+            c1.markdown(f"**{digitado(x['nome'])}** · {date.fromisoformat(x['data']):%d/%m} · {digitado(brl(x['valor']))}")
+            c2.button("Paguei por outro banco", key=f"cp_fora_{k}", width="stretch",
+                      on_click=contas_pagar.paguei_por_fora, args=(b, x))
+            c3.button("Não paguei", key=f"cp_naopg_{k}", width="stretch",
+                      on_click=contas_pagar.desmarcar, args=(b, x["id"], x["mes"]))
+        if len(lista) > 3:
+            st.caption(f"E mais {len(lista) - 3}.")
 
 
 @st.dialog("🧹 Lançamentos repetidos", width="large")
@@ -5613,6 +5674,7 @@ if _nova := st.session_state.pop("_apos_categoria", None):
     _nova[0](*_nova[1:])
     _limpar_caches()
 _n_outras, _estouro = _avisos_menu()
+contas_pagar.marcar_pelo_extrato(banco(), date.today())  # o que o extrato mostra sem dúvida já fica pago
 _atrasadas = any(o["situacao"] == "atrasada" for o in contas_pagar.avisos(banco(), date.today()))
 visual.definir_escolhidos(banco().icones_categorias())
 insights.definir_apelidos(banco().nomes_parecidos()[0])

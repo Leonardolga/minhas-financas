@@ -218,6 +218,17 @@ def parecida(valor, nome, categoria, outro_valor, outro_nome, outra_categoria):
     return junto and dif <= float(valor) * 0.3
 
 
+# palavras que aparecem em qualquer pagamento: sozinhas não dizem de qual conta é
+GENERICAS = ("conta", "pagamento", "pagto", "boleto", "parcela", "debito", "automatico", "transferencia", "enviado",
+             "enviada", "fatura", "cartao", "banco", "mensalidade", "compra")
+FOLGA_EXTRATO = 3  # dias que o banco pode levar para mostrar um pagamento (fim de semana)
+
+
+def _nome_claro(nome, outro):
+    """O mesmo nome de verdade, não só uma palavra como "conta" ou "boleto"."""
+    return bool((_palavras(nome) - _palavras(" ".join(GENERICAS))) & _palavras(outro))
+
+
 def _nao(conta, mes, chave):
     return f"pagnao_{conta}_{mes}_{chave[0]}_{chave[2]:.2f}_{chave[1]}"
 
@@ -225,9 +236,14 @@ def _nao(conta, mes, chave):
 def sugestoes(b, hoje):
     """Pagamentos do extrato que combinam com uma conta, para a pessoa confirmar. tipo "essa": a conta ainda não
     tem lançamento; "mesmo": já foi anotada em dinheiro e o extrato trouxe o mesmo pagamento."""
+    return _combinar(b, hoje)[0]
+
+
+def _combinar(b, hoje):
+    """(sugestões, as que não deixam dúvida: um pagamento só, para uma conta só, com o mesmo nome)."""
     contas, pagos, recusados = listar(b), _ler(b, "pago_*"), _ler(b, "pagnao_*")
     if not contas:
-        return []
+        return [], []
     abertas, aj = [], _ajustes(b)
     for k in range(ATRASO_MAXIMO, -2, -1):
         a, m = divmod(hoje.year * 12 + hoje.month - 1 - k, 12)
@@ -258,14 +274,104 @@ def sugestoes(b, hoje):
             if de <= l["data"] <= ate and _nao(o["id"], o["mes"], chave) not in recusados and \
                     parecida(valor, o["nome"], o["categoria"], l["valor"], l["descricao"], l["categoria"]):
                 pares.append((abs(float(l["valor"]) - valor), abs((l["data"] - base).days), i, j))
+    contas_de, pagamentos_de = {}, {}
+    for _, _, i, j in pares:
+        contas_de.setdefault(j, set()).add(i)
+        pagamentos_de.setdefault(i, set()).add(j)
     usadas, gastos, saida = set(), set(), []
     for _, _, i, j in sorted(pares):
         if i not in usadas and j not in gastos:
+            # duas parcelas em aberto e um pagamento só: começa pela mais antiga
+            opcoes = sorted(k for k in contas_de[j] if abertas[k]["id"] == abertas[i]["id"] and k not in usadas)
+            i = opcoes[0]
             usadas.add(i)
             gastos.add(j)
+            clara = len(contas_de[j]) == 1 and len(pagamentos_de[i]) == 1 and \
+                _nome_claro(abertas[i]["nome"], livres[j][0]["descricao"])
             saida.append((i, {"conta": abertas[i], "mes": abertas[i]["mes"], "lanc": livres[j][0],
+                              "opcoes": [abertas[k] for k in opcoes], "clara": clara,
                               "tipo": "mesmo" if abertas[i]["paga"] and abertas[i]["paga"]["manual"] else "essa"}))
-    return [s for _, s in sorted(saida, key=lambda x: x[0])]
+    saida = [s for _, s in sorted(saida, key=lambda x: x[0])]
+    return saida, [s for s in saida if s["clara"] and s["tipo"] == "essa"]
+
+
+def marcar_pelo_extrato(b, hoje):
+    """Marca sozinho as contas que o extrato mostra sem deixar dúvida. Devolve o que marcou. O que a pessoa já
+    tinha marcado passa a seguir o dia e o valor do extrato, e só vira aviso se o dia mudou."""
+    feitas = []
+    for s in _combinar(b, hoje)[1]:
+        antes, l = s["conta"]["paga"], s["lanc"]
+        confirmar(b, s)
+        chave = f"pago_{s['conta']['id']}_{s['mes']}"
+        reg = _ler(b, chave)[chave]
+        reg["auto"] = {"antes": antes, "visto": bool(antes) and antes["data"] == reg["data"]}
+        _gravar(b, chave, reg)
+        feitas.append(_novidade(s["conta"]["id"], s["mes"], s["conta"]["nome"], reg))
+    return feitas
+
+
+def _novidade(conta_id, mes, nome, reg):
+    return {"id": conta_id, "mes": mes, "nome": nome, "data": reg["data"], "valor": reg["valor"],
+            "antes": reg["auto"]["antes"], "lanc": reg["lanc"]}
+
+
+def novidades(b):
+    """O que foi marcado pelo extrato e a pessoa ainda não viu."""
+    nomes = {c["id"]: c["nome"] for c in listar(b)}
+    saida = []
+    for chave, reg in sorted(_ler(b, "pago_*").items()):
+        conta_id, mes = chave[len("pago_"):].rsplit("_", 1)
+        if conta_id in nomes and reg.get("auto") and not reg["auto"]["visto"]:
+            saida.append(_novidade(conta_id, mes, nomes[conta_id], reg))
+    return saida
+
+
+def visto(b, x):
+    chave = f"pago_{x['id']}_{x['mes']}"
+    reg = _ler(b, chave).get(chave)
+    if reg and reg.get("auto"):
+        reg["auto"]["visto"] = True
+        _gravar(b, chave, reg)
+
+
+def desfazer_automatico(b, x):
+    """"Não é essa": volta ao que estava e não junta mais esse pagamento com essa conta."""
+    chave = f"pago_{x['id']}_{x['mes']}"
+    if x["antes"]:
+        _gravar(b, chave, x["antes"])
+    else:
+        _apagar(b, chave)
+    _gravar(b, _nao(x["id"], x["mes"], x["lanc"]), 1)
+
+
+def _ultimo_extrato(b):
+    return max((l["data"] for l in b.listar_lancamentos() if l["origem"] != "manual"), default=date.min)
+
+
+def sem_extrato(b, hoje=None):
+    """Marcadas como pagas no banco, num dia que o extrato já cobre, sem o pagamento aparecer."""
+    ultimo = _ultimo_extrato(b)
+    nomes = {c["id"]: c["nome"] for c in listar(b)}
+    saida = []
+    for chave, reg in sorted(_ler(b, "pago_*").items()):
+        conta_id, mes = chave[len("pago_"):].rsplit("_", 1)
+        if conta_id not in nomes or reg.get("manual") or reg.get("lanc") or reg.get("por_fora") \
+                or ultimo < date.fromisoformat(reg["data"]) + timedelta(days=FOLGA_EXTRATO):
+            continue
+        saida.append({"id": conta_id, "mes": mes, "nome": nomes[conta_id], "data": reg["data"],
+                      "valor": reg["valor"]})
+    if saida:  # se o extrato tem um parecido, quem pergunta é o "Parece que você já pagou"
+        com_sugestao = {(s["conta"]["id"], s["mes"]) for s in sugestoes(b, hoje or date.today())}
+        saida = [x for x in saida if (x["id"], x["mes"]) not in com_sugestao]
+    return saida
+
+
+def paguei_por_fora(b, x):
+    """Foi paga por um banco cujo extrato não está aqui: não perguntar de novo."""
+    chave = f"pago_{x['id']}_{x['mes']}"
+    reg = _ler(b, chave).get(chave)
+    if reg:
+        _gravar(b, chave, {**reg, "por_fora": True})
 
 
 def confirmar(b, s):
@@ -293,7 +399,8 @@ def previstos(b, ano, mes, hoje):
             dia = min(hoje + timedelta(days=1), date(ano, mes, calendar.monthrange(ano, mes)[1]))
         saida.append({"data": dia, "dia_vencimento": o["vencimento"].day, "descricao": o["nome"], "valor": o["valor"], "tipo": "saida",
                       "categoria": o["categoria"], "conta_id": None, "id": f"pagar:{o['id']}:{o['mes']}",
-                      "conta_pagar": True, "paga": bool(o["paga"]), "substitui": bool(o.get("substitui"))})
+                      "conta_pagar": True, "paga": bool(o["paga"]), "substitui": bool(o.get("substitui")),
+                      **({"atrasada_desde": o["vencimento"]} if o["situacao"] == "atrasada" else {})})
     if (ano, mes) == (hoje.year, hoje.month):
         _pagas_fora_do_extrato(b, hoje, saida)
     return saida
@@ -302,7 +409,7 @@ def previstos(b, ano, mes, hoje):
 def _pagas_fora_do_extrato(b, hoje, saida):
     """Marcada como paga no banco e o extrato ainda não trouxe: o dinheiro já saiu, então continua no saldo
     previsto e no que falta. Quando o extrato passar do dia do pagamento, quem conta é o lançamento."""
-    ultimo = max((l["data"] for l in b.listar_lancamentos() if l["origem"] != "manual"), default=date.min)
+    ultimo = _ultimo_extrato(b)
     contas = {c["id"]: c for c in listar(b)}
     amanha = min(hoje + timedelta(days=1), date(hoje.year, hoje.month, calendar.monthrange(hoje.year, hoje.month)[1]))
     for chave, reg in sorted(_ler(b, "pago_*").items()):
@@ -314,7 +421,7 @@ def _pagas_fora_do_extrato(b, hoje, saida):
         item = {"data": max(amanha, date.fromisoformat(reg["data"])), "dia_vencimento": c["vencimento"].day,
                 "descricao": c["nome"], "valor": reg["valor"],
                 "tipo": "saida", "categoria": c["categoria"], "conta_id": None, "id": ref, "conta_pagar": True,
-                "paga": False, "falta_extrato": True, "substitui": bool(c.get("substitui"))}
+                "paga": False, "falta_extrato": True, "paga_em": date.fromisoformat(reg["data"]), "substitui": bool(c.get("substitui"))}
         saida[:] = [p for p in saida if p["id"] != ref] + [item]
 
 

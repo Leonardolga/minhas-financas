@@ -61,6 +61,7 @@ def _item_previsto(p):
             item["falta_extrato"] = True
     if p.get("esperado"):  # vem da média dos meses anteriores, não foi a pessoa que pôs
         item.update(previsto=False, esperado=True, grupo=p.get("grupo"), dia_costume=p.get("dia_costume"), quando=p.get("quando"))
+        item["chave_falta"] = p.get("chave_falta")
     return item
 
 
@@ -427,7 +428,8 @@ def dias_do_mes(lancamentos, ano, mes, contas=(), hoje=None, previstos=(), esper
         if menor is None or s < menor[1]:
             menor = (dia, s)
         # marcas do quadrinho: o que está atrasado (no dia de hoje) e o que foi pago e o extrato não trouxe
-        atrasadas = [{"nome": p["descricao"], "valor": p["valor"], "desde": p["atrasada_desde"]}
+        atrasadas = [{"nome": p["descricao"], "valor": p["valor"], "desde": p["atrasada_desde"], "id": p["id"],
+                      "conta_pagar": True}
                      for p in contas_do_mes if dia == hoje and p.get("atrasada_desde") and not p.get("paga")
                      and not p.get("falta_extrato")]
         pagas = [{"nome": p["descricao"], "valor": p["valor"]} for p in contas_do_mes if p.get("paga_em") == dia]

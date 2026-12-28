@@ -78,8 +78,10 @@ class Previsto {
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
       this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = '',
       this.contaPagar = false, this.paga = false, this.substitui = false, this.separado = false,
-      this.faltaExtrato = false, this.diaVencimento});
+      this.faltaExtrato = false, this.diaVencimento, this.atrasadaDesde, this.pagaEm});
   final bool faltaExtrato; // conta paga no banco que o extrato ainda não trouxe
+  final DateTime? atrasadaDesde; // conta vencida e não paga: o vencimento
+  final DateTime? pagaEm; // nas faltaExtrato: o dia em que a pessoa pagou
   final int? diaVencimento; // nas contas: o dia em que vence (a data pode ter pulado para amanhã)
   final bool substitui; // conta que entrou no lugar de um item "de costume"
   final bool separado; // a pessoa disse que não é a conta que se repete com o mesmo valor

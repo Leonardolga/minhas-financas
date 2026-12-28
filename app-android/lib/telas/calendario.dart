@@ -627,7 +627,12 @@ class _TelaCalendarioState extends State<TelaCalendario> {
             e.mudou();
           }),
         ]),
-      for (final p in esperados)
+      for (final p in x.atrasadas)
+        linha('⚠️ ${p.descricao}', 'atrasada desde ${_dm(p.atrasadaDesde!)} · falta pagar', p.comSinal),
+      for (final p in x.pagas)
+        linha('✅ ${p.descricao.replaceAll(' (paga, falta no extrato)', '')}',
+            'paga neste dia, ainda falta no extrato', p.comSinal),
+      for (final p in esperados.where((p) => !(p.faltaExtrato && x.pagas.isNotEmpty)))
         linha(
             '${p.contaPagar ? '🧾' : '🔁'} ${p.descricao}',
             p.contaPagar ? 'conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}' : 'costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'}'
@@ -1117,6 +1122,10 @@ class _GradePc extends StatelessWidget {
         if (!semSaldo)
           Row(mainAxisSize: MainAxisSize.min,
               children: [amostra(_vermelho.withValues(alpha: .25), _vermelho), const Text(' ficou negativo')]),
+        if (dias.any((d) => d.atrasadas.isNotEmpty))
+          const Text('⚠ atrasada', style: TextStyle(color: _vermelho, fontWeight: FontWeight.w700)),
+        if (dias.any((d) => d.pagas.isNotEmpty))
+          const Text('✓ paga, falta no extrato', style: TextStyle(color: _verde, fontWeight: FontWeight.w700)),
       ]),
       const SizedBox(height: 4),
       Row(children: [
@@ -1157,6 +1166,14 @@ class _GradePc extends StatelessWidget {
     final ent = d.entradas > 0 ? Text('▲ ${curtoCal(d.entradas)}', maxLines: 1, style: forte.copyWith(color: _verde)) : null;
     final sai = saidas >= .5 ? Text('▼ ${curtoCal(saidas)}', maxLines: 1, style: forte.copyWith(color: _vermelho)) : null;
     final numero = Text('${d.dia.day}', style: forte.copyWith(color: cores.onSurface.withValues(alpha: .75)));
+    final nA = d.atrasadas.length, nP = d.pagas.length;
+    final atr = nA == 0
+        ? null
+        : Container(
+            padding: const EdgeInsets.symmetric(horizontal: 5),
+            decoration: BoxDecoration(color: _vermelho, borderRadius: BorderRadius.circular(5)),
+            child: Text('⚠ $nA ${nA == 1 ? 'atrasada' : 'atrasadas'}', style: forte.copyWith(color: Colors.white)));
+    final paga = nP == 0 ? null : Text('✓ $nP ${nP == 1 ? 'paga' : 'pagas'}', style: forte.copyWith(color: _verde));
     final borda = eEscolhido ? const Color(0xFFF47230) : eHoje ? const Color(0xFF257DE0) : null;
     return Semantics(
       button: true,
@@ -1184,9 +1201,9 @@ class _GradePc extends StatelessWidget {
                           ? Row(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                               numero,
                               const SizedBox(width: 6),
-                              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [?ent, ?sai]),
+                              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [?atr, ?paga, ?ent, ?sai]),
                             ])
-                          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [numero, ?ent, ?sai]),
+                          : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [numero, ?atr, ?paga, ?ent, ?sai]),
                     ),
                   ),
                   if (saldo != null)

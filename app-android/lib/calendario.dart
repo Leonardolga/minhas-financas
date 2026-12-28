@@ -47,9 +47,11 @@ class DiaCalendario {
   final double variavelDoDia; // só na projeção: gastos do dia a dia pela média
   final List<Previsto> postos; // o que a pessoa pôs no calendário para este dia
   final bool projetado; // dia que ainda não chegou, com saldo previsto
+  final List<Previsto> atrasadas; // no dia de hoje: contas vencidas sem pagar
+  final List<Previsto> pagas; // pagas neste dia e que o extrato ainda não trouxe
   const DiaCalendario(this.dia, this.entradas, this.saidas, this.saldo,
       {this.itens = const [], this.previstas = const [], this.variavelDoDia = 0, this.postos = const [],
-      this.projetado = false});
+      this.projetado = false, this.atrasadas = const [], this.pagas = const []});
 }
 
 class MesCalendario {
@@ -166,7 +168,10 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
       [for (final l in lancs) if (hoje == null || !_soDia(l.data).isAfter(_soDia(hoje))) l], previstos, ano, mes);
   for (final p in previstos) {
     if (p.paga || repetidos.contains(p) || lancados.contains(p)) continue;
-    if (p.data.year == ano &&
+    final pago = p.pagaEm; // pago e ainda fora do extrato: aparece no dia em que a pessoa pagou
+    if (pago != null && hoje != null && !_soDia(pago).isAfter(_soDia(hoje)) && pago.year == ano && pago.month == mes) {
+      prevDia.putIfAbsent(pago.day, () => []).add(p);
+    } else if (p.data.year == ano &&
         p.data.month == mes &&
         (hoje == null || _soDia(p.data).isAfter(_soDia(hoje)) || p.faltaExtrato && !_soDia(p.data).isBefore(_soDia(hoje)))) {
       prevDia.putIfAbsent(p.data.day, () => []).add(p);
@@ -194,7 +199,15 @@ MesCalendario diasDoMes(List<Lancamento> lancs, int ano, int mes, List<Conta> co
     final projetado = futuro; // dia que não chegou: saldo de hoje + previstos
     final v = _r(saldo);
     if (menor == null || v < menor.$2) menor = (dia, v);
-    dias.add(DiaCalendario(dia, _r(e + pe), _r(s + psai), v, itens: ls, postos: ps, projetado: projetado));
+    // marcas do quadrinho: o que está atrasado (no dia de hoje) e o que foi pago e o extrato não trouxe
+    final atrasadas = [
+      if (hoje != null && dia == _soDia(hoje))
+        for (final p in contasDoMes)
+          if (p.atrasadaDesde != null && !p.paga && !p.faltaExtrato) p
+    ];
+    final pagas = [for (final p in contasDoMes) if (p.pagaEm != null && _soDia(p.pagaEm!) == dia) p];
+    dias.add(DiaCalendario(dia, _r(e + pe), _r(s + psai), v,
+        itens: ls, postos: ps, projetado: projetado, atrasadas: atrasadas, pagas: pagas));
   }
   final feitos = dias.where((x) => x.saldo != null && !x.projetado).toList();
   final fim = feitos.isEmpty ? _r(saldoInicio) : feitos.last.saldo!;

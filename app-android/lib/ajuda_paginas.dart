@@ -39,8 +39,9 @@ const comoUsar = <String, (String, List<String>)>{
   ]),
   'pagar': ('O que você tem para pagar no mês: o que já foi pago, o que falta e o que atrasou.', [
     'Em Nova conta a pagar, diga se é só uma vez, todo mês ou por um número de meses (parcelas): depois da última ela some sozinha.',
-    'Clique em Paguei. Em dinheiro, o app já lança o gasto. No banco, só marca.',
-    'Quando o extrato trouxer o pagamento, o app pergunta se é essa conta. Nada é marcado sem o seu ok, e não conta duas vezes.',
+    'Clique em Paguei e diga quando pagou. Em dinheiro, o app já lança o gasto. No banco, só marca.',
+    'Quando o extrato trouxer um pagamento com o mesmo nome, o app marca como paga e avisa (dá para desfazer em Não é essa). Na dúvida, ele pergunta. Nunca conta duas vezes.',
+    'No Calendário, a conta atrasada aparece em vermelho no dia de hoje até ser paga.',
     'As atrasadas e as que vencem em até 7 dias aparecem no Início e em Avisos.',
     'O que falta pagar entra no calendário, na projeção e na previsão de gastos.',
   ]),

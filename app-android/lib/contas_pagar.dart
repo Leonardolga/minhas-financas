@@ -49,7 +49,19 @@ class Sugestao {
   final Ocorrencia conta;
   final Lancamento lanc;
   final String tipo;
-  const Sugestao(this.conta, this.lanc, this.tipo);
+  final List<Ocorrencia> opcoes; // as parcelas em aberto que este pagamento pode ser
+  final bool clara; // um pagamento só, para uma conta só, com o mesmo nome
+  const Sugestao(this.conta, this.lanc, this.tipo, [this.opcoes = const [], this.clara = false]);
+}
+
+/// Uma conta que o extrato marcou como paga (ou que foi marcada e o extrato não mostra).
+class Novidade {
+  final String id, mes, nome;
+  final DateTime data;
+  final double valor;
+  final Map<String, dynamic>? antes; // como estava antes de o extrato marcar
+  final List<dynamic>? lanc;
+  const Novidade(this.id, this.mes, this.nome, this.data, this.valor, [this.antes, this.lanc]);
 }
 
 String _iso(DateTime d) => d.toIso8601String().substring(0, 10);
@@ -289,6 +301,14 @@ bool parecida(double valor, String nome, String categoria, double outroValor, St
 String _nao(String id, String mes, List<dynamic> k) =>
     'pagnao_${id}_${mes}_${k[0]}_${(k[2] as num).toStringAsFixed(2)}_${k[1]}';
 
+// palavras que aparecem em qualquer pagamento: sozinhas não dizem de qual conta é
+const _genericas = 'conta pagamento pagto boleto parcela debito automatico transferencia enviado enviada fatura '
+    'cartao banco mensalidade compra';
+const _folgaExtrato = 3; // dias que o banco pode levar para mostrar um pagamento
+
+bool _nomeClaro(String nome, String outro) =>
+    _palavras(nome).difference(_palavras(_genericas)).intersection(_palavras(outro)).isNotEmpty;
+
 /// Pagamentos do extrato que combinam com uma conta, para a pessoa confirmar.
 Future<List<Sugestao>> sugestoes(Banco b, DateTime hoje) async {
   final contas = await listar(b);
@@ -335,13 +355,31 @@ Future<List<Sugestao>> sugestoes(Banco b, DateTime hoje) async {
           : a.$3 != b.$3
               ? a.$3.compareTo(b.$3)
               : a.$4.compareTo(b.$4));
+  final contasDe = <int, Set<int>>{}, pagamentosDe = <int, Set<int>>{};
+  for (final (_, _, i, j) in pares) {
+    contasDe.putIfAbsent(j, () => {}).add(i);
+    pagamentosDe.putIfAbsent(i, () => {}).add(j);
+  }
   final usadas = <int>{}, gastos = <int>{};
   final saida = <(int, Sugestao)>[];
-  for (final (_, _, i, j) in pares) {
-    if (usadas.contains(i) || gastos.contains(j)) continue;
+  for (final (_, _, primeiro, j) in pares) {
+    if (usadas.contains(primeiro) || gastos.contains(j)) continue;
+    // duas parcelas em aberto e um pagamento só: começa pela mais antiga
+    final opcoes = [
+      for (final k in contasDe[j]!)
+        if (abertas[k].conta.id == abertas[primeiro].conta.id && !usadas.contains(k)) k
+    ]..sort();
+    final i = opcoes.first;
     usadas.add(i);
     gastos.add(j);
-    saida.add((i, Sugestao(abertas[i], livres[j], abertas[i].paga?.manual == true ? 'mesmo' : 'essa')));
+    final clara = contasDe[j]!.length == 1 &&
+        pagamentosDe[i]!.length == 1 &&
+        _nomeClaro(abertas[i].conta.nome, livres[j].descricao);
+    saida.add((
+      i,
+      Sugestao(abertas[i], livres[j], abertas[i].paga?.manual == true ? 'mesmo' : 'essa',
+          [for (final k in opcoes) abertas[k]], clara)
+    ));
   }
   saida.sort((a, b) => a.$1.compareTo(b.$1));
   return [for (final s in saida) s.$2];
@@ -358,6 +396,94 @@ Future<void> confirmar(Banco b, Sugestao s) async {
 Future<void> recusar(Banco b, Sugestao s) =>
     b.definirConfig(_nao(s.conta.conta.id, s.conta.mes, _chaveLanc(s.lanc)), '1');
 
+Future<Map<String, dynamic>?> _registro(Banco b, String id, String mes) async =>
+    (await _ler(b, 'pago_${id}_$mes'))['pago_${id}_$mes'] as Map<String, dynamic>?;
+
+Novidade _novidade(String id, String mes, String nome, Map<String, dynamic> r) => Novidade(
+    id, mes, nome, DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble(),
+    (r['auto'] as Map?)?['antes'] as Map<String, dynamic>?, r['lanc'] as List?);
+
+/// Marca sozinho as contas que o extrato mostra sem deixar dúvida. O que a pessoa já tinha marcado passa a
+/// seguir o dia e o valor do extrato, e só vira aviso se o dia mudou.
+Future<List<Novidade>> marcarPeloExtrato(Banco b, DateTime hoje) async {
+  final feitas = <Novidade>[];
+  for (final s in await sugestoes(b, hoje)) {
+    if (!s.clara || s.tipo != 'essa') continue;
+    final id = s.conta.conta.id, mes = s.conta.mes;
+    final antes = await _registro(b, id, mes);
+    await confirmar(b, s);
+    final r = (await _registro(b, id, mes))!;
+    r['auto'] = {'antes': antes, 'visto': antes != null && antes['data'] == r['data']};
+    await b.definirConfig('pago_${id}_$mes', jsonEncode(r));
+    feitas.add(_novidade(id, mes, s.conta.conta.nome, r));
+  }
+  return feitas;
+}
+
+/// O que foi marcado pelo extrato e a pessoa ainda não viu.
+Future<List<Novidade>> novidades(Banco b) async {
+  final nomes = {for (final c in await listar(b)) c.id: c.nome};
+  final regs = await _ler(b, 'pago_*');
+  return [
+    for (final chave in regs.keys.toList()..sort())
+      if (nomes[chave.substring(5, chave.lastIndexOf('_'))] != null &&
+          regs[chave]['auto'] != null &&
+          regs[chave]['auto']['visto'] != true)
+        _novidade(chave.substring(5, chave.lastIndexOf('_')), chave.substring(chave.lastIndexOf('_') + 1),
+            nomes[chave.substring(5, chave.lastIndexOf('_'))]!, regs[chave] as Map<String, dynamic>)
+  ];
+}
+
+Future<void> visto(Banco b, Novidade x) async {
+  final r = await _registro(b, x.id, x.mes);
+  if (r == null || r['auto'] == null) return;
+  r['auto']['visto'] = true;
+  await b.definirConfig('pago_${x.id}_${x.mes}', jsonEncode(r));
+}
+
+/// "Não é essa": volta ao que estava e não junta mais esse pagamento com essa conta.
+Future<void> desfazerAutomatico(Banco b, Novidade x) async {
+  if (x.antes != null) {
+    await b.definirConfig('pago_${x.id}_${x.mes}', jsonEncode(x.antes));
+  } else {
+    await _apagar(b, 'pago_${x.id}_${x.mes}');
+  }
+  await b.definirConfig(_nao(x.id, x.mes, x.lanc!), '1');
+}
+
+Future<String?> _ultimoExtrato(Banco b) async {
+  final u = await b.db.rawQuery("SELECT MAX(data) AS d FROM lancamentos WHERE origem IS NOT NULL AND origem != 'manual'");
+  return u.first['d'] as String?;
+}
+
+/// Marcadas como pagas no banco, num dia que o extrato já cobre, sem o pagamento aparecer.
+Future<List<Novidade>> semExtrato(Banco b, DateTime hoje) async {
+  final ultimo = await _ultimoExtrato(b);
+  if (ultimo == null) return const [];
+  final nomes = {for (final c in await listar(b)) c.id: c.nome};
+  final regs = await _ler(b, 'pago_*');
+  final saida = <Novidade>[];
+  for (final chave in regs.keys.toList()..sort()) {
+    final corte = chave.lastIndexOf('_');
+    final id = chave.substring(5, corte), mes = chave.substring(corte + 1);
+    final r = regs[chave] as Map<String, dynamic>;
+    if (nomes[id] == null || r['manual'] == true || r['lanc'] != null || r['por_fora'] == true) continue;
+    final d = DateTime.parse(r['data'] as String);
+    if (ultimo.compareTo(_iso(DateTime(d.year, d.month, d.day + _folgaExtrato))) < 0) continue;
+    saida.add(_novidade(id, mes, nomes[id]!, r));
+  }
+  if (saida.isEmpty) return saida;
+  // se o extrato tem um parecido, quem pergunta é o "Parece que você já pagou"
+  final comSugestao = {for (final s in await sugestoes(b, hoje)) '${s.conta.conta.id}|${s.conta.mes}'};
+  return [for (final x in saida) if (!comSugestao.contains('${x.id}|${x.mes}')) x];
+}
+
+/// Foi paga por um banco cujo extrato não está aqui: não perguntar de novo.
+Future<void> pagueiPorFora(Banco b, Novidade x) async {
+  final r = await _registro(b, x.id, x.mes);
+  if (r != null) await b.definirConfig('pago_${x.id}_${x.mes}', jsonEncode({...r, 'por_fora': true}));
+}
+
 /// As contas do mês no formato dos "previstos" do calendário. As pagas vêm marcadas: não entram nas somas,
 /// só servem para a previsão não repetir a mesma conta que ela já reconheceu nos extratos.
 Future<List<Previsto>> previstos(Banco b, int ano, int mes, DateTime hoje) async {
@@ -371,6 +497,7 @@ Future<List<Previsto>> previstos(Banco b, int ano, int mes, DateTime hoje) async
           diaVencimento: o.vencimento.day,
           descricao: o.conta.nome, valor: o.conta.valor, tipo: 'saida', categoria: o.conta.categoria,
           esperado: true, contaPagar: true, paga: o.paga != null, substitui: o.conta.substitui,
+          atrasadaDesde: o.situacao == 'atrasada' ? o.vencimento : null,
           chaveFalta: 'previsto|pagar:${o.conta.id}:${o.mes}')
   ];
   if (ano == hoje.year && mes == hoje.month) await _pagasForaDoExtrato(b, hoje, saida);
@@ -380,8 +507,7 @@ Future<List<Previsto>> previstos(Banco b, int ano, int mes, DateTime hoje) async
 /// Marcada como paga no banco e o extrato ainda não trouxe: o dinheiro já saiu, então continua no saldo previsto
 /// e no que falta. Quando o extrato passar do dia do pagamento, quem conta é o lançamento.
 Future<void> _pagasForaDoExtrato(Banco b, DateTime hoje, List<Previsto> saida) async {
-  final u = await b.db.rawQuery("SELECT MAX(data) AS d FROM lancamentos WHERE origem IS NOT NULL AND origem != 'manual'");
-  final ultimo = u.first['d'] as String?;
+  final ultimo = await _ultimoExtrato(b);
   final contas = {for (final c in await listar(b)) c.id: c};
   final dia1 = DateTime(hoje.year, hoje.month, hoje.day + 1);
   final amanha = _noMes(hoje.year, hoje.month, dia1.month == hoje.month ? dia1.day : 31);
@@ -398,7 +524,7 @@ Future<void> _pagasForaDoExtrato(Banco b, DateTime hoje, List<Previsto> saida) a
         data: p.data.isAfter(amanha) ? p.data : amanha,
         diaVencimento: c.vencimento.day,
         descricao: '${c.nome} (paga, falta no extrato)', valor: p.valor, tipo: 'saida', categoria: c.categoria,
-        esperado: true, contaPagar: true, faltaExtrato: true, substitui: c.substitui, chaveFalta: ref));
+        esperado: true, contaPagar: true, faltaExtrato: true, pagaEm: p.data, substitui: c.substitui, chaveFalta: ref));
   }
 }
 

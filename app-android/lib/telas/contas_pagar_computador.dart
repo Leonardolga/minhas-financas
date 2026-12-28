@@ -167,7 +167,10 @@ Future<void> janelaConta(BuildContext context, Estado e, [cp.ContaPagar? conta])
 /// [item]: linha de contas_pagar.aVir, que vira conta cadastrada só quando a pessoa confirma.
 Future<void> janelaPaguei(BuildContext context, Estado e, cp.Ocorrencia o, [cp.AVir? item]) async {
   var dinheiro = false;
-  var quando = DateTime.now();
+  final agora = DateTime.now();
+  final hoje = DateTime(agora.year, agora.month, agora.day);
+  String? resposta; // Pagou quando? (sem nada marcado, para não passar sem olhar)
+  DateTime? outro;
   final valor = TextEditingController(text: _numero(o.conta.valor));
   await showDialog<void>(
     context: context,
@@ -191,12 +194,19 @@ Future<void> janelaPaguei(BuildContext context, Estado e, cp.Ocorrencia o, [cp.A
               ChoiceChip(label: const Text('Dinheiro'), selected: dinheiro, onSelected: (_) => mudar(() => dinheiro = true)),
             ]),
             const SizedBox(height: 10),
-            Row(children: [
-              Expanded(child: _campoData(c, 'Dia do pagamento', quando, (d) => mudar(() => quando = d))),
-              const SizedBox(width: 10),
-              Expanded(
-                  child: TextField(controller: valor, decoration: const InputDecoration(labelText: 'Valor pago (R\$)'))),
+            const Text('Pagou quando?'),
+            const SizedBox(height: 6),
+            Wrap(spacing: 8, children: [
+              for (final r in ['Hoje', if (o.vencimento.isBefore(hoje)) 'No vencimento', 'Outro dia'])
+                ChoiceChip(label: Text(r), selected: resposta == r, onSelected: (_) => mudar(() => resposta = r)),
             ]),
+            if (resposta == 'Outro dia') ...[
+              const SizedBox(height: 10),
+              _campoData(c, 'Dia do pagamento', outro ?? hoje,
+                  (d) => mudar(() => outro = d.isAfter(hoje) ? hoje : d)),
+            ],
+            const SizedBox(height: 10),
+            TextField(controller: valor, decoration: const InputDecoration(labelText: 'Valor pago (R\$)')),
             const SizedBox(height: 8),
             const Text('Em dinheiro, o app já lança o gasto. No banco, só marca: o gasto vem no extrato.'),
           ]),
@@ -204,9 +214,10 @@ Future<void> janelaPaguei(BuildContext context, Estado e, cp.Ocorrencia o, [cp.A
         actions: [
           TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
           FilledButton(
-              onPressed: () async {
+              onPressed: resposta == null || (resposta == 'Outro dia' && outro == null) ? null : () async {
                 final v = lerValor(valor.text) ?? 0;
                 if (v <= 0) return;
+                final quando = resposta == 'Hoje' ? hoje : resposta == 'No vencimento' ? o.vencimento : outro!;
                 final id = item == null ? o.conta.id : await cp.assumir(e.banco, item);
                 await cp.pagar(e.banco, id, o.mes, quando, v, dinheiro ? 'dinheiro' : 'banco');
                 e.mudou();
@@ -223,6 +234,7 @@ Future<void> janelaJaPagou(BuildContext context, Estado e) async {
   var lista = await cp.sugestoes(e.banco, DateTime.now());
   if (!context.mounted) return;
   var ocupado = false;
+  final qual = <int, int>{}; // parcela escolhida em cada linha com mais de uma
   await showDialog<void>(
     context: context,
     builder: (c) => StatefulBuilder(builder: (c, mudar) {
@@ -231,6 +243,7 @@ Future<void> janelaJaPagou(BuildContext context, Estado e) async {
         ocupado = true;
         await acao();
         lista = await cp.sugestoes(e.banco, DateTime.now());
+        qual.clear();
         ocupado = false;
         e.mudou();
         if (c.mounted) mudar(() {});
@@ -245,7 +258,12 @@ Future<void> janelaJaPagou(BuildContext context, Estado e) async {
             Text(lista.isEmpty
                 ? '✅ Tudo conferido.'
                 : 'Encontrei no extrato pagamentos que combinam com contas a pagar. Confirme para não contar duas vezes.'),
-            for (final s in lista.take(4))
+            for (final (n, original) in lista.take(4).indexed)
+              for (final s in [
+                original.opcoes.length > 1
+                    ? cp.Sugestao(original.opcoes[qual[n] ?? 0], original.lanc, original.tipo, original.opcoes)
+                    : original
+              ])
               Padding(
                 padding: const EdgeInsets.only(top: 10),
                 child: Container(
@@ -261,6 +279,15 @@ Future<void> janelaJaPagou(BuildContext context, Estado e) async {
                             style: const TextStyle(fontWeight: FontWeight.w700)),
                         Text('Extrato: ${_dm(s.lanc.data)} · ${s.lanc.descricao} · ${brl(s.lanc.valor)}',
                             style: Theme.of(c).textTheme.bodySmall),
+                        if (s.opcoes.length > 1)
+                          Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                            const Text('Qual parcela é essa?'),
+                            for (final (k, o) in s.opcoes.indexed)
+                              ChoiceChip(
+                                  label: Text('a de ${_dm(o.vencimento)}'),
+                                  selected: (qual[n] ?? 0) == k,
+                                  onSelected: (_) => mudar(() => qual[n] = k)),
+                          ]),
                       ]),
                     ),
                     const SizedBox(width: 10),
@@ -315,6 +342,112 @@ class AvisoJaPagou extends StatelessWidget {
     );
   }
 }
+
+/// O que o extrato marcou sozinho e o que foi marcado como pago e não aparece nele.
+Future<void> janelaPagamentos(BuildContext context, Estado e) async {
+  Future<(List<cp.Novidade>, List<cp.Novidade>)> ler() async =>
+      (await cp.novidades(e.banco), await cp.semExtrato(e.banco, DateTime.now()));
+  var (marcadas, faltam) = await ler();
+  if (!context.mounted) return;
+  var ocupado = false;
+  await showDialog<void>(
+    context: context,
+    builder: (c) => StatefulBuilder(builder: (c, mudar) {
+      Future<void> responder(Future<void> Function() acao) async {
+        if (ocupado) return;
+        ocupado = true;
+        await acao();
+        (marcadas, faltam) = await ler();
+        ocupado = false;
+        e.mudou();
+        if (c.mounted) mudar(() {});
+      }
+
+      Widget linha(String texto, List<Widget> botoes) => Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Container(
+              decoration: bordaQuadro(c),
+              padding: const EdgeInsets.all(12),
+              child: Row(children: [Expanded(child: Text(texto)), const SizedBox(width: 10), ...botoes]),
+            ),
+          );
+      const forte = TextStyle(fontWeight: FontWeight.w700);
+      return AlertDialog(
+        title: const Text('Pagamentos para conferir'),
+        scrollable: true,
+        content: SizedBox(
+          width: 760,
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            if (marcadas.isEmpty && faltam.isEmpty) const Text('✅ Tudo conferido.'),
+            if (marcadas.isNotEmpty) Text('✅ Marquei como paga pelo extrato (${marcadas.length})', style: forte),
+            for (final x in marcadas.take(4))
+              linha(
+                  '${x.nome} · ${_dm(x.data)} · ${brl(x.valor)}'
+                  '${x.antes == null ? '' : ' (você tinha marcado ${_dm(DateTime.parse(x.antes!['data'] as String))}; fiquei com o do extrato)'}',
+                  [
+                    FilledButton(onPressed: () => responder(() => cp.visto(e.banco, x)), child: const Text('Ok')),
+                    const SizedBox(width: 8),
+                    OutlinedButton(
+                        onPressed: () => responder(() => cp.desfazerAutomatico(e.banco, x)),
+                        child: const Text('Não é essa')),
+                  ]),
+            if (faltam.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              Text('🔎 Marcada como paga, mas o extrato não mostra (${faltam.length})', style: forte),
+            ],
+            for (final x in faltam.take(3))
+              linha('${x.nome} · ${_dm(x.data)} · ${brl(x.valor)}', [
+                OutlinedButton(
+                    onPressed: () => responder(() => cp.pagueiPorFora(e.banco, x)),
+                    child: const Text('Paguei por outro banco')),
+                const SizedBox(width: 8),
+                OutlinedButton(
+                    onPressed: () => responder(() => cp.desmarcar(e.banco, x.id, x.mes)),
+                    child: const Text('Não paguei')),
+              ]),
+          ]),
+        ),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Fechar'))],
+      );
+    }),
+  );
+}
+
+/// Faixa no topo das páginas: marca o que o extrato deixa claro e chama para conferir.
+class AvisoPagamentos extends StatelessWidget {
+  const AvisoPagamentos({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final e = EstadoScope.of(context);
+    return FutureBuilder(
+      future: () async {
+        if ((await cp.marcarPeloExtrato(e.banco, DateTime.now())).isNotEmpty) e.mudou();
+        return ((await cp.novidades(e.banco)).length, (await cp.semExtrato(e.banco, DateTime.now())).length);
+      }(),
+      builder: (context, s) {
+        final (n, f) = s.data ?? (0, 0);
+        if (n + f == 0) return const SizedBox.shrink();
+        return Card(
+          margin: const EdgeInsets.fromLTRB(20, 4, 20, 4),
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Row(children: [
+              const SizedBox(width: 6),
+              Expanded(child: Text(textoPagamentos(n, f))),
+              FilledButton(onPressed: () => janelaPagamentos(context, e), child: const Text('Ver')),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+
+String textoPagamentos(int marcadas, int faltam) => [
+      if (marcadas > 0) '✅ Marquei $marcadas ${marcadas == 1 ? 'conta como paga' : 'contas como pagas'} pelo extrato.',
+      if (faltam > 0) '🔎 $faltam ${faltam == 1 ? 'marcada como paga não aparece' : 'marcadas como pagas não aparecem'} no extrato.',
+    ].join(' ');
 
 const _comoVem = {
   'todo mês': ('todo mês', '🔁 Se repete'),

@@ -5,7 +5,7 @@ import '../painel_dados.dart';
 import '../banco.dart';
 import '../calendario.dart';
 import '../contas_pagar.dart' as cp;
-import 'contas_pagar_computador.dart' show janelaJaPagou, situacaoDaConta;
+import 'contas_pagar_computador.dart' show janelaJaPagou, janelaPagamentos, situacaoDaConta, textoPagamentos;
 import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -25,6 +25,7 @@ import 'dobro.dart';
 class _Dados {
   late int repetidos;
   int jaPagou = 0; // pagamentos do extrato que combinam com contas a pagar
+  int marcadas = 0, semExtrato = 0; // o que o extrato marcou e o que foi marcado e não aparece nele
   late SaldoDoMes saldo;
   late ({double investido, double poupanca, double total}) guardado;
   List<cp.Ocorrencia> contas = const [];
@@ -46,6 +47,7 @@ class _Dados {
 
 Future<_Dados> _carregar(Estado e) async {
   final b = e.banco;
+  await cp.marcarPeloExtrato(b, DateTime.now()); // antes de somar: o que o extrato deixa claro fica pago
   final d = _Dados();
   d.mes = await b.resumo(e.ano, e.mes, contaId: e.contaId);
   final ant = DateTime(e.ano, e.mes - 1, 1);
@@ -86,6 +88,8 @@ Future<_Dados> _carregar(Estado e) async {
   d.acumulado = [for (var dia = 1; dia <= ultimo; dia++) soma += porDia[dia] ?? 0];
   d.transferencias = (await b.transferenciasEntreContas()).length;
   d.jaPagou = (await cp.sugestoes(b, DateTime.now())).length;
+  d.marcadas = (await cp.novidades(b)).length;
+  d.semExtrato = (await cp.semExtrato(b, DateTime.now())).length;
   return d;
 }
 
@@ -427,6 +431,8 @@ class InicioComputador extends StatelessWidget {
     final combinam = '🧾 ${qtd(d.jaPagou, 'pagamento')} no extrato '
         '${d.jaPagou == 1 ? 'combina' : 'combinam'} com contas a pagar.';
     final avisosDoTopo = <Widget>[
+      if (d.marcadas + d.semExtrato > 0)
+        AvisoTopo(textoPagamentos(d.marcadas, d.semExtrato), 'Ver', () => janelaPagamentos(context, e), baixo: curta),
       if (d.jaPagou > 0) AvisoTopo(combinam, 'Conferir', () => janelaJaPagou(context, e), baixo: curta),
       if (d.repetidos > 0)
         AvisoTopo('🧹 ${qtd(d.repetidos, 'lançamento')} ${d.repetidos == 1 ? 'parece repetido' : 'parecem repetidos'}.',
@@ -443,6 +449,7 @@ class InicioComputador extends StatelessWidget {
         : <Widget>[
             AvisoTopo(
                 '⚠️ ${avisosDoTopo.length} coisas para conferir: ${[
+                  if (d.marcadas + d.semExtrato > 0) 'pagamentos',
                   if (d.jaPagou > 0) 'contas a pagar',
                   if (d.repetidos > 0) 'repetidos',
                   if (d.semCategoria > 0) 'sem categoria',
@@ -457,6 +464,11 @@ class InicioComputador extends StatelessWidget {
                         content: SizedBox(
                           width: 640,
                           child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            if (d.marcadas + d.semExtrato > 0)
+                              _recado(textoPagamentos(d.marcadas, d.semExtrato), 'Ver', () {
+                                Navigator.pop(c);
+                                janelaPagamentos(context, e);
+                              }),
                             if (d.jaPagou > 0)
                               _recado(combinam, 'Conferir', () {
                                 Navigator.pop(c);

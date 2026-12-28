@@ -204,12 +204,16 @@ def _palavras(texto):
     return {p for p in normalizar(texto).split() if len(p) >= 4}
 
 
+def mesmo_nome(nome, outro):
+    return bool(_palavras(nome) & _palavras(outro))
+
+
 def parecida(valor, nome, categoria, outro_valor, outro_nome, outra_categoria):
     """Pode ser a mesma conta: valor quase igual (juros, centavos) ou, com o mesmo nome ou categoria, até 30%."""
     dif = abs(float(outro_valor) - float(valor))
     if dif <= max(5.0, float(valor) * 0.03):
         return True
-    junto = bool(_palavras(nome) & _palavras(outro_nome)) or \
+    junto = mesmo_nome(nome, outro_nome) or \
         (categoria == outra_categoria and categoria not in ("", "Outras despesas"))
     return junto and dif <= float(valor) * 0.3
 
@@ -287,7 +291,7 @@ def previstos(b, ano, mes, hoje):
         dia = o["vencimento"]
         if (ano, mes) == (hoje.year, hoje.month) and dia <= hoje:  # venceu: conta a partir de amanhã
             dia = min(hoje + timedelta(days=1), date(ano, mes, calendar.monthrange(ano, mes)[1]))
-        saida.append({"data": dia, "descricao": o["nome"], "valor": o["valor"], "tipo": "saida",
+        saida.append({"data": dia, "dia_vencimento": o["vencimento"].day, "descricao": o["nome"], "valor": o["valor"], "tipo": "saida",
                       "categoria": o["categoria"], "conta_id": None, "id": f"pagar:{o['id']}:{o['mes']}",
                       "conta_pagar": True, "paga": bool(o["paga"]), "substitui": bool(o.get("substitui"))})
     if (ano, mes) == (hoje.year, hoje.month):
@@ -307,7 +311,8 @@ def _pagas_fora_do_extrato(b, hoje, saida):
         if not c or reg.get("manual") or reg.get("lanc") or date.fromisoformat(reg["data"]) < ultimo:
             continue
         ref = f"pagar:{conta_id}:{mes}"
-        item = {"data": max(amanha, date.fromisoformat(reg["data"])), "descricao": c["nome"], "valor": reg["valor"],
+        item = {"data": max(amanha, date.fromisoformat(reg["data"])), "dia_vencimento": c["vencimento"].day,
+                "descricao": c["nome"], "valor": reg["valor"],
                 "tipo": "saida", "categoria": c["categoria"], "conta_id": None, "id": ref, "conta_pagar": True,
                 "paga": False, "falta_extrato": True, "substitui": bool(c.get("substitui"))}
         saida[:] = [p for p in saida if p["id"] != ref] + [item]

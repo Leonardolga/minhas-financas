@@ -58,7 +58,7 @@ class TelaCartao extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text('Cartão · ${mesAno(e.ano, e.mes)}'), actions: [
+      appBar: AppBar(title: FittedBox(fit: BoxFit.scaleDown, child: Text('Cartão · ${mesAno(e.ano, e.mes)}')), actions: [
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
       ]),

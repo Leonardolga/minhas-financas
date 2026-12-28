@@ -129,9 +129,11 @@ class TelaCalculadora extends StatelessWidget {
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Text(sobra >= 0 ? 'Sobra depois das contas' : 'Falta para pagar as contas',
                         style: Theme.of(context).textTheme.labelLarge),
-                    Text(brl(sobra.abs()),
-                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                            color: sobra >= 0 ? corEntrada(context) : cores.error, fontWeight: FontWeight.w600)),
+                    FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(brl(sobra.abs()),
+                            style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                                color: sobra >= 0 ? corEntrada(context) : cores.error, fontWeight: FontWeight.w600))),
                     if (extras > 0) ...[
                       const SizedBox(height: 6),
                       Text(livre >= 0 ? 'Livre depois da sobra: ${brl(livre)}' : '⚠️ Os planos passam da sobra em ${brl(-livre)}',

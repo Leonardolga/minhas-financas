@@ -60,6 +60,7 @@ class _TelaAjustesState extends State<TelaAjustes> {
         child: ValueListenableBuilder<ThemeMode>(
           valueListenable: temaApp,
           builder: (_, modo, _) => SegmentedButton<ThemeMode>(
+            direction: noComputador ? Axis.horizontal : Axis.vertical, // no celular não cabem lado a lado
             segments: [
               ButtonSegment(
                   value: ThemeMode.system,

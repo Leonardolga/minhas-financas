@@ -227,7 +227,7 @@ class _TelaCompartilharRegrasState extends State<TelaCompartilharRegras> {
   Widget build(BuildContext context) {
     final r = _regras;
     return Scaffold(
-      appBar: AppBar(title: const Text('Exportar / importar categorias')),
+      appBar: AppBar(title: const FittedBox(fit: BoxFit.scaleDown, child: Text('Exportar / importar categorias'))),
       floatingActionButton: r == null || r.length == _fora.length
           ? null
           : FloatingActionButton.extended(

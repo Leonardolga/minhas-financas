@@ -300,6 +300,10 @@ ThemeData _temaBase(Brightness b, String? fonte, List<String>? reserva) => Theme
       colorScheme: noComputador ? _coresDoPc(b) : ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
       useMaterial3: true,
       visualDensity: noComputador ? VisualDensity.compact : null,
+      // no celular as janelas usam quase a largura toda: com letra grande os botões de escolha cortavam
+      dialogTheme: noComputador
+          ? null
+          : const DialogThemeData(insetPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 24)),
       fontFamily: fonte ?? (noComputador ? 'SourceSans' : null),
       fontFamilyFallback: reserva ?? (noComputador ? const ['Segoe UI Emoji'] : null),
       navigationBarTheme: const NavigationBarThemeData(

@@ -173,7 +173,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         _Aviso('O saldo ficou negativo no mês. O pior dia foi ${_dm(cal.menor!.$1)} (${brl(cal.menor!.$2)}).'),
       const SizedBox(height: 12),
       Text('${_dm(escolhido)} · ${_diaSemana(escolhido)}', style: Theme.of(context).textTheme.titleMedium),
-      if (doDia.itens.isEmpty && doDia.postos.isEmpty)
+      if (doDia.itens.isEmpty && doDia.postos.isEmpty && doDia.atrasadas.isEmpty && doDia.pagas.isEmpty)
         const Padding(padding: EdgeInsets.symmetric(vertical: 8), child: Text('Nada entrou nem saiu neste dia.')),
       for (final l in doDia.itens)
         ListTile(
@@ -188,7 +188,10 @@ class _TelaCalendarioState extends State<TelaCalendario> {
               style: TextStyle(
                   fontWeight: FontWeight.w600, color: l.tipo == 'entrada' ? corEntrada(context) : null)),
         ),
-      for (final p in doDia.postos) _linhaPrevisto(context, p),
+      for (final p in doDia.atrasadas) _linhaAtrasada(context, p, doDia.dia),
+      for (final p in doDia.pagas) _linhaPaga(context, p),
+      for (final p in doDia.postos)
+        if (!(p.faltaExtrato && doDia.pagas.isNotEmpty)) _linhaPrevisto(context, p),
       if (!semSaldo && doDia.saldo != null)
         Text('$rotulo no fim do dia${doDia.projetado ? ' (previsto)' : ''}: ${brl(doDia.saldo!)}',
             style: Theme.of(context).textTheme.bodySmall),
@@ -202,20 +205,71 @@ class _TelaCalendarioState extends State<TelaCalendario> {
     ];
   }
 
-  Widget _linhaPrevisto(BuildContext context, Previsto p) => ListTile(
+  Widget _linhaAtrasada(BuildContext context, Previsto p, DateTime dia) => ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
-        leading: Text(p.contaPagar ? '🧾' : p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
+        leading: const Text('⚠️', style: TextStyle(fontSize: 20)),
         title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(p.contaPagar
-            ? 'Conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}'
-            : p.esperado
-            ? 'Costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'} · ainda não veio'
-            : 'Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
-        trailing: Text(brl(p.comSinal),
-            style: TextStyle(fontWeight: FontWeight.w600, color: p.tipo == 'entrada' ? corEntrada(context) : null)),
-        onTap: p.esperado ? null : () => _editarPrevisto(context, p.data, p),
+        subtitle: _detalheEValor(
+            context,
+            Text('Atrasada desde ${_dm(p.atrasadaDesde!)} · falta pagar',
+                style: TextStyle(color: corAlerta(context), fontWeight: FontWeight.w700)),
+            p.comSinal,
+            null,
+            lapis: true),
+        onTap: () => _mudarValor(context, p, dia),
       );
+
+  Widget _linhaPaga(BuildContext context, Previsto p) => ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: const Text('✅', style: TextStyle(fontSize: 20)),
+        title: Text(p.descricao.replaceAll(' (paga, falta no extrato)', ''), maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: const Text('Paga neste dia, ainda falta no extrato'),
+        trailing: Text(brl(p.comSinal), style: const TextStyle(fontWeight: FontWeight.w600)),
+      );
+
+  /// O valor e, no que ainda não foi pago nem lançado, o ✏️ (a linha toda abre).
+  Widget _valorComLapis(BuildContext context, double v, Color? cor) => Row(mainAxisSize: MainAxisSize.min, children: [
+        Text(brl(v), style: TextStyle(fontWeight: FontWeight.w600, color: cor)),
+        const SizedBox(width: 8),
+        const Text('✏️'),
+      ]);
+
+  Widget _detalheEValor(BuildContext context, Widget detalhe, double v, Color? cor, {required bool lapis}) =>
+      Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        detalhe,
+        Align(
+            alignment: Alignment.centerRight,
+            child: lapis
+                ? _valorComLapis(context, v, cor)
+                : Text(brl(v), style: TextStyle(fontWeight: FontWeight.w600, color: cor))),
+      ]);
+
+  Widget _linhaPrevisto(BuildContext context, Previsto p) {
+    final cor = p.tipo == 'entrada' ? corEntrada(context) : null;
+    // o que já foi pago (falta só no extrato) não muda por aqui
+    final muda = p.esperado && !p.faltaExtrato;
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: Text(p.contaPagar ? '🧾' : p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
+      title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
+      subtitle: _detalheEValor(
+          context,
+          Text(p.contaPagar
+              ? 'Conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}'
+              : p.esperado
+                  ? 'Costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'} · ainda não veio'
+                  : 'Previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · toque para mudar'),
+          p.comSinal,
+          cor,
+          lapis: muda),
+      onTap: muda
+          ? () => _mudarValor(context, p, p.data)
+          : p.esperado ? null : () => _editarPrevisto(context, p.data, p),
+    );
+  }
 
   Widget _botaoAdicionar(BuildContext context, DateTime dia, {required bool real}) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -393,6 +447,16 @@ class _TelaCalendarioState extends State<TelaCalendario> {
       if (_dia != null && _dia!.month == p.mes) ...[
         const SizedBox(height: 8),
         Text('${_dm(_dia!)} · ${_diaSemana(_dia!)}', style: tema.titleMedium),
+        for (final r in p.dias.firstWhere((d) => d.dia.day == _dia!.day).previstas)
+          ListTile(
+            dense: true,
+            contentPadding: EdgeInsets.zero,
+            leading: const Text('🔁', style: TextStyle(fontSize: 20)),
+            title: Text(r.nome, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text('Costuma vir neste dia · ${r.categoria}'),
+            trailing: _valorComLapis(context, r.comSinal, r.tipo == 'entrada' ? corEntrada(context) : null),
+            onTap: () => _mudarValor(context, r, _dia!),
+          ),
         for (final x in p.dias.firstWhere((d) => d.dia.day == _dia!.day).postos) _linhaPrevisto(context, x),
         if (cal.saldoDaConta)
           Text('Saldo previsto no fim do dia: ${brl(p.dias.firstWhere((d) => d.dia.day == _dia!.day).saldo ?? 0)}',
@@ -423,9 +487,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
           subtitle: Text('${_grupos[r.grupo]!.$1} ${_grupos[r.grupo]!.$2} · '
               '${r.minimo == r.maximo ? brl(r.minimo) : '${brl(r.minimo)} a ${brl(r.maximo)}'}'
               '${r.quando.isEmpty ? '' : ' · ${r.quando}'}'),
-          trailing: Text(brl(r.comSinal),
-              style: TextStyle(
-                  fontWeight: FontWeight.w600, color: r.tipo == 'entrada' ? corEntrada(context) : null)),
+          trailing: _valorComLapis(context, r.comSinal, r.tipo == 'entrada' ? corEntrada(context) : null),
+          onTap: () => _mudarValor(context, r, DateTime(p.ano, p.mes, r.dia)),
         ),
       for (final x in p.postos) _linhaPrevisto(context, x),
       if (p.diaADia > 0)
@@ -1080,6 +1143,10 @@ class _Grade extends StatelessWidget {
             Icon(Icons.arrow_downward, size: 16, color: corAlerta(context)),
             Text(' saiu', style: negrito?.copyWith(color: corAlerta(context))),
           ]),
+          if (dias.any((d) => d.atrasadas.isNotEmpty))
+            Text('⚠ atrasada', style: negrito?.copyWith(color: corAlerta(context))),
+          if (dias.any((d) => d.pagas.isNotEmpty))
+            Text('✓ paga', style: negrito?.copyWith(color: corOk(context))),
           if (!semSaldo) Row(mainAxisSize: MainAxisSize.min, children: [
             amostra(cores.surfaceContainerHighest, null),
             Flexible(child: Text(' quanto fica no fim do dia', style: Theme.of(context).textTheme.labelMedium)),
@@ -1144,7 +1211,16 @@ class _Grade extends StatelessWidget {
                 width: eHoje ? 2 : 1),
           ),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('${d.dia.day}', style: txt.labelMedium?.copyWith(fontWeight: FontWeight.w700)),
+            Row(children: [
+              Expanded(
+                  child: Text('${d.dia.day}',
+                      maxLines: 1, softWrap: false, style: txt.labelMedium?.copyWith(fontWeight: FontWeight.w700))),
+              // tamanho fixo: com letra grande o número do dia precisa caber ao lado
+              if (d.atrasadas.isNotEmpty)
+                Icon(Icons.warning_rounded, size: 12, color: corAlerta(context))
+              else if (d.pagas.isNotEmpty)
+                Icon(Icons.check_circle, size: 12, color: corOk(context)),
+            ]),
             if (d.entradas > 0) _valor(context, Icons.arrow_upward, _curto(d.entradas, largo), corEntrada(context)),
             // na projeção a média do dia a dia não aparece em cada quadrinho (já está no saldo)
             if (d.saidas - d.variavelDoDia >= .5)

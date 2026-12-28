@@ -39,6 +39,18 @@ Widget _campoData(BuildContext context, String rotulo, DateTime d, void Function
           child: Text(_dma(d))),
     );
 
+/// O texto com os botões ao lado; no celular, os botões vão para a linha de baixo.
+Widget _textoEBotoes(BuildContext c, List<Widget> texto, List<Widget> botoes) => MediaQuery.sizeOf(c).width < 700
+    ? Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        ...texto,
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 4, alignment: WrapAlignment.end, children: botoes),
+      ])
+    : Row(children: [
+        Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: texto)),
+        for (final b in botoes) ...[const SizedBox(width: 8), b],
+      ]);
+
 /// Nova conta ou mudança numa que já existe.
 Future<void> janelaConta(BuildContext context, Estado e, [cp.ContaPagar? conta]) async {
   final cats = [for (final c in await e.banco.categorias('saida')) c.nome];
@@ -69,13 +81,21 @@ Future<void> janelaConta(BuildContext context, Estado e, [cp.ContaPagar? conta])
                 autofocus: conta == null,
                 decoration: const InputDecoration(labelText: 'Nome', hintText: 'Ex.: Internet, Financiamento do carro')),
             const SizedBox(height: 10),
-            Row(children: [
-              Expanded(
-                  child: TextField(
-                      controller: valor, decoration: const InputDecoration(labelText: 'Valor (R\$)'))),
-              const SizedBox(width: 10),
-              Expanded(child: _campoData(c, 'Primeiro vencimento', venc, (d) => mudar(() => venc = d))),
-            ]),
+            if (MediaQuery.sizeOf(c).width < 700) ...[
+              TextField(
+                  controller: valor,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Valor (R\$)')),
+              const SizedBox(height: 10),
+              _campoData(c, 'Primeiro vencimento', venc, (d) => mudar(() => venc = d)),
+            ] else
+              Row(children: [
+                Expanded(
+                    child: TextField(
+                        controller: valor, decoration: const InputDecoration(labelText: 'Valor (R\$)'))),
+                const SizedBox(width: 10),
+                Expanded(child: _campoData(c, 'Primeiro vencimento', venc, (d) => mudar(() => venc = d))),
+              ]),
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
                 initialValue: categoria,
@@ -269,9 +289,8 @@ Future<void> janelaJaPagou(BuildContext context, Estado e) async {
                 child: Container(
                   decoration: bordaQuadro(c),
                   padding: const EdgeInsets.all(12),
-                  child: Row(children: [
-                    Expanded(
-                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  child: _textoEBotoes(c, [
+                      Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                         Text(
                             s.tipo == 'mesmo'
                                 ? '${s.conta.conta.nome} · marcada como paga em dinheiro (${brl(s.conta.paga!.valor)})'
@@ -289,12 +308,10 @@ Future<void> janelaJaPagou(BuildContext context, Estado e) async {
                                   onSelected: (_) => mudar(() => qual[n] = k)),
                           ]),
                       ]),
-                    ),
-                    const SizedBox(width: 10),
+                  ], [
                     FilledButton(
                         onPressed: () => responder(() => cp.confirmar(e.banco, s)),
                         child: Text(s.tipo == 'mesmo' ? 'É o mesmo' : 'É essa')),
-                    const SizedBox(width: 8),
                     OutlinedButton(
                         onPressed: () => responder(() => cp.recusar(e.banco, s)),
                         child: Text(s.tipo == 'mesmo' ? 'São dois' : 'Não é')),
@@ -368,7 +385,7 @@ Future<void> janelaPagamentos(BuildContext context, Estado e) async {
             child: Container(
               decoration: bordaQuadro(c),
               padding: const EdgeInsets.all(12),
-              child: Row(children: [Expanded(child: Text(texto)), const SizedBox(width: 10), ...botoes]),
+              child: _textoEBotoes(c, [Text(texto)], botoes),
             ),
           );
       const forte = TextStyle(fontWeight: FontWeight.w700);
@@ -386,7 +403,6 @@ Future<void> janelaPagamentos(BuildContext context, Estado e) async {
                   '${x.antes == null ? '' : ' (você tinha marcado ${_dm(DateTime.parse(x.antes!['data'] as String))}; fiquei com o do extrato)'}',
                   [
                     FilledButton(onPressed: () => responder(() => cp.visto(e.banco, x)), child: const Text('Ok')),
-                    const SizedBox(width: 8),
                     OutlinedButton(
                         onPressed: () => responder(() => cp.desfazerAutomatico(e.banco, x)),
                         child: const Text('Não é essa')),
@@ -400,7 +416,6 @@ Future<void> janelaPagamentos(BuildContext context, Estado e) async {
                 OutlinedButton(
                     onPressed: () => responder(() => cp.pagueiPorFora(e.banco, x)),
                     child: const Text('Paguei por outro banco')),
-                const SizedBox(width: 8),
                 OutlinedButton(
                     onPressed: () => responder(() => cp.desmarcar(e.banco, x.id, x.mes)),
                     child: const Text('Não paguei')),
@@ -470,13 +485,7 @@ List<Widget> _linhaAVir(BuildContext context, Estado e, cp.AVir v) {
     x.origem == 'fatura'
         ? const SizedBox.shrink()
         : Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            FilledButton(
-                onPressed: () {
-                  final conta = cp.ContaPagar('', x.nome, x.valor, v.vencimento, 1, 1, x.categoria);
-                  final mes = '${e.ano}-${e.mes.toString().padLeft(2, '0')}';
-                  janelaPaguei(context, e, cp.Ocorrencia(conta, mes, v.vencimento, '', null, 'a_vencer', 0), v);
-                },
-                child: const Text('Paguei')),
+            FilledButton(onPressed: () => janelaPagueiAVir(context, e, v), child: const Text('Paguei')),
             if (x.ref != null)
               IconButton(
                   tooltip: 'Mudar ou tirar',
@@ -486,39 +495,59 @@ List<Widget> _linhaAVir(BuildContext context, Estado e, cp.AVir v) {
   ];
 }
 
+/// As contas do mês e o que vai vir, pela data (as atrasadas primeiro), com os totais. Serve ao computador e ao celular.
+Future<
+    ({
+      List<({cp.Ocorrencia? o, cp.AVir? v, DateTime venc})> linhas,
+      bool temContas,
+      double pago,
+      double falta,
+      int atrasadas
+    })> carregarContas(Estado e) async {
+  final hoje = DateTime.now();
+  // o que se repete, o anotado e a fatura aparecem junto, sem precisar cadastrar
+  final vem = e.contaId != null
+      ? const <cp.AVir>[]
+      : await cp.aVir(e.banco, e.ano, e.mes, hoje, await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200)),
+          faturas: await e.banco.faturasPrevistas(e.ano, e.mes));
+  final lista = await cp.doMes(e.banco, e.ano, e.mes, hoje);
+  final linhas = <({cp.Ocorrencia? o, cp.AVir? v, DateTime venc})>[
+    for (final o in lista) (o: o, v: null, venc: o.vencimento),
+    for (final v in vem) (o: null, v: v, venc: v.vencimento),
+  ]..sort((a, b) {
+      final x = a.o?.situacao == 'atrasada' ? 0 : 1, y = b.o?.situacao == 'atrasada' ? 0 : 1;
+      return x != y ? x - y : a.venc.compareTo(b.venc);
+    });
+  return (
+    linhas: linhas,
+    temContas: (await cp.listar(e.banco)).isNotEmpty,
+    pago: lista.fold(0.0, (a, o) => a + (o.paga?.valor ?? 0)),
+    falta: lista.fold(0.0, (a, o) => a + (o.paga == null ? o.conta.valor : 0)) + vem.fold(0.0, (a, v) => a + v.item.valor),
+    atrasadas: lista.where((o) => o.situacao == 'atrasada').length,
+  );
+}
+
+/// O "Paguei" de uma linha que ainda não é uma conta cadastrada.
+Future<void> janelaPagueiAVir(BuildContext context, Estado e, cp.AVir v) {
+  final x = v.item;
+  final conta = cp.ContaPagar('', x.nome, x.valor, v.vencimento, 1, 1, x.categoria);
+  final mes = '${e.ano}-${e.mes.toString().padLeft(2, '0')}';
+  return janelaPaguei(context, e, cp.Ocorrencia(conta, mes, v.vencimento, '', null, 'a_vencer', 0), v);
+}
+
 class ContasPagarComputador extends StatelessWidget {
   const ContasPagarComputador({super.key});
 
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
-    final hoje = DateTime.now();
     return Scaffold(
       body: FutureBuilder(
-        future: () async {
-          // o que se repete, o anotado e a fatura aparecem junto, sem precisar cadastrar
-          final vem = e.contaId != null
-              ? const <cp.AVir>[]
-              : await cp.aVir(e.banco, e.ano, e.mes, hoje,
-                  await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200)),
-                  faturas: await e.banco.faturasPrevistas(e.ano, e.mes));
-          return (await cp.doMes(e.banco, e.ano, e.mes, hoje), (await cp.listar(e.banco)).isNotEmpty, vem);
-        }(),
+        future: carregarContas(e),
         builder: (context, s) {
           if (s.hasError) return Center(child: Text('${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          final (lista, temContas, vem) = s.data!;
-          // cadastradas e o que vai vir, pela data; as atrasadas primeiro
-          final linhas = <({cp.Ocorrencia? o, cp.AVir? v, DateTime venc})>[
-            for (final o in lista) (o: o, v: null, venc: o.vencimento),
-            for (final v in vem) (o: null, v: v, venc: v.vencimento),
-          ]..sort((a, b) {
-              final x = a.o?.situacao == 'atrasada' ? 0 : 1, y = b.o?.situacao == 'atrasada' ? 0 : 1;
-              return x != y ? x - y : a.venc.compareTo(b.venc);
-            });
-          final pago = lista.fold(0.0, (a, o) => a + (o.paga?.valor ?? 0));
-          final falta = lista.fold(0.0, (a, o) => a + (o.paga == null ? o.conta.valor : 0)) +
-              vem.fold(0.0, (a, v) => a + v.item.valor);
+          final (:linhas, :temContas, :pago, :falta, :atrasadas) = s.data!;
           return Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -533,7 +562,7 @@ class ContasPagarComputador extends StatelessWidget {
                 Numero('A pagar no mês', brl(pago + falta)),
                 Numero('Já pago', brl(pago)),
                 Numero('Falta pagar', brl(falta)),
-                Numero('Atrasadas', '${lista.where((o) => o.situacao == 'atrasada').length}'),
+                Numero('Atrasadas', '$atrasadas'),
               ]),
               const SizedBox(height: 10),
               Align(

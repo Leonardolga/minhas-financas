@@ -22,7 +22,7 @@ import 'quadros.dart';
 import 'tabela.dart';
 import 'dobro.dart';
 
-class _Dados {
+class DadosInicio {
   late int repetidos;
   int jaPagou = 0; // pagamentos do extrato que combinam com contas a pagar
   int marcadas = 0, semExtrato = 0; // o que o extrato marcou e o que foi marcado e não aparece nele
@@ -45,10 +45,10 @@ class _Dados {
   late List<double> acumulado; // gasto do mês somado dia a dia
 }
 
-Future<_Dados> _carregar(Estado e) async {
+Future<DadosInicio> carregarInicio(Estado e) async {
   final b = e.banco;
   await cp.marcarPeloExtrato(b, DateTime.now()); // antes de somar: o que o extrato deixa claro fica pago
-  final d = _Dados();
+  final d = DadosInicio();
   d.mes = await b.resumo(e.ano, e.mes, contaId: e.contaId);
   final ant = DateTime(e.ano, e.mes - 1, 1);
   d.anterior = await b.resumo(ant.year, ant.month, contaId: e.contaId);
@@ -104,8 +104,8 @@ class InicioComputador extends StatelessWidget {
     final e = EstadoScope.of(context);
     final agora = DateTime.now();
     if (DateTime(e.ano, e.mes, 1).isAfter(DateTime(agora.year, agora.month, 1))) return const InicioFuturo();
-    return FutureBuilder<_Dados>(
-      future: _carregar(e),
+    return FutureBuilder<DadosInicio>(
+      future: carregarInicio(e),
       builder: (context, s) {
         if (s.hasError) return Center(child: Text('${s.error}'));
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
@@ -114,7 +114,7 @@ class InicioComputador extends StatelessWidget {
     );
   }
 
-  Widget _pagina(BuildContext context, Estado e, _Dados d) {
+  Widget _pagina(BuildContext context, Estado e, DadosInicio d) {
     final t = Theme.of(context).textTheme;
     final cores = Theme.of(context).colorScheme;
     final r = d.mes;
@@ -245,13 +245,13 @@ class InicioComputador extends StatelessWidget {
             const Spacer(),
             if (falta != null)
               FilledButton.tonalIcon(
-                  onPressed: () => _abrirFalta(context, e),
+                  onPressed: () => abrirFalta(context, e),
                   icon: const Icon(Icons.receipt_long),
                   label: Text('Falta pagar neste mês: ${brl(falta.total)}')),
             if (f.itens.isNotEmpty) ...[
               const SizedBox(width: 10),
               OutlinedButton.icon(
-                  onPressed: () => _abrir(context, 'Contas fixas do mês', [
+                  onPressed: () => abrirLista(context, 'Contas fixas do mês', [
                         for (final (nome, cat, v) in f.itens)
                           linha('${iconeCategoria(cat)} ${nomeCurto(nome)}', brl(v)),
                       ]),
@@ -383,7 +383,7 @@ class InicioComputador extends StatelessWidget {
       if (d.faturas.isNotEmpty || d.quadroFatura.isNotEmpty || r.cartao != 0)
         quadro('💳 Fatura do cartão', [
           for (final (x, gasto, situacao, aqui) in d.quadroFatura)
-            _BlocoFatura(x, gasto, situacao, aqui, comNome: umCartao == null, compacto: curta),
+            BlocoFatura(x, gasto, situacao, aqui, comNome: umCartao == null, compacto: curta),
           if (d.quadroFatura.isEmpty) linha('Já somada nas categorias', brl(r.cartao)),
         ], botao: 'Ver a fatura', destino: 'cartao', rodape: umCartao),
       if (d.investimentos case (final aplicado, final resgatado, final liquido))
@@ -598,7 +598,7 @@ class InicioComputador extends StatelessWidget {
       );
 
   /// De quanto o mês partiu, onde chegou e o total guardado e investido até ele.
-  Widget _faixaSaldo(BuildContext context, Estado e, _Dados d, bool estreita, bool baixa) {
+  Widget _faixaSaldo(BuildContext context, Estado e, DadosInicio d, bool estreita, bool baixa) {
     final s = d.saldo, g = d.guardado;
     final nome = meses[e.mes - 1].toLowerCase(), anterior = meses[(e.mes + 10) % 12].toLowerCase();
     final hoje = DateTime.now();
@@ -634,7 +634,7 @@ class InicioComputador extends StatelessWidget {
                     child: Tooltip(
                       message: 'Ver o que é',
                       child: InkWell(
-                        onTap: () => _abrirOutros(context, s),
+                        onTap: () => abrirOutros(context, s),
                         child: Text.rich(TextSpan(children: [
                           const TextSpan(text: '  · '),
                           TextSpan(
@@ -675,58 +675,59 @@ class InicioComputador extends StatelessWidget {
     );
   }
 
-  void _abrirOutros(BuildContext context, SaldoDoMes s) {
-    final resto = s.outros - s.internos.fold(0.0, (a, l) => a + l.comSinal);
-    Widget item(String a, double v) => Padding(
-          padding: const EdgeInsets.symmetric(vertical: 3),
-          child: Row(children: [
-            Expanded(child: Text(a)),
-            const SizedBox(width: 12),
-            Text(brl(v), style: const TextStyle(fontWeight: FontWeight.w700)),
-          ]),
-        );
-    _abrir(context, 'O que está em "outros": ${brl(s.outros)}', [
-      for (final l in s.internos) item('${dataCurta(l.data)} · ${nomeCurto(l.descricao)} (entre suas contas)', l.comSinal),
-      if (resto.abs() >= 0.005)
-        item(
-            s.daConta
-                ? 'Diferença para o saldo do banco que não está nos lançamentos'
-                : 'O que não passou pelas contas (como dinheiro vivo)',
-            resto),
-    ]);
-  }
-
-  void _abrir(BuildContext context, String titulo, List<Widget> filhos) => showDialog<void>(
-        context: context,
-        builder: (c) => AlertDialog(
-          scrollable: true,
-          title: Text(titulo),
-          content: SizedBox(width: 520, child: Column(mainAxisSize: MainAxisSize.min, children: filhos)),
-          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Fechar'))],
-        ),
-      );
-
-  /// A lista muda enquanto a janela está aberta, por isso ela é recalculada a cada mudança.
-  void _abrirFalta(BuildContext context, Estado e) => _abrir(context, 'Falta pagar neste mês', [
-        ListenableBuilder(
-          listenable: e,
-          builder: (_, _) => FutureBuilder<Insights>(
-            future: calcularInsights(e.banco, e.ano, e.mes),
-            builder: (_, s) {
-              final falta = s.data?.previsao?.falta;
-              if (falta == null) return const Center(child: CircularProgressIndicator());
-              return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Total: ${brl(falta.total)}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                ListaFalta(e, falta),
-              ]);
-            },
-          ),
-        ),
-      ]);
 }
 
 /// Aviso do topo das páginas: o texto e um botão grande. Vão lado a lado numa linha.
-Future<MesFuturo?> _carregarFuturo(Estado e) async {
+void abrirOutros(BuildContext context, SaldoDoMes s) {
+  final resto = s.outros - s.internos.fold(0.0, (a, l) => a + l.comSinal);
+  Widget item(String a, double v) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 3),
+        child: Row(children: [
+          Expanded(child: Text(a)),
+          const SizedBox(width: 12),
+          Text(brl(v), style: const TextStyle(fontWeight: FontWeight.w700)),
+        ]),
+      );
+  abrirLista(context, 'O que está em "outros": ${brl(s.outros)}', [
+    for (final l in s.internos) item('${dataCurta(l.data)} · ${nomeCurto(l.descricao)} (entre suas contas)', l.comSinal),
+    if (resto.abs() >= 0.005)
+      item(
+          s.daConta
+              ? 'Diferença para o saldo do banco que não está nos lançamentos'
+              : 'O que não passou pelas contas (como dinheiro vivo)',
+          resto),
+  ]);
+}
+
+void abrirLista(BuildContext context, String titulo, List<Widget> filhos) => showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+        scrollable: true,
+        title: Text(titulo),
+        content: SizedBox(width: 520, child: Column(mainAxisSize: MainAxisSize.min, children: filhos)),
+        actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Fechar'))],
+      ),
+    );
+
+/// A lista muda enquanto a janela está aberta, por isso ela é recalculada a cada mudança.
+void abrirFalta(BuildContext context, Estado e) => abrirLista(context, 'Falta pagar neste mês', [
+      ListenableBuilder(
+        listenable: e,
+        builder: (_, _) => FutureBuilder<Insights>(
+          future: calcularInsights(e.banco, e.ano, e.mes),
+          builder: (_, s) {
+            final falta = s.data?.previsao?.falta;
+            if (falta == null) return const Center(child: CircularProgressIndicator());
+            return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Total: ${brl(falta.total)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ListaFalta(e, falta),
+            ]);
+          },
+        ),
+      ),
+    ]);
+
+Future<MesFuturo?> carregarFuturo(Estado e) async {
   final b = e.banco;
   final conta = e.contaId;
   final faturas = conta != null
@@ -743,7 +744,7 @@ Future<MesFuturo?> _carregarFuturo(Estado e) async {
       faturas: faturas);
 }
 
-const _deOnde = {
+const deOnde = {
   'todo mês': '🔁 todo mês',
   'boleto': '🧾 boleto',
   'anotado': '📝 anotado',
@@ -796,14 +797,14 @@ class InicioFuturo extends StatelessWidget {
                         celula('${itens[n].dia}'),
                         celula(itens[n].nome),
                         celula(brl(itens[n].valor)),
-                        celula(_deOnde[itens[n].origem]!),
+                        celula(deOnde[itens[n].origem]!),
                       ],
                     ),
             ),
           ]),
         );
     return FutureBuilder<MesFuturo?>(
-      future: _carregarFuturo(e),
+      future: carregarFuturo(e),
       builder: (context, s) {
         if (s.hasError) return Center(child: Text('${s.error}'));
         if (s.connectionState != ConnectionState.done) return const Center(child: CircularProgressIndicator());
@@ -891,8 +892,9 @@ class AvisoTopo extends StatelessWidget {
 
 /// Uma fatura no quadro do Início: o vencimento e de que mês são as compras, o valor gasto e a situação. A que conta
 /// no mês fica destacada.
-class _BlocoFatura extends StatelessWidget {
-  const _BlocoFatura(this.fatura, this.gasto, this.situacao, this.aqui, {required this.comNome, required this.compacto});
+class BlocoFatura extends StatelessWidget {
+  const BlocoFatura(this.fatura, this.gasto, this.situacao, this.aqui,
+      {super.key, required this.comNome, required this.compacto});
   final FaturaSalva fatura;
   final double gasto;
   final String situacao;

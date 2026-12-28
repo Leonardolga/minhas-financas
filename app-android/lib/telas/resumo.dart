@@ -7,14 +7,15 @@ import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
 import '../insights.dart';
+import '../painel_dados.dart' show cartaoJunto;
 import '../regras.dart';
 import 'analises.dart';
-import 'cartao.dart';
 import 'nomes.dart';
 import 'pendentes.dart';
 import 'contas.dart';
 import 'copia.dart';
 import 'graficos.dart';
+import 'inicio_celular.dart';
 import 'empresas.dart';
 import 'lancamentos.dart';
 
@@ -30,6 +31,8 @@ class TelaResumo extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
+    final agora = DateTime.now();
+    if (DateTime(e.ano, e.mes).isAfter(DateTime(agora.year, agora.month))) return InicioFuturoCelular(e);
     return FutureBuilder<ResumoMes>(
       future: e.banco.resumo(e.ano, e.mes, contaId: e.contaId),
       builder: (c, s) {
@@ -38,6 +41,7 @@ class TelaResumo extends StatelessWidget {
         final cores = Theme.of(context).colorScheme;
         final esquerda = [
           Align(alignment: Alignment.centerLeft, child: FiltroConta(e)),
+          InicioExtras(e, topo: true),
           Row(children: [
             Expanded(child: _Cartao('Entrou', brl(r.entradas), corEntrada(context), Icons.arrow_downward)),
             const SizedBox(width: 8),
@@ -46,6 +50,7 @@ class TelaResumo extends StatelessWidget {
           const SizedBox(height: 8),
           _Cartao(r.saldo >= 0 ? 'Sobrou' : 'Faltou', brl(r.saldo.abs()),
               r.saldo >= 0 ? cores.primary : cores.error, Icons.account_balance_wallet_outlined, grande: true),
+          InicioExtras(e, topo: false),
           _Avisos(e, r),
           _Investimentos(e),
           if (e.contaId == null) _PorConta(e),
@@ -58,7 +63,7 @@ class TelaResumo extends StatelessWidget {
           else ...[
             Text('Para onde foi o dinheiro', style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 8),
-            _Rosca(r),
+            _ParaOndeFoi(e, r),
             const SizedBox(height: 12),
             Row(children: [
               Expanded(
@@ -228,14 +233,6 @@ class _Avisos extends StatelessWidget {
                         : '${nomeCurto(cob.first.nome)}: assinatura nova',
                 () => abrir(const TelaAnalises()),
               ),
-            if (r.cartao != 0)
-              _LinhaAviso(
-                Icons.credit_card,
-                Theme.of(context).colorScheme.primary,
-                'Fatura do cartão: ${brl(r.cartao)}',
-                'Já somada nas categorias. Toque para ver as compras',
-                () => abrir(const TelaCartao()),
-              ),
             if (copia)
               _LinhaAviso(
                 Icons.cloud_upload_outlined,
@@ -359,9 +356,67 @@ class _Vazio extends StatelessWidget {
       );
 }
 
-class _Rosca extends StatefulWidget {
-  const _Rosca(this.r);
+/// Com fatura importada no mês, a rosca começa com o cartão numa fatia só, que abre por dentro (como no programa).
+class _ParaOndeFoi extends StatefulWidget {
+  const _ParaOndeFoi(this.e, this.r);
+  final Estado e;
   final ResumoMes r;
+  @override
+  State<_ParaOndeFoi> createState() => _ParaOndeFoiState();
+}
+
+class _ParaOndeFoiState extends State<_ParaOndeFoi> {
+  bool _porCategoria = false, _dentro = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = widget.e, r = widget.r;
+    return FutureBuilder(
+      future: e.contaId != null ? Future.value(const <ItemSalvo>[]) : e.banco.itensFaturasDoMes(e.ano, e.mes),
+      builder: (context, s) {
+        final compras = [for (final i in s.data ?? const <ItemSalvo>[]) (i.categoria, i.valor)];
+        final (junto, dentro) = cartaoJunto(r.saidasPorCategoria, compras);
+        final categorias = [for (final x in r.saidasPorCategoria.entries) (x.key, x.value)];
+        final temCartao = compras.isNotEmpty;
+        final pequeno = Theme.of(context).textTheme.bodySmall;
+        if (temCartao && _dentro) {
+          return Column(children: [
+            Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                    onPressed: () => setState(() => _dentro = false),
+                    icon: const Icon(Icons.chevron_left),
+                    label: const Text('Voltar · dentro do cartão'))),
+            _Rosca(dentro, dentro.fold(0.0, (a, x) => a + x.$2), key: const ValueKey('dentro')),
+            Text('As porcentagens aqui são sobre o total do cartão. Os totais do mês não mudam.', style: pequeno),
+          ]);
+        }
+        final cartaoSo = temCartao && !_porCategoria;
+        return Column(children: [
+          if (temCartao) ...[
+            Wrap(spacing: 8, children: [
+              for (final (i, t) in const ['Cartão junto', 'Por categoria'].indexed)
+                ChoiceChip(
+                    label: Text(t),
+                    selected: _porCategoria == (i == 1),
+                    onSelected: (_) => setState(() => _porCategoria = i == 1)),
+            ]),
+            const SizedBox(height: 8),
+          ],
+          _Rosca(cartaoSo ? junto : categorias, r.saidas, key: ValueKey(cartaoSo)),
+          if (cartaoSo)
+            TextButton(
+                onPressed: () => setState(() => _dentro = true), child: const Text('💳 Ver o que tem dentro do cartão')),
+        ]);
+      },
+    );
+  }
+}
+
+class _Rosca extends StatefulWidget {
+  const _Rosca(this.itens, this.total, {super.key});
+  final List<(String, double)> itens;
+  final double total;
   @override
   State<_Rosca> createState() => _RoscaState();
 }
@@ -371,19 +426,19 @@ class _RoscaState extends State<_Rosca> {
 
   @override
   Widget build(BuildContext context) {
-    final itens = widget.r.saidasPorCategoria.entries.toList();
+    final itens = widget.itens;
     final fatias = <(String, double, Color)>[];
     for (var i = 0; i < itens.length; i++) {
       if (i < coresFatias.length) {
-        fatias.add((itens[i].key, itens[i].value, coresFatias[i]));
+        fatias.add((itens[i].$1, itens[i].$2, coresFatias[i]));
       } else if (fatias.length == coresFatias.length) {
-        fatias.add(('Outras', itens[i].value, corOutras));
+        fatias.add(('Outras', itens[i].$2, corOutras));
       } else {
         final o = fatias.last;
-        fatias[fatias.length - 1] = (o.$1, o.$2 + itens[i].value, o.$3);
+        fatias[fatias.length - 1] = (o.$1, o.$2 + itens[i].$2, o.$3);
       }
     }
-    final total = widget.r.saidas;
+    final total = widget.total;
     final sel = _tocado != null && _tocado! < fatias.length ? fatias[_tocado!] : null;
     final fundo = Theme.of(context).colorScheme.surface;
     return Column(children: [

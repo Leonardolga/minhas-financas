@@ -645,6 +645,68 @@ Future<void> tirarItem(Banco b, ItemFuturo item, int ano, int mes, {required boo
   }
 }
 
+// ---------- mudar direto pelo calendário ----------
+
+/// [item] é uma linha de um dia do calendário: um [Previsto] (conta a pagar ou o que costuma vir no mês de hoje)
+/// ou uma [ContaPrevista] (o que a projeção repete). [todoMes] = deste mês em diante.
+Future<void> mudarNoCalendario(Banco b, Object item, int ano, int mes, double valor, {required bool todoMes}) async {
+  if (item is ContaPrevista) {
+    _conferir(item.nome, valor);
+    await mudarItem(b, (
+      dia: item.dia, nome: item.nome, valor: item.valor, categoria: item.categoria, origem: 'todo mês',
+      tipo: item.tipo, ref: {'tipo': item.tipo, 'chave': item.chave, 'dia_meio': item.diaMeio},
+    ), ano, mes, item.nome, valor, item.dia, todoMes: todoMes);
+    return;
+  }
+  final p = item as Previsto;
+  _conferir(p.descricao, valor);
+  final v = _r(valor);
+  if (p.contaPagar) {
+    final id = p.chaveFalta.split(':'); // previsto|pagar:conta:mês
+    await _mudarConta(b, id[1], id[2], todoMes, {'valor': v});
+    return;
+  }
+  final ref = _refDeCostume(p), m = _mes(DateTime(ano, mes));
+  if (!todoMes) {
+    // continua sendo uma estimativa, só com outro valor neste mês
+    final (tirados, valores) = await b.ajustesFalta(ano, mes);
+    await b.definirAjustesFalta(ano, mes, tirados, {...valores, p.chaveFalta: v});
+  } else if (p.tipo == 'entrada') {
+    await _mudarCostume(b, ref, m, true, {'valor': v});
+  } else {
+    await _mudarCostume(b, ref, m, true, {'fora': true});
+    await salvar(b, p.descricao, v, p.data, categoria: p.categoria, costume: ref);
+  }
+}
+
+/// Não vai ter.
+Future<void> tirarDoCalendario(Banco b, Object item, int ano, int mes, {required bool todoMes}) async {
+  final m = _mes(DateTime(ano, mes));
+  if (item is ContaPrevista) {
+    await _mudarCostume(b, {'tipo': item.tipo, 'chave': item.chave, 'dia_meio': item.diaMeio}, m, todoMes, {'fora': true});
+    return;
+  }
+  final p = item as Previsto;
+  if (p.contaPagar) {
+    final id = p.chaveFalta.split(':');
+    await _mudarConta(b, id[1], id[2], todoMes, {'fora': true});
+  } else if (todoMes) {
+    await _mudarCostume(b, _refDeCostume(p), m, true, {'fora': true});
+  } else {
+    final (tirados, valores) = await b.ajustesFalta(ano, mes);
+    await b.definirAjustesFalta(ano, mes, {...tirados, p.chaveFalta}, valores);
+  }
+}
+
+Map<String, dynamic> _refDeCostume(Previsto p) {
+  final corte = p.chaveFalta.lastIndexOf('|');
+  return {
+    'tipo': p.tipo,
+    'chave': p.chaveFalta.substring(0, corte),
+    'dia_meio': int.parse(p.chaveFalta.substring(corte + 1)),
+  };
+}
+
 // ---------- o que vai vir e ainda não é uma conta cadastrada ----------
 
 /// Uma linha do que vai vir: o item (como no mês futuro) e o dia em que vence.

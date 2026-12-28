@@ -55,7 +55,8 @@ const perguntas = [
   ('Como vejo o que cai em cada dia e o saldo da conta?',
       'Em Planejar › Calendário, ▲ verde é o que entrou no dia, ▼ vermelho o que saiu e o quadro de baixo é o '
           'saldo no fim do dia (vermelho se negativo). Toque num dia para ver os lançamentos (toque num deles para mudar ou excluir) e em "Adicionar" '
-          'para pôr uma entrada ou saída. Em dia que ainda não chegou, ela fica como prevista e já conta no saldo '
+          'para pôr uma entrada ou saída. O ✏️ numa conta ainda não paga muda o valor (só neste mês ou deste mês '
+          'em diante) ou tira da previsão. Em dia que ainda não chegou, a entrada ou saída fica como prevista e já conta no saldo '
           'e na projeção. O saldo de verdade aparece quando o extrato traz o saldo '
           'do banco (OFX ou PDF do Banco do Brasil); sem ele, aparece só o que entrou e saiu: informe o saldo de hoje para ver o de cada dia.'),
   ('Como o app projeta o próximo mês?',

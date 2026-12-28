@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../banco.dart';
 import '../calendario.dart';
+import '../contas_pagar.dart' as cp;
 import '../cores.dart';
 import '../estado.dart';
 import '../formato.dart';
@@ -550,6 +551,81 @@ class _TelaCalendarioState extends State<TelaCalendario> {
     ]);
   }
 
+  /// O ✏️ de uma conta que ainda não foi paga nem lançada: muda o valor ou tira da previsão.
+  Future<void> _mudarValor(BuildContext context, Object item, DateTime dia) async {
+    final e = EstadoScope.of(context);
+    final (nome, atual) = item is ContaPrevista ? (item.nome, item.valor) : ((item as Previsto).descricao, item.valor);
+    final conta = item is Previsto && item.contaPagar ? item.chaveFalta.split(':')[1] : null;
+    final umaVez = conta != null && (await cp.listar(e.banco)).any((c) => c.id == conta && c.vezes == 1);
+    final viraConta = item is Previsto && !item.contaPagar && item.tipo == 'saida';
+    if (!context.mounted) return;
+    final valor = TextEditingController(text: brl(atual).replaceAll('R\$', '').trim());
+    var vale = 0;
+    String? erro;
+    await showDialog<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(builder: (c, set) {
+        Future<void> fazer(Future<void> Function() acao) async {
+          try {
+            await acao();
+          } on ArgumentError catch (x) {
+            set(() => erro = '${x.message}');
+            return;
+          }
+          e.mudou();
+          if (c.mounted) Navigator.pop(c);
+        }
+
+        return AlertDialog(
+          title: const Text('Mudar o valor'),
+          scrollable: true,
+          content: SizedBox(
+            width: 460,
+            child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('$nome · hoje está ${brl(atual)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 10),
+              TextField(
+                  controller: valor,
+                  autofocus: true,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Novo valor (R\$)')),
+              if (!umaVez) ...[
+                const SizedBox(height: 14),
+                const Text('Vale para'),
+                const SizedBox(height: 6),
+                Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final (i, t) in const ['Só neste mês', 'Deste mês em diante'].indexed)
+                    ChoiceChip(label: Text(t), selected: vale == i, onSelected: (_) => set(() => vale = i)),
+                ]),
+              ],
+              if (viraConta && vale == 1) ...[
+                const SizedBox(height: 8),
+                Text('Vira uma conta em Contas a pagar: se não for paga no dia, aparece como atrasada.',
+                    style: Theme.of(c).textTheme.bodySmall),
+              ],
+              if (erro != null) ...[
+                const SizedBox(height: 8),
+                Text(erro!, style: TextStyle(color: corAlerta(c))),
+              ],
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => fazer(
+                    () => cp.tirarDoCalendario(e.banco, item, dia.year, dia.month, todoMes: !umaVez && vale == 1)),
+                child: const Text('🗑️ Tirar')),
+            TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
+            FilledButton(
+                onPressed: () => fazer(() => cp.mudarNoCalendario(
+                    e.banco, item, dia.year, dia.month, lerValor(valor.text) ?? 0,
+                    todoMes: !umaVez && vale == 1)),
+                child: const Text('Salvar')),
+          ],
+        );
+      }),
+    );
+  }
+
   /// Escolher um dia, ver o que entrou e saiu nele e adicionar uma entrada ou saída.
   Widget _painelDoDia(BuildContext context, List<DiaCalendario> dias, DiaCalendario x,
       {String? rotuloSaldo, required bool soPrevisto}) {
@@ -595,7 +671,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
             '🔁 ${r.nome}',
             '${_grupos[r.grupo]!.$1} ${_grupos[r.grupo]!.$2} · ${r.categoria}'
                 '${r.quando.isEmpty ? '' : ' · ${r.quando}'}',
-            r.comSinal),
+            r.comSinal,
+            [botao('✏️', 'Mudar o valor ou tirar', () => _mudarValor(context, r, x.dia))]),
       for (final l in x.itens)
         linha(
             '${iconeCategoria(l.categoria)} '
@@ -628,7 +705,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
           }),
         ]),
       for (final p in x.atrasadas)
-        linha('⚠️ ${p.descricao}', 'atrasada desde ${_dm(p.atrasadaDesde!)} · falta pagar', p.comSinal),
+        linha('⚠️ ${p.descricao}', 'atrasada desde ${_dm(p.atrasadaDesde!)} · falta pagar', p.comSinal,
+            [botao('✏️', 'Mudar o valor ou tirar', () => _mudarValor(context, p, x.dia))]),
       for (final p in x.pagas)
         linha('✅ ${p.descricao.replaceAll(' (paga, falta no extrato)', '')}',
             'paga neste dia, ainda falta no extrato', p.comSinal),
@@ -637,7 +715,9 @@ class _TelaCalendarioState extends State<TelaCalendario> {
             '${p.contaPagar ? '🧾' : '🔁'} ${p.descricao}',
             p.contaPagar ? 'conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}' : 'costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'}'
                 '${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · média',
-            p.comSinal),
+            p.comSinal,
+            // a que já foi paga (falta só no extrato) não muda por aqui
+            p.faltaExtrato ? const [] : [botao('✏️', 'Mudar o valor ou tirar', () => _mudarValor(context, p, x.dia))]),
     ];
     return Container(
       decoration: bordaQuadro(context),

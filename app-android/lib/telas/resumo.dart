@@ -293,10 +293,13 @@ class _PorConta extends StatelessWidget {
                 for (final x in m.entries)
                   Padding(
                     padding: const EdgeInsets.only(top: 6),
-                    child: Row(children: [
-                      Expanded(child: Text(x.key)),
-                      Text('+${brl(x.value.$1)}  ', style: TextStyle(color: corEntrada(context))),
-                      Text('−${brl(x.value.$2)}'),
+                    // o nome em cima: com letra grande, ao lado dos valores ele quebrava letra por letra
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                      Text(x.key),
+                      Wrap(alignment: WrapAlignment.end, spacing: 12, children: [
+                        Text('+${brl(x.value.$1)}', style: TextStyle(color: corEntrada(context))),
+                        Text('−${brl(x.value.$2)}'),
+                      ]),
                     ]),
                   ),
               ]),

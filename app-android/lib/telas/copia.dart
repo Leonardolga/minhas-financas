@@ -203,7 +203,7 @@ class _TelaCopiaState extends State<TelaCopia> {
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Cópia de segurança')),
+      appBar: AppBar(title: const FittedBox(fit: BoxFit.scaleDown, child: Text('Cópia de segurança'))),
       body: Legivel(child: FutureBuilder(
         future: Future.wait([e.banco.config('copia_modo'), diasDesdeCopia(e.banco)]),
         builder: (c, s) {

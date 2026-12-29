@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../plataforma.dart';
 import 'painel.dart';
 
 import '../banco.dart';
@@ -276,12 +277,14 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
           // quebra de linha em vez de rolar de lado: com letra grande o último botão ficava escondido
           Container(
             width: double.infinity,
-            padding: const EdgeInsets.fromLTRB(12, 6, 12, 2),
+            padding: EdgeInsets.fromLTRB(noComputador ? 12 : 4, 6, noComputador ? 12 : 4, 2),
             child: Wrap(
+                alignment: noComputador ? WrapAlignment.start : WrapAlignment.center,
                 spacing: 8,
                 runSpacing: 4,
                 children: [
                   FilterChip(
+                    labelPadding: noComputador ? null : EdgeInsets.zero,
                     avatar: const Icon(Icons.tune, size: 18),
                     label: Text(nFiltros > 0 ? 'Filtros ($nFiltros)' : 'Filtros'),
                     selected: nFiltros > 0,
@@ -290,6 +293,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
                   ),
                   if (nSem > 0 || soSem)
                     FilterChip(
+                      labelPadding: noComputador ? null : EdgeInsets.zero,
                       label: Text('Sem categoria ($nSem)'),
                       selected: soSem,
                       showCheckmark: false,

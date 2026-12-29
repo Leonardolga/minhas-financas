@@ -484,13 +484,20 @@ class _TelaPendentesState extends State<TelaPendentes> {
                   const SizedBox(height: 8),
                   Text('Em qual categoria entra?', style: tema.titleMedium),
                   const SizedBox(height: 8),
-                  Wrap(spacing: 8, runSpacing: 4, children: [
-                    for (final c in _cats.where((c) => c.tipo == g.tipo))
-                      ActionChip(
-                        onPressed: _ocupado ? null : () => _guardar(e, g, c.id),
-                        label: Text('${c.icone} ${c.nome}'),
-                      ),
-                  ]),
+                  // duas colunas do mesmo tamanho
+                  LayoutBuilder(builder: (context, lim) => Wrap(spacing: 8, runSpacing: 8, children: [
+                        for (final c in _cats.where((c) => c.tipo == g.tipo))
+                          SizedBox(
+                            width: (lim.maxWidth - 8) / 2,
+                            height: 48,
+                            child: OutlinedButton(
+                              style: OutlinedButton.styleFrom(padding: const EdgeInsets.symmetric(horizontal: 4)),
+                              onPressed: _ocupado ? null : () => _guardar(e, g, c.id),
+                              child: Text('${c.icone} ${c.nome}',
+                                  textAlign: TextAlign.center, maxLines: 2, style: const TextStyle(height: 1.1)),
+                            ),
+                          ),
+                      ])),
                   const Divider(height: 24),
                   Wrap(spacing: 8, children: [
                     TextButton.icon(

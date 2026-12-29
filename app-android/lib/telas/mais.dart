@@ -33,40 +33,55 @@ class _Atalhos extends StatelessWidget {
             estado: e,
             child: titulo.isEmpty ? tela : Scaffold(appBar: AppBar(title: Text(titulo)), body: Legivel(child: tela)))));
     Widget grupo(String t) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
           child: Text(t,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
         );
     // um quadrado colorido para cada atalho, dois por linha: o menu cabe numa tela só
     Widget item(IconData icone, String titulo, String? sub, VoidCallback aoTocar) =>
         _Quadro(icone, _curtos[icone] ?? titulo, _coresDosAtalhos[icone] ?? Theme.of(context).colorScheme.primary, aoTocar);
+    // cada grupo enche as linhas por inteiro: 2, 3+2 ou 2+2; sem grupos (Gráficos), 2+2+1 com quadros altos
     final linhas = <Widget>[];
-    final par = <Widget>[];
+    final grupoAtual = <Widget>[];
+    var temGrupo = false;
     void fechar() {
-      if (par.isEmpty) return;
-      linhas.add(Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
-        child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          for (var i = 0; i < 3; i++) ...[
-            if (i > 0) const SizedBox(width: 8),
-            Expanded(child: i < par.length ? par[i] : const SizedBox()),
-          ],
-        ])),
-      ));
-      par.clear();
+      final n = grupoAtual.length;
+      if (n == 0) return;
+      final cortes = !temGrupo
+          ? [for (var i = 0; i < n; i += 2) n - i >= 2 ? 2 : 1]
+          : switch (n) { 4 => [2, 2], 5 => [3, 2], _ => [n] };
+      var i = 0;
+      for (final c in cortes) {
+        final daLinha = grupoAtual.sublist(i, i + c);
+        i += c;
+        linhas.add(Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: SizedBox(
+            height: temGrupo ? 80 : 140,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var j = 0; j < daLinha.length; j++) ...[
+                if (j > 0) const SizedBox(width: 8),
+                Expanded(child: daLinha[j]),
+              ],
+            ]),
+          ),
+        ));
+      }
+      grupoAtual.clear();
     }
 
     for (final w in montar(e, abrir, grupo, item)) {
       if (w is _Quadro) {
-        par.add(w);
-        if (par.length == 3) fechar();
+        grupoAtual.add(w);
       } else {
         fechar();
+        temGrupo = true;
         linhas.add(w);
       }
     }
     fechar();
-    return ListView(padding: const EdgeInsets.only(top: 6, bottom: 8), children: linhas);
+    // num celular baixo, o que não couber continua alcançável rolando
+    return ListView(padding: const EdgeInsets.only(top: 8, bottom: 8), children: linhas);
   }
 }
 
@@ -121,9 +136,9 @@ class _Quadro extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         onTap: aoTocar,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            CircleAvatar(radius: 17, backgroundColor: cor, child: Icon(icone, color: Colors.white)),
+            CircleAvatar(radius: 16, backgroundColor: cor, child: Icon(icone, color: Colors.white)),
             const SizedBox(height: 4),
             // palavra comprida diminui um pouco em vez de quebrar no meio
             FittedBox(

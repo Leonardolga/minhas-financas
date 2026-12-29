@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import '../estado.dart';
 import 'painel.dart';
 import 'package:material_ui/material_ui.dart';
+import '../plataforma.dart';
 
 import '../cores.dart';
 
@@ -113,10 +114,11 @@ class TituloComMes extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FittedBox(
         fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(titulo, maxLines: 1),
-          Text(mes, maxLines: 1, style: Theme.of(context).textTheme.bodySmall),
+        alignment: noComputador ? Alignment.centerLeft : Alignment.center,
+        // no celular: centralizado e do mesmo tamanho em todas as telas
+        child: Column(crossAxisAlignment: noComputador ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
+          Text(titulo, maxLines: 1, style: noComputador ? null : const TextStyle(fontSize: 18)),
+          Text(mes, maxLines: 1, style: noComputador ? Theme.of(context).textTheme.bodySmall : const TextStyle(fontSize: 12)),
         ]),
       );
 }

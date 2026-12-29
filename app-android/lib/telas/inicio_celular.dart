@@ -43,38 +43,44 @@ class InicioExtras extends StatelessWidget {
       );
 
   List<Widget> _recados(BuildContext context, DadosInicio d) {
-    Widget recado(String texto, String botao, VoidCallback aoTocar) => Card(
-          margin: const EdgeInsets.only(bottom: 8),
-          color: corAtencao(context).withValues(alpha: .12),
+    // texto em cima e o botão da largura toda embaixo, igual em todos os recados
+    Widget recado(List<Widget> conteudo, String botao, VoidCallback aoTocar) => Card(
+          color: Color.alphaBlend(corAtencao(context).withValues(alpha: .10), Theme.of(context).colorScheme.surfaceContainer),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(12, 10, 12, 4),
+            padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(texto),
-              Align(alignment: Alignment.centerRight, child: TextButton(onPressed: aoTocar, child: Text(botao))),
+              ...conteudo,
+              const SizedBox(height: 10),
+              FilledButton.tonal(onPressed: aoTocar, child: Text(botao)),
             ]),
           ),
         );
     final atrasadas = d.contas.where((o) => o.situacao == 'atrasada').length;
     return [
       if (d.contas.isNotEmpty)
-        recado(
-            [
-              for (final o in d.contas.take(3))
-                '${o.situacao == 'atrasada' ? '❗' : '⏳'} ${o.conta.nome}: '
-                    '${situacaoDaConta(o).$1.substring(2).toLowerCase()} (${brl(o.conta.valor)})',
-              if (d.contas.length > 3) 'e mais ${d.contas.length - 3}',
-            ].join('\n'),
-            atrasadas > 0 ? 'Ver as atrasadas' : 'Ver as contas',
-            () => _abrirContas(context, e)),
+        recado([
+          // nome à esquerda, valor à direita e a situação embaixo
+          for (final (i, o) in d.contas.take(3).indexed) ...[
+            if (i > 0) const Divider(height: 14),
+            Row(children: [
+              Expanded(child: Text(o.conta.nome, style: const TextStyle(fontWeight: FontWeight.w700))),
+              const SizedBox(width: 8),
+              Text(brl(o.conta.valor), style: const TextStyle(fontWeight: FontWeight.w700)),
+            ]),
+            Text('${o.situacao == 'atrasada' ? '❗' : '⏳'} ${situacaoDaConta(o).$1.substring(2)}',
+                style: TextStyle(color: situacaoDaConta(o).$2)),
+          ],
+          if (d.contas.length > 3) Text('e mais ${d.contas.length - 3}', textAlign: TextAlign.center),
+        ], atrasadas > 0 ? 'Ver as atrasadas' : 'Ver as contas', () => _abrirContas(context, e)),
       if (d.marcadas + d.semExtrato > 0)
-        recado(textoPagamentos(d.marcadas, d.semExtrato), 'Ver', () => janelaPagamentos(context, e)),
+        recado([Text(textoPagamentos(d.marcadas, d.semExtrato))], 'Ver', () => janelaPagamentos(context, e)),
       if (d.jaPagou > 0)
         recado(
-            '🧾 ${qtd(d.jaPagou, 'pagamento')} no extrato ${d.jaPagou == 1 ? 'combina' : 'combinam'} com contas a pagar.',
+            [Text('🧾 ${qtd(d.jaPagou, 'pagamento')} no extrato ${d.jaPagou == 1 ? 'combina' : 'combinam'} com contas a pagar.')],
             'Conferir',
             () => janelaJaPagou(context, e)),
       if (d.repetidos > 0)
-        recado('🧹 ${qtd(d.repetidos, 'lançamento')} ${d.repetidos == 1 ? 'parece repetido' : 'parecem repetidos'}.',
+        recado([Text('🧹 ${qtd(d.repetidos, 'lançamento')} ${d.repetidos == 1 ? 'parece repetido' : 'parecem repetidos'}.')],
             'Conferir', () => janelaRepetidos(context, e)),
     ];
   }
@@ -99,7 +105,6 @@ class InicioExtras extends StatelessWidget {
           ]),
         );
     Widget quadro(String titulo, String? ajuda, List<Widget> filhos) => Card(
-          margin: const EdgeInsets.only(top: 8),
           child: Padding(
             padding: const EdgeInsets.all(14),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -189,7 +194,7 @@ class InicioExtras extends StatelessWidget {
       if (!destino && (d.quadroFatura.isNotEmpty || r.cartao != 0))
         quadro('💳 Fatura do cartão', null, [
           for (final (x, gasto, situacao, aqui) in d.quadroFatura)
-            BlocoFatura(x, gasto, situacao, aqui, comNome: cartoes.length > 1, compacto: false),
+            BlocoFatura(x, gasto, situacao, aqui, comNome: cartoes.length > 1, compacto: false, celular: true),
           if (d.quadroFatura.isEmpty) linha('Já somada nas categorias', brl(r.cartao)),
           TextButton(
               onPressed: () => Navigator.of(context)

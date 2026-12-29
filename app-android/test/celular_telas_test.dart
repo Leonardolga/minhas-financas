@@ -92,9 +92,13 @@ void main() {
     await t.tap(find.text('Contas a pagar'));
     await foto('pagar');
     expect(find.textContaining('Financiamento do carro'), findsOneWidget);
+    await t.ensureVisible(find.text('Paguei').first);
+    await espera();
     await t.tap(find.text('Paguei').first);
     await foto('paguei');
     await t.tap(find.text('Cancelar'));
+    await espera();
+    await t.drag(find.byType(ListView).first, const Offset(0, 2000));
     await espera();
     await t.tap(find.text('Nova conta a pagar'));
     await foto('nova');

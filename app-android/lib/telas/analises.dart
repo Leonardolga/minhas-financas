@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../plataforma.dart';
 
 import '../cores.dart';
 
@@ -53,7 +54,7 @@ class TelaAnalises extends StatelessWidget {
           ]),
         );
     return Scaffold(
-      appBar: AppBar(title: TituloComMes('Avisos e previsão', mesAno(e.ano, e.mes)), actions: [
+      appBar: AppBar(title: TituloComMes(noComputador ? 'Avisos e previsão' : 'Avisos', mesAno(e.ano, e.mes)), actions: [
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left), tooltip: 'Mês anterior'),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right), tooltip: 'Próximo mês'),
         IconButton(

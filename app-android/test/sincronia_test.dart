@@ -59,6 +59,17 @@ void main() {
     expect(await b.config('nomes_juntos'), await a.config('nomes_juntos'));
   });
 
+  test('orçamento de cada mês vai junto na sincronização', () async {
+    final a = await novo(), b = await novo();
+    final cat = (await a.categorias('saida')).first.id;
+    await a.definirOrcamento(cat, 100, ano: 2026, mes: 10);
+    await a.definirOrcamento(cat, 200, ano: 2026, mes: 11);
+    var (arq, _) = await sincronizar(a.db, null, senha);
+    (arq, _) = await sincronizar(b.db, arq, senha);
+    expect((await b.valoresDoOrcamento('2026-10'))[cat], 100);
+    expect((await b.valoresDoOrcamento('2026-12'))[cat], 200);
+  });
+
   test('dia e grupo da calculadora vão junto, como no computador', () async {
     final a = await novo(), b = await novo();
     await a.db.insert('calculadora', {'tipo': 'conta', 'nome': 'Aluguel', 'valor': 900, 'dia': 5});

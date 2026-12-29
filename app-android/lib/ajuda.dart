@@ -101,8 +101,9 @@ const perguntas = [
       'Avisos de algo estranho no mês: a mesma cobrança duas vezes em poucos dias, uma conta que veio bem acima '
           'do normal ou uma assinatura nova.'),
   ('Como funciona o orçamento?',
-      'Em Planejar › Orçamento, defina quanto quer gastar em cada categoria. O Início avisa quando uma passa de '
-          '80% e quando estoura. Cada mudança fica guardada no histórico.'),
+      'Em Planejar › Orçamento você define quanto quer gastar por mês em cada categoria. Toque numa categoria para '
+          'mudar o valor (de um mês em diante, ou só nele) e ver os gastos dela: dá para mover para outra categoria, '
+          'adicionar e apagar o que foi anotado à mão. O Início avisa quando uma passa de 80% e quando estoura.'),
   ('Como funciona a previsão de gastos?',
       'Em Gráficos › Avisos, previsão e relatório PDF, junta o que já foi gasto, as contas fixas que ainda faltam e o ritmo do dia a dia. No começo '
           'do mês pesa mais a média dos meses anteriores; no fim, o ritmo do próprio mês.'),

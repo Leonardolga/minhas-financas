@@ -279,6 +279,19 @@ class Iguais {
   int get total => lancamentos.length + itens.length;
 }
 
+/// Um gasto na janela da categoria do orçamento.
+class GastoDoMes {
+  final int id;
+  final bool doCartao;
+  final DateTime data;
+  final String descricao, categoria, origem;
+  final double valor;
+  final int categoriaId;
+  const GastoDoMes(this.id, this.doCartao, this.data, this.descricao, this.valor, this.categoriaId, this.categoria,
+      this.origem);
+  bool get podeApagar => origem == 'À mão';
+}
+
 class ItemSalvo {
   final int id;
   final DateTime data;
@@ -1012,6 +1025,12 @@ class Banco {
       }
     }
     await db.update('previstos', {'categoria': novo}, where: 'categoria = ?', whereArgs: [antigo]);
+    for (final r in await db.query('config', where: "chave GLOB 'orcmes_*'")) {
+      final p = (r['chave'] as String).split('_');
+      if (p.sublist(3).join('_') != antigo) continue;
+      await db.delete('config', where: 'chave = ?', whereArgs: [r['chave']]);
+      await definirConfig('${p.sublist(0, 3).join('_')}_$novo', r['valor'] as String);
+    }
     for (final r in await db.query('config', where: "chave GLOB 'pagar_*'")) {
       final conta = jsonDecode(r['valor'] as String) as Map<String, dynamic>;
       if (conta['categoria'] == antigo) {
@@ -1168,11 +1187,12 @@ class Banco {
   /// A pessoa trocou a categoria de um item: os outros de mesma descrição (números não contam), no extrato e
   /// nas faturas, vão junto. Só mudam os que estavam na categoria antiga ou em "Outras": o que ela classificou
   /// de outro jeito é exceção e fica. Igual ao mudar_iguais do computador.
-  Future<void> mudarIguais(String descricao, String tipo, int de, int para, {bool aprender = true}) async {
+  Future<int> mudarIguais(String descricao, String tipo, int de, int para,
+      {bool aprender = true, bool simular = false}) async {
     String chave(String d) => normalizar(d.replaceAll(RegExp(r'\d+'), ' '));
     const semNome = {desconhecido, poupanca};
     final padrao = chave(descricao);
-    if (de == para || padrao.length < 3 || semNome.contains(classificarForma(descricao).$2)) return;
+    if (de == para || padrao.length < 3 || semNome.contains(classificarForma(descricao).$2)) return 0;
     final antigas = {
       de,
       for (final r in await db.query('categorias', where: "tipo = ? AND nome LIKE 'Outras %'", whereArgs: [tipo]))
@@ -1212,6 +1232,7 @@ class Banco {
         }
       }
     }
+    if (simular) return feito.total; // só contar quantos iriam junto
     for (final (tabela, lista) in [('lancamentos', feito.lancamentos), ('fatura_itens', feito.itens)]) {
       for (final (id, _) in lista) {
         await db.update(tabela, {'categoria_id': para}, where: 'id = ?', whereArgs: [id]);
@@ -1223,6 +1244,7 @@ class Banco {
       await aprenderRegra(descricao, para);
     }
     if (feito.total > 0) iguaisFeitos.add(feito);
+    return feito.total;
   }
 
   /// Volta os outros para a categoria de antes (fica só o que a pessoa trocou) e a regra também.
@@ -2190,21 +2212,94 @@ class Banco {
   // ---------------------------------------------------------------- orçamento
   Future<List<LinhaOrcamento>> orcamento(int ano, int mes) async {
     final cats = await categorias('saida');
-    final orc = {
-      for (final r in await db.query('orcamento')) r['categoria_id'] as int: (r['valor'] as num).toDouble()
-    };
+    final orc = await valoresDoOrcamento(_mesTxt(ano, mes));
     final gasto = (await resumo(ano, mes)).saidasPorCategoria;
     return [for (final c in cats) LinhaOrcamento(c, orc[c.id], gasto[c.nome] ?? 0)];
   }
 
-  Future<void> definirOrcamento(int categoriaId, double? valor) async {
-    if (valor == null || valor <= 0) {
-      await db.delete('orcamento', where: 'categoria_id = ?', whereArgs: [categoriaId]);
-    } else {
-      await db.insert('orcamento', {'categoria_id': categoriaId, 'valor': valor},
-          conflictAlgorithm: ConflictAlgorithm.replace);
+  static String _mesTxt(int ano, int mes) => '$ano-${'$mes'.padLeft(2, '0')}';
+
+  Future<Map<int, double>> _orcamentoBase() async =>
+      {for (final r in await db.query('orcamento')) r['categoria_id'] as int: (r['valor'] as num).toDouble()};
+
+  /// Mudanças por mês (orcamento.py): orcmes_AAAA-MM_d_Nome = deste mês em diante; _s_ = só neste mês.
+  Future<Map<String, Map<(String, String), double>>> _mudancasDoOrcamento() async {
+    final r = <String, Map<(String, String), double>>{};
+    for (final l in await db.query('config', where: "chave GLOB 'orcmes_*'")) {
+      final p = (l['chave'] as String).split('_');
+      (r[p.sublist(3).join('_')] ??= {})[(p[1], p[2])] = double.tryParse(l['valor'] as String) ?? 0;
     }
-    await db.insert('orcamento_historico', {'categoria_id': categoriaId, 'valor': valor ?? 0});
+    return r;
+  }
+
+  /// {categoria: valor} que vale no mês "AAAA-MM".
+  Future<Map<int, double>> valoresDoOrcamento(String mes) async {
+    final valores = await _orcamentoBase();
+    final ids = {for (final c in await categorias('saida')) c.nome: c.id};
+    for (final e in (await _mudancasDoOrcamento()).entries) {
+      final id = ids[e.key];
+      if (id == null) continue;
+      final desde = [for (final (m, t) in e.value.keys) if (t == 'd' && m.compareTo(mes) <= 0) m]..sort();
+      if (desde.isNotEmpty) valores[id] = e.value[(desde.last, 'd')]!;
+      final so = e.value[(mes, 's')];
+      if (so != null) valores[id] = so;
+    }
+    return valores..removeWhere((_, v) => v <= 0);
+  }
+
+  /// Sem [ano] e [mes], muda o valor de base (todos os meses). Com eles, vale do mês em diante, ou só nele:
+  /// os meses anteriores continuam como estavam. Vazio ou 0 retira.
+  Future<void> definirOrcamento(int categoriaId, double? valor,
+      {int? ano, int? mes, bool soEste = false}) async {
+    final v = valor == null || valor <= 0 ? 0.0 : double.parse(valor.toStringAsFixed(2));
+    Future<void> base() async {
+      if (v == 0) {
+        await db.delete('orcamento', where: 'categoria_id = ?', whereArgs: [categoriaId]);
+      } else {
+        await db.insert('orcamento', {'categoria_id': categoriaId, 'valor': v},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    }
+
+    if (ano == null || mes == null) {
+      await base();
+    } else {
+      final quando = _mesTxt(ano, mes);
+      // salvar o mesmo valor "em diante" não apaga o que foi combinado para os meses seguintes
+      if (!soEste && v == ((await valoresDoOrcamento(quando))[categoriaId] ?? 0)) return;
+      final nome = (await db.query('categorias', where: 'id = ?', whereArgs: [categoriaId])).first['nome'] as String;
+      final mud = (await _mudancasDoOrcamento())[nome] ?? const {};
+      if (mud.isEmpty && !soEste && !(await _orcamentoBase()).containsKey(categoriaId)) {
+        await base(); // o primeiro valor da categoria serve para todos os meses
+      } else {
+        if (!soEste) {
+          for (final (m, t) in mud.keys) {
+            if ((t == 'd' && m.compareTo(quando) > 0) || (t == 's' && m == quando)) {
+              await db.delete('config', where: 'chave = ?', whereArgs: ['orcmes_${m}_${t}_$nome']);
+            }
+          }
+        }
+        await definirConfig('orcmes_${quando}_${soEste ? 's' : 'd'}_$nome', '$v');
+      }
+    }
+    await db.insert('orcamento_historico', {'categoria_id': categoriaId, 'valor': v});
+  }
+
+  /// Os gastos do mês como o orçamento soma: sem o pagamento da fatura, com as compras dela.
+  Future<List<GastoDoMes>> gastosDoMes(int ano, int mes) async {
+    final pagos = await idsDePagamentoDeFatura();
+    final manuais = {
+      for (final r in await db.query('lancamentos', columns: ['id'], where: "origem IS NULL OR origem = 'manual'"))
+        r['id'] as int
+    };
+    return [
+      for (final l in await lancamentos(ano, mes))
+        if (l.tipo == 'saida' && !l.interna && !pagos.contains(l.id))
+          GastoDoMes(l.id!, false, l.data, l.descricao, l.valor, l.categoriaId, l.categoria,
+              manuais.contains(l.id) ? 'À mão' : 'Extrato'),
+      for (final i in await itensFaturasDoMes(ano, mes))
+        GastoDoMes(i.id, true, i.data, i.descricao, i.valor, i.categoriaId, i.categoria, 'Cartão'),
+    ];
   }
 
   Future<List<(DateTime, double)>> historicoOrcamento(int categoriaId) async {

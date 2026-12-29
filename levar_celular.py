@@ -17,7 +17,7 @@ VERSAO_CELULAR = 3
 # o mesmo que a sincronização leva, mais as escolhas de nomes; nunca senhas nem dados de sincronização
 CONFIG_LEVADA = ("nomes_internos", "pares_descartados", "categorias_fixas", "nomes_juntos", "nomes_diferentes",
                  "nomes_sozinhos")
-CONFIG_PREFIXOS = ("ancoras_", "falta_", "pagar_", "pago_", "pagnao_", "pagmes_", "pagdaqui_", "prevmud_", "separado_")
+CONFIG_PREFIXOS = ("ancoras_", "falta_", "pagar_", "pago_", "pagnao_", "pagmes_", "pagdaqui_", "prevmud_", "separado_", "orcmes_")
 
 
 def _linhas(con, sql, args=()):

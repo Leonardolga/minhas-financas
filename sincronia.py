@@ -243,7 +243,7 @@ def ler_local(con):
                           " 'nomes_juntos', 'nomes_diferentes', 'nomes_sozinhos') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*'"
                           " OR chave GLOB 'pagar_*' OR chave GLOB 'pago_*' OR chave GLOB 'pagnao_*'"
                           " OR chave GLOB 'pagmes_*' OR chave GLOB 'pagdaqui_*' OR chave GLOB 'prevmud_*'"
-                          " OR chave GLOB 'separado_*'"):
+                          " OR chave GLOB 'separado_*' OR chave GLOB 'orcmes_*'"):
         chave = r["chave"]
         if chave.startswith("ancoras_"):  # o id da conta muda de um aparelho para o outro: vai o nome
             cid = chave.split("_", 1)[1]
@@ -546,6 +546,11 @@ def sincronizar(con, arquivo, senha):
         if conf:
             base = {**base, "dados": {**base["dados"], "config": {
                 c: v for c, v in conf.items() if not v["chave"].startswith(("pagar_", "pago_", "pagnao_"))}}}
+    if remoto and not remoto.get("orcamento_mes"):  # o mesmo para o orçamento de cada mês
+        conf = base.get("dados", {}).get("config")
+        if conf:
+            base = {**base, "dados": {**base["dados"], "config": {
+                c: v for c, v in conf.items() if not v["chave"].startswith("orcmes_")}}}
     if remoto:
         unir_contas(con, base.get("dados", {}), remoto["dados"])
     local, linhas, q_local = ler_local(con)
@@ -563,7 +568,7 @@ def sincronizar(con, arquivo, senha):
     con.execute("DELETE FROM alteracoes")
     linhagem = [*(remoto.get("linhagem") or [x["rev"] for x in bases if x["rev"]]), rev][-300:]
     novo = levar_celular.cifrar({"sinc": 1, "versao": VERSAO_ARQUIVO, "id": remoto["id"], "linhagem": linhagem,
-                                 "contas_a_pagar": 1,
+                                 "contas_a_pagar": 1, "orcamento_mes": 1,
                                  "criada": dt.datetime.now().isoformat(timespec="seconds"),
                                  "dados": final, "quando": quando}, senha)
     return novo, {"recebido": recebido, "enviado": enviado}

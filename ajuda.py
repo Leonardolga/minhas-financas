@@ -177,11 +177,19 @@ PAGINAS = {
         "Importar o mesmo extrato duas vezes não duplica nada.",
         "O arquivo original fica guardado na pasta do seu perfil.",
     ]),
-    "orcamento": ("Quanto você quer gastar por mês em cada categoria. O app avisa quando passar do limite.", [
-        "A coluna **Média gasta/mês** ajuda a escolher um valor realista; **Usado** mostra quanto já foi neste mês.",
-        "Categorias sem gasto ficam guardadas em **Categorias sem gastos**, embaixo da tabela.",
-        "Deixe **0** nas categorias que não quer controlar.",
-        "Toda mudança fica guardada no histórico.",
+    "orcamento": ("O seu plano de gastos: quanto você quer gastar por mês em cada categoria (mercado, "
+                  "alimentação, carro…) e quanto já gastou.", [
+        "**Cada quadro é uma categoria:** mostra o gasto do mês, o orçamento e a porcentagem usada. "
+        "**⚠️** quer dizer que passou do limite.",
+        "**Abrir:** mostra tudo o que entrou na categoria no mês. Lá você muda o valor, move um gasto para "
+        "outra categoria, adiciona um que faltou ou apaga o que anotou à mão.",
+        "**Valor por mês:** o que você mudar vale do mês escolhido em diante (ou só nele). Os meses "
+        "anteriores continuam como estavam.",
+        "**Definir várias categorias de uma vez:** uma tabela para digitar tudo junto. A coluna **Média "
+        "gasta/mês** ajuda a escolher um valor realista. Deixe **0** no que não quer controlar.",
+        "**Total do orçamento:** a soma dos limites do mês.",
+        "Compras do cartão contam na categoria delas, no mês em que a fatura vence.",
+        "Toda mudança de valor fica no **Histórico de alterações**.",
     ]),
     "categorias": ("Crie categorias e ensine o app a reconhecer seus gastos automaticamente.", [
         "**Regra** = \"quando a descrição tiver tal palavra, use tal categoria\".",
@@ -423,8 +431,10 @@ FAQ = [
      "Na barra da esquerda, use as setas **◀ ▶** ou clique no nome do mês. Todas as páginas passam a "
      "mostrar o mês escolhido."),
     ("Gráficos", "Como funciona o orçamento?",
-     "Em **🎯 Orçamento**, digite quanto quer gastar por mês em cada categoria e clique em **Salvar**. "
-     "O Início e os Gráficos mostram quanto já foi usado, e o menu ganha um ⚠️ quando alguma passa do limite."),
+     "Em **🎯 Orçamento** você define quanto quer gastar por mês em cada categoria. Clique em **Abrir** numa "
+     "categoria para mudar o valor (de um mês em diante, ou só nele) e ver os gastos dela: dá para mover para "
+     "outra categoria, adicionar e apagar o que foi anotado à mão. O Início e os gráficos usam os mesmos "
+     "números."),
     ("Segurança", "Como coloco senha no meu perfil?",
      "Clique no seu nome, no pé da barra da esquerda, e abra **Senha**. Com senha, os dados e os extratos "
      "do perfil ficam criptografados. **Anote a chave de recuperação** que aparece: sem a senha e sem a "

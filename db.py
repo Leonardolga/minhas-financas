@@ -1452,6 +1452,8 @@ class Banco:
             if antigo and antigo[0] != novo_nome:
                 self._renomear_nas_fixas(con, antigo[0], novo_nome)
                 self._renomear_nas_contas(con, antigo[0], novo_nome)
+                import orcamento
+                orcamento.renomear(con, antigo[0], novo_nome)
 
     def excluir_categoria(self, categoria_id):
         with self._conexao() as con:
@@ -1983,7 +1985,7 @@ class Banco:
                     conhecidos.setdefault(outra, cid)  # vale o mais recente
         return next((cid for outra, cid in guardados[tipo].items() if nomes.parecidos(chave, outra) == "certo"), None)
 
-    def mudar_iguais(self, descricao, tipo, de_id, para_id, aprender=True):
+    def mudar_iguais(self, descricao, tipo, de_id, para_id, aprender=True, simular=False):
         """A pessoa trocou a categoria de um item: os outros de mesma descrição (números não contam), no
         extrato e nas faturas, vão junto. Só mudam os que estavam na categoria antiga ou em "Outras": o
         que ela classificou de outro jeito é exceção e fica. Devolve o que dá para desfazer."""
@@ -2022,6 +2024,8 @@ class Banco:
                     if (cat in antigas and normalizar(desc) == padrao) or (
                             cat in automaticas and ("fatura_itens", i) in do_grupo):
                         feito["itens"].append((i, cat))
+            if simular:  # só contar quantos iriam junto
+                return feito
             for tabela, chave in (("lancamentos", "lancamentos"), ("fatura_itens", "itens")):
                 con.executemany(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?",
                                 [(para_id, i) for i, _ in feito[chave]])

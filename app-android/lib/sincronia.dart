@@ -259,7 +259,7 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
   for (final r in await db.rawQuery('SELECT rowid AS linha, chave, valor FROM config WHERE chave IN '
       "('nomes_internos', 'categorias_fixas', 'nomes_juntos', 'nomes_diferentes', 'nomes_sozinhos') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*' "
       "OR chave GLOB 'pagar_*' OR chave GLOB 'pago_*' OR chave GLOB 'pagnao_*' "
-      "OR chave GLOB 'pagmes_*' OR chave GLOB 'pagdaqui_*' OR chave GLOB 'prevmud_*' OR chave GLOB 'separado_*'")) {
+      "OR chave GLOB 'pagmes_*' OR chave GLOB 'pagdaqui_*' OR chave GLOB 'prevmud_*' OR chave GLOB 'separado_*' OR chave GLOB 'orcmes_*'")) {
     var chave = r['chave'] as String;
     if (chave.startsWith('ancoras_')) {
       // o id da conta muda de um aparelho para o outro: vai o nome
@@ -662,6 +662,19 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
         }
       };
     }
+    final conf2 = (base['dados'] as Map?)?['config'] as Map?;
+    if (remoto != null && remoto['orcamento_mes'] == null && conf2 != null) {
+      base = {
+        ...base,
+        'dados': {
+          ...base['dados'] as Map,
+          'config': {
+            for (final e in conf2.entries)
+              if (!((e.value as Map)['chave'] as String).startsWith('orcmes_')) e.key: e.value
+          }
+        }
+      };
+    }
     linhagem = [
       ...?descende?.cast<String>(),
       if (descende == null)
@@ -693,6 +706,7 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     'id': id,
     'linhagem': linhagem,
     'contas_a_pagar': 1,
+    'orcamento_mes': 1,
     'criada': DateTime.now().toIso8601String(),
     'dados': finais,
     'quando': quando,

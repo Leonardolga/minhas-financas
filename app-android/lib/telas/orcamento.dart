@@ -6,6 +6,7 @@ import '../cores.dart';
 import '../banco.dart';
 import '../estado.dart';
 import '../formato.dart';
+import 'categoria_orcamento.dart';
 import 'comum.dart';
 import '../regras.dart';
 import 'quadros.dart';
@@ -13,16 +14,6 @@ import 'tabela.dart';
 
 class TelaOrcamento extends StatelessWidget {
   const TelaOrcamento({super.key});
-
-  Future<void> _editar(BuildContext context, Estado e, LinhaOrcamento l, double? media) async {
-    final v = await pedirValor(context, 'Orçamento: ${l.categoria.nome}',
-        inicial: l.orcado,
-        ajuda: 'Quanto você quer gastar por mês nesta categoria? Deixe vazio para tirar o orçamento.'
-            '${media != null && media > 0 ? '\nMédia dos últimos 3 meses: ${brl(media)}' : ''}');
-    if (v == null) return;
-    await e.banco.definirOrcamento(l.categoria.id, v);
-    e.mudou();
-  }
 
   Future<void> _historico(BuildContext context, Estado e, LinhaOrcamento l) async {
     final h = await e.banco.historicoOrcamento(l.categoria.id);
@@ -61,7 +52,7 @@ class TelaOrcamento extends StatelessWidget {
             child: Text(mesAno(e.ano, e.mes), style: Theme.of(context).textTheme.titleMedium),
           ),
           if (com.isEmpty)
-            const Vazio('🎯', 'Defina quanto quer gastar', 'Toque numa categoria abaixo e escreva o limite do mês. '
+            const Vazio('🎯', 'Defina quanto quer gastar', 'Toque numa categoria abaixo para escrever o limite do mês. '
                 'O app mostra quanto já foi usado e avisa quando estourar.')
           else ...[
             Card(
@@ -98,7 +89,7 @@ class TelaOrcamento extends StatelessWidget {
                       ),
                   ]),
                 ),
-                onTap: () => _editar(context, e, l, media[l.categoria.nome]),
+                onTap: () => abrirCategoriaDoOrcamento(context, l.categoria),
                 onLongPress: () => _historico(context, e, l),
               ),
           ],
@@ -116,12 +107,12 @@ class TelaOrcamento extends StatelessWidget {
                   ? Text('Média dos últimos 3 meses: ${brl(media[l.categoria.nome]!)}')
                   : null,
               trailing: Text(l.gasto > 0 ? brl(l.gasto) : '', style: Theme.of(context).textTheme.bodySmall),
-              onTap: () => _editar(context, e, l, media[l.categoria.nome]),
+              onTap: () => abrirCategoriaDoOrcamento(context, l.categoria),
             ),
           const Padding(
             padding: EdgeInsets.all(16),
-            child: Text('Toque para mudar o valor. Segure o dedo numa categoria com orçamento para ver o histórico '
-                'de alterações.'),
+            child: Text('Toque numa categoria para mudar o valor e ver os gastos dela. Segure o dedo numa categoria '
+                'com orçamento para ver o histórico de alterações.'),
           ),
         ]);
       },
@@ -176,7 +167,7 @@ class _ComputadorState extends State<_Computador> {
     for (final l in d.linhas) {
       final novo = _valor(l);
       if (novo != l.orcado) {
-        await widget.e.banco.definirOrcamento(l.categoria.id, novo);
+        await widget.e.banco.definirOrcamento(l.categoria.id, novo, ano: widget.e.ano, mes: widget.e.mes);
         n++;
       }
     }
@@ -254,8 +245,8 @@ class _ComputadorState extends State<_Computador> {
                   'extratos, ela mostra quanto você costuma gastar em cada categoria.',
                   style: t.bodySmall),
             Text(
-                'A média considera os últimos 3 meses com lançamentos, só para servir de referência. Clique na coluna '
-                'Orçamento para digitar. Deixe 0 nas que não quiser controlar.',
+                'Clique no nome da categoria para ver os gastos dela. Para mudar valores, digite na coluna Orçamento (vale do mês '
+                'escolhido em diante; 0 tira). A média é dos últimos 3 meses com lançamentos.',
                 style: t.bodySmall),
             const SizedBox(height: 10),
             if (vazias.isNotEmpty) ...[
@@ -292,7 +283,16 @@ class _ComputadorState extends State<_Computador> {
                     final limite = _valor(l); // o que está digitado já conta, antes de salvar
                     final uso = limite == null ? null : l.gasto / limite;
                     return [
-                      celula('${l.categoria.icone} ${l.categoria.nome}'),
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton(
+                          onPressed: () async {
+                            await abrirCategoriaDoOrcamento(context, l.categoria);
+                            if (mounted) setState(() => _dados = _carregar());
+                          },
+                          child: Text('${l.categoria.icone} ${l.categoria.nome} ›', overflow: TextOverflow.ellipsis),
+                        ),
+                      ),
                       celula(brl(d.media[l.categoria.nome] ?? 0)),
                       celula(brl(l.gasto)),
                       uso == null

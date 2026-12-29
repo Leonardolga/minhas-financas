@@ -46,8 +46,9 @@ const comoUsar = <String, (String, List<String>)>{
     'O que falta pagar entra no calendário, na projeção e na previsão de gastos.',
   ]),
   'orcamento': ('Quanto você quer gastar por mês em cada categoria. O app avisa quando passar do limite.', [
-    'A coluna Média gasta/mês ajuda a escolher um valor realista; Usado mostra quanto já foi neste mês.',
-    'Categorias sem gasto ficam guardadas em Categorias sem gastos, embaixo da tabela.',
+    'Toque no nome de uma categoria para abrir os gastos dela no mês: ali você muda o valor, move, adiciona e apaga.',
+    'O valor pode valer do mês em diante ou só naquele mês. Os meses anteriores não mudam.',
+    'Usado mostra quanto do limite já foi; a média gasta por mês ajuda a escolher um valor realista.',
     'Deixe 0 nas categorias que não quer controlar.',
     'Toda mudança fica guardada no histórico.',
   ]),

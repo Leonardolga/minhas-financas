@@ -32,14 +32,13 @@ class TelaContasPagar extends StatelessWidget {
                     child: Text(valor, style: t.titleMedium?.copyWith(color: cor, fontWeight: FontWeight.w700))),
               ]),
             );
-        return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
+        return ListView(padding: const EdgeInsets.fromLTRB(16, 12, 16, 32), children: [
           FilledButton.icon(
               onPressed: () => janelaConta(context, e),
               icon: const Icon(Icons.add),
               label: const Text('Nova conta a pagar')),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
           Card(
-            margin: EdgeInsets.zero,
             child: Padding(
               padding: const EdgeInsets.all(10),
               child: Column(children: [
@@ -52,7 +51,6 @@ class TelaContasPagar extends StatelessWidget {
               ]),
             ),
           ),
-          const SizedBox(height: 8),
           if (linhas.isEmpty)
             Padding(
               padding: const EdgeInsets.all(16),
@@ -72,20 +70,27 @@ class TelaContasPagar extends StatelessWidget {
   Widget _cartao(BuildContext context, String categoria, String nome, String detalhe, double valor,
           {Widget? situacao, required List<Widget> botoes}) =>
       Card(
-        margin: const EdgeInsets.only(bottom: 8),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+          padding: const EdgeInsets.all(14),
           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            // tudo centralizado, como no quadro da fatura: nome, valor, vencimento e situação
             Text('${iconeCategoria(categoria.isEmpty ? 'Outras despesas' : categoria)} $nome',
-                style: const TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 2),
-            Wrap(alignment: WrapAlignment.spaceBetween, spacing: 8, children: [
-              Text(detalhe, style: Theme.of(context).textTheme.bodySmall),
-              Text(brl(valor), style: const TextStyle(fontWeight: FontWeight.w700)),
-            ]),
-            ?situacao,
-            if (botoes.isNotEmpty)
-              Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, spacing: 4, children: botoes),
+                textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Text(brl(valor),
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700)),
+            Text(detalhe, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+            if (situacao != null) Center(child: situacao),
+            if (botoes.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              // os botões dividem a largura em partes iguais
+              Row(children: [
+                for (final (i, x) in botoes.indexed) ...[
+                  if (i > 0) const SizedBox(width: 8),
+                  Expanded(child: x),
+                ],
+              ]),
+            ],
           ]),
         ),
       );
@@ -97,8 +102,7 @@ class TelaContasPagar extends StatelessWidget {
       // o pagamento da fatura vem no extrato
       if (x.origem != 'fatura') ...[
         if (x.ref != null)
-          IconButton(
-              tooltip: 'Mudar ou tirar', onPressed: () => janelaItemFuturo(context, e, x), icon: const Text('✏️')),
+          OutlinedButton(onPressed: () => janelaItemFuturo(context, e, x), child: const Text('✏️ Mudar')),
         FilledButton(onPressed: () => janelaPagueiAVir(context, e, v), child: const Text('Paguei')),
       ],
     ]);
@@ -114,10 +118,7 @@ class TelaContasPagar extends StatelessWidget {
         o.paga?.valor ?? o.conta.valor,
         situacao: Text(texto, style: TextStyle(color: cor, fontWeight: FontWeight.w600)),
         botoes: [
-          IconButton(
-              tooltip: 'Mudar ou excluir esta conta',
-              onPressed: () => janelaConta(context, e, o.conta),
-              icon: const Text('✏️')),
+          OutlinedButton(onPressed: () => janelaConta(context, e, o.conta), child: const Text('✏️ Mudar')),
           if (o.paga == null)
             FilledButton(onPressed: () => janelaPaguei(context, e, o), child: const Text('Paguei'))
           else

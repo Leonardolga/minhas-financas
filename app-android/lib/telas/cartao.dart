@@ -58,10 +58,7 @@ class TelaCartao extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Cartão'),
-        Text(mesAno(e.ano, e.mes), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).appBarTheme.foregroundColor)),
-      ]), actions: [
+      appBar: AppBar(title: TituloComMes('Cartão', mesAno(e.ano, e.mes)), actions: [
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
       ]),
@@ -104,11 +101,31 @@ class _Fatura extends StatelessWidget {
           margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: ExpansionTile(
             shape: const Border(),
-            // em linhas, para não espremer: nome e menu, vencimento, total e as três maiores categorias
-            title: Row(children: [
-              Expanded(child: Text(f.nome, style: Theme.of(context).textTheme.titleMedium)),
-              PopupMenuButton<String>(
-              onSelected: (_) async {
+            showTrailingIcon: false, // o "toque para ver" já diz que abre; a seta espremia as linhas
+            // em linhas, para não espremer: nome, vencimento, total e as três maiores categorias
+            title: Text(f.nome, textAlign: TextAlign.center, style: Theme.of(context).textTheme.titleMedium),
+            subtitle: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('Vence ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)}', textAlign: TextAlign.center),
+              const SizedBox(height: 4),
+              Text(brl(f.total),
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text('${itens.length} itens · toque para ver', textAlign: TextAlign.center),
+              const SizedBox(height: 4),
+              for (final t in top.take(3))
+                Row(children: [
+                  Expanded(child: Text('${iconeCategoria(t.key)} ${t.key}')),
+                  const SizedBox(width: 8),
+                  Text(brl(t.value), style: const TextStyle(fontWeight: FontWeight.w600)),
+                ]),
+            ]),
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: TextButton.icon(
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Excluir fatura'),
+                                onPressed: () async {
                 final ok = await showDialog<bool>(
                     context: context,
                     builder: (c) => AlertDialog(scrollable: true, 
@@ -124,24 +141,8 @@ class _Fatura extends StatelessWidget {
                   e.mudou();
                 }
               },
-              itemBuilder: (_) => const [PopupMenuItem(value: 'x', child: Text('Excluir fatura'))],
+                ),
               ),
-            ]),
-            subtitle: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text('Vence ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)}'),
-              const SizedBox(height: 4),
-              Text(brl(f.total),
-                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
-              Text('${itens.length} itens · toque para ver'),
-              const SizedBox(height: 4),
-              for (final t in top.take(3))
-                Row(children: [
-                  Expanded(child: Text('${iconeCategoria(t.key)} ${t.key}')),
-                  const SizedBox(width: 8),
-                  Text(brl(t.value), style: const TextStyle(fontWeight: FontWeight.w600)),
-                ]),
-            ]),
-            children: [
               for (final i in itens)
                 ListTile(
                   dense: true,

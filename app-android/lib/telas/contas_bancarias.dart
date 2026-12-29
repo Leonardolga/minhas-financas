@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import '../plataforma.dart';
 
 import '../banco.dart';
 import '../contas_bancarias.dart';
@@ -34,7 +35,7 @@ class _TelaContasBancariasState extends State<TelaContasBancarias> {
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: TituloComMes('Contas bancárias', mesAno(e.ano, e.mes)), actions: [
+      appBar: AppBar(title: TituloComMes(noComputador ? 'Contas bancárias' : 'Bancos', mesAno(e.ano, e.mes)), actions: [
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
       ]),
@@ -51,7 +52,7 @@ class _TelaContasBancariasState extends State<TelaContasBancarias> {
           }
           final escolhida = d.contas.where((r) => r.id == _escolhida).firstOrNull;
           return ListView(padding: const EdgeInsets.fromLTRB(12, 12, 12, 32), children: [
-            Wrap(spacing: 8, runSpacing: 4, children: [
+            Wrap(alignment: WrapAlignment.center, spacing: 8, runSpacing: 4, children: [
               ChoiceChip(
                   label: const Text('Todas lado a lado'),
                   selected: escolhida == null,

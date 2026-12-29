@@ -40,7 +40,7 @@ class TelaResumo extends StatelessWidget {
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final r = s.data!;
         final cores = Theme.of(context).colorScheme;
-        final filtro = Align(alignment: Alignment.centerLeft, child: FiltroConta(e));
+        final filtro = Center(child: FiltroConta(e));
         final numeros = <Widget>[
           InicioExtras(e, parte: ParteInicio.recados),
           Row(children: [
@@ -259,7 +259,6 @@ class _Avisos extends StatelessWidget {
           ];
           if (linhas.isEmpty) return const SizedBox.shrink();
           return Card(
-            margin: const EdgeInsets.only(top: 8),
             clipBehavior: Clip.antiAlias,
             child: Column(children: [
               for (var i = 0; i < linhas.length; i++) ...[
@@ -282,7 +281,7 @@ class _LinhaAviso extends StatelessWidget {
   Widget build(BuildContext context) => ListTile(
         leading: CircleAvatar(backgroundColor: cor.withValues(alpha: .15), child: Icon(icone, color: cor, size: 22)),
         title: Text(titulo),
-        subtitle: Text(texto, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: Text(texto),
         trailing: aoTocar == null ? null : const Icon(Icons.chevron_right),
         onTap: aoTocar,
       );
@@ -327,31 +326,36 @@ class _Cartao extends StatelessWidget {
   final String titulo, valor;
   final Color cor;
   final IconData icone;
-  final bool grande;
+  final bool grande; // o quadro do que sobrou: pintado inteiro
   @override
   Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
     final escuro = Theme.of(context).brightness == Brightness.dark;
+    final fundo = grande
+        ? Color.alphaBlend(Colors.black.withValues(alpha: escuro ? .28 : 0), cor)
+        : Color.alphaBlend(cor.withValues(alpha: escuro ? .22 : .12), Theme.of(context).colorScheme.surfaceContainer);
+    final letra = grande ? Colors.white : null;
     return Card(
-      color: Color.alphaBlend(cor.withValues(alpha: escuro ? .22 : .13), Theme.of(context).colorScheme.surfaceContainer),
+      margin: EdgeInsets.zero,
+      color: fundo,
+      shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16), side: BorderSide(color: cor.withValues(alpha: .35))),
       child: Padding(
-        padding: EdgeInsets.all(grande ? 14 : 10),
-        child: Row(children: [
-          CircleAvatar(
-              radius: grande ? 20 : 16,
-              backgroundColor: cor,
-              child: Icon(icone, color: Colors.white, size: grande ? 24 : 18)),
-          SizedBox(width: grande ? 12 : 8),
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(titulo, style: Theme.of(context).textTheme.labelLarge, maxLines: 1, overflow: TextOverflow.ellipsis),
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(valor,
-                    style: (grande ? Theme.of(context).textTheme.headlineSmall : Theme.of(context).textTheme.titleLarge)
-                        ?.copyWith(fontWeight: FontWeight.w600)),
-              ),
-            ]),
+        padding: EdgeInsets.symmetric(horizontal: 10, vertical: grande ? 14 : 10),
+        child: Column(children: [
+          Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+            CircleAvatar(
+                radius: 13,
+                backgroundColor: grande ? Colors.white.withValues(alpha: .22) : cor,
+                child: Icon(icone, color: Colors.white, size: 16)),
+            const SizedBox(width: 8),
+            Flexible(child: Text(titulo, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.titleSmall?.copyWith(color: letra))),
+          ]),
+          const SizedBox(height: 4),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(valor,
+                style: (grande ? t.headlineMedium : t.titleLarge)?.copyWith(fontWeight: FontWeight.w700, color: letra)),
           ),
         ]),
       ),
@@ -412,13 +416,16 @@ class _ParaOndeFoiState extends State<_ParaOndeFoi> {
         final cartaoSo = temCartao && !_porCategoria;
         return Column(children: [
           if (temCartao) ...[
-            Wrap(spacing: 8, children: [
-              for (final (i, t) in const ['Cartão junto', 'Por categoria'].indexed)
-                ChoiceChip(
-                    label: Text(t),
-                    selected: _porCategoria == (i == 1),
-                    onSelected: (_) => setState(() => _porCategoria = i == 1)),
-            ]),
+            SegmentedButton<bool>(
+              expandedInsets: EdgeInsets.zero,
+              showSelectedIcon: false,
+              segments: const [
+                ButtonSegment(value: false, label: Text('Cartão junto')),
+                ButtonSegment(value: true, label: Text('Por categoria')),
+              ],
+              selected: {_porCategoria},
+              onSelectionChanged: (x) => setState(() => _porCategoria = x.first),
+            ),
             const SizedBox(height: 8),
           ],
           _Rosca(cartaoSo ? junto : categorias, r.saidas, key: ValueKey(cartaoSo)),

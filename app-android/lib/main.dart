@@ -270,7 +270,30 @@ final _segmentos = SegmentedButtonThemeData(
 /// Tema do app. A barra de baixo usa letra um pouco menor para "Lançamentos" caber com letra grande.
 ThemeData temaDoApp(Brightness b, {String? fonte, List<String>? reserva}) {
   final tema = _temaBase(b, fonte, reserva);
-  return noComputador ? _comBordas(tema) : tema;
+  return noComputador ? _comBordas(tema) : _doCelular(tema);
+}
+
+/// Celular: os mesmos cantos, bordas, margens e altura de botão em todas as telas.
+ThemeData _doCelular(ThemeData t) {
+  final cores = t.colorScheme;
+  final borda = BorderSide(color: cores.outlineVariant);
+  final botao = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(64, 44)),
+      shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))));
+  return t.copyWith(
+    filledButtonTheme: FilledButtonThemeData(style: botao),
+    outlinedButtonTheme: OutlinedButtonThemeData(style: botao.copyWith(side: WidgetStatePropertyAll(borda))),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+            shape: WidgetStatePropertyAll(RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+            side: WidgetStatePropertyAll(borda))),
+    cardTheme: t.cardTheme.copyWith(
+        elevation: 0,
+        color: cores.surfaceContainer,
+        margin: const EdgeInsets.symmetric(vertical: 5),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: borda)),
+    chipTheme: t.chipTheme.copyWith(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+  );
 }
 
 /// Cantos pouco arredondados e bordas à vista, como no programa do computador.
@@ -300,6 +323,7 @@ ThemeData _temaBase(Brightness b, String? fonte, List<String>? reserva) => Theme
       colorScheme: _coresDoPc(b),
       // celular: barra de cima azul e botão da aba aberta pintado
       appBarTheme: noComputador ? null : AppBarTheme(
+          centerTitle: true,
           backgroundColor: b == Brightness.light ? corPrincipal : const Color(0xFF1D4A80),
           foregroundColor: Colors.white,
           scrolledUnderElevation: 0),

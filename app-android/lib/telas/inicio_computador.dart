@@ -894,11 +894,12 @@ class AvisoTopo extends StatelessWidget {
 /// no mês fica destacada.
 class BlocoFatura extends StatelessWidget {
   const BlocoFatura(this.fatura, this.gasto, this.situacao, this.aqui,
-      {super.key, required this.comNome, required this.compacto});
+      {super.key, required this.comNome, required this.compacto, this.celular = false});
   final FaturaSalva fatura;
   final double gasto;
   final String situacao;
   final bool aqui, comNome, compacto; // compacto: janela baixa, o mês das compras vai na linha do vencimento
+  final bool celular; // tudo centralizado: ao lado, o valor espremia o vencimento
 
   @override
   Widget build(BuildContext context) {
@@ -908,6 +909,28 @@ class BlocoFatura extends StatelessWidget {
     final pago = situacao.startsWith('✓');
     final corSituacao = !aqui ? apagado : (pago ? corEntrada(context) : corAlerta(context));
     final compras = referenteA(fatura.vencimento).replaceFirst('referente a', 'compras de');
+    if (celular) {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+            color: aqui ? azul.withValues(alpha: .10) : null,
+            border: Border.all(color: aqui ? azul : cores.outlineVariant),
+            borderRadius: BorderRadius.circular(12)),
+        child: Column(children: [
+          Text('Vence ${dataCurta(fatura.vencimento)}${comNome ? ' · ${fatura.nome}' : ''}',
+              textAlign: TextAlign.center, style: t.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+          Text(compras, style: t.bodySmall?.copyWith(color: apagado)),
+          Text(brl(gasto),
+              style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w700, color: aqui ? null : apagado)),
+          const SizedBox(height: 4),
+          Text(situacao,
+              textAlign: TextAlign.center,
+              style: t.bodySmall?.copyWith(color: corSituacao, fontWeight: FontWeight.w700)),
+        ]),
+      );
+    }
     return Container(
       width: double.infinity,
       margin: EdgeInsets.only(bottom: compacto ? 5 : 8),

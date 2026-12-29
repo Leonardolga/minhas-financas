@@ -33,18 +33,102 @@ class _Atalhos extends StatelessWidget {
             estado: e,
             child: titulo.isEmpty ? tela : Scaffold(appBar: AppBar(title: Text(titulo)), body: Legivel(child: tela)))));
     Widget grupo(String t) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
           child: Text(t,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
         );
-    Widget item(IconData icone, String titulo, String? sub, VoidCallback aoTocar) => ListTile(
-          leading: Icon(icone),
-          title: Text(titulo),
-          subtitle: sub == null ? null : Text(sub),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: aoTocar,
-        );
-    return ListView(padding: const EdgeInsets.only(bottom: 88), children: montar(e, abrir, grupo, item));
+    // um quadrado colorido para cada atalho, dois por linha: o menu cabe numa tela só
+    Widget item(IconData icone, String titulo, String? sub, VoidCallback aoTocar) =>
+        _Quadro(icone, _curtos[icone] ?? titulo, _coresDosAtalhos[icone] ?? Theme.of(context).colorScheme.primary, aoTocar);
+    final linhas = <Widget>[];
+    final par = <Widget>[];
+    void fechar() {
+      if (par.isEmpty) return;
+      linhas.add(Padding(
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          for (var i = 0; i < 3; i++) ...[
+            if (i > 0) const SizedBox(width: 8),
+            Expanded(child: i < par.length ? par[i] : const SizedBox()),
+          ],
+        ])),
+      ));
+      par.clear();
+    }
+
+    for (final w in montar(e, abrir, grupo, item)) {
+      if (w is _Quadro) {
+        par.add(w);
+        if (par.length == 3) fechar();
+      } else {
+        fechar();
+        linhas.add(w);
+      }
+    }
+    fechar();
+    return ListView(padding: const EdgeInsets.only(top: 8, bottom: 24), children: linhas);
+  }
+}
+
+final _coresDosAtalhos = <IconData, Color>{
+  Icons.bar_chart: Color(0xFF257DE0),
+  Icons.insights: Color(0xFFD4591F),
+  Icons.account_balance: Color(0xFF00897B),
+  Icons.credit_card: Color(0xFF6A4CE2),
+  Icons.people_outline: Color(0xFFC2407A),
+  Icons.upload_file: Color(0xFF257DE0),
+  Icons.sync: Color(0xFF00897B),
+  Icons.label_outline: Color(0xFFD4591F),
+  Icons.account_balance_outlined: Color(0xFF00897B),
+  Icons.sell_outlined: Color(0xFF6A4CE2),
+  Icons.join_inner: Color(0xFFC2407A),
+  Icons.share_outlined: Color(0xFF1F8A4C),
+  Icons.cloud_outlined: Color(0xFF257DE0),
+  Icons.group_outlined: Color(0xFF6A4CE2),
+  Icons.lock_outline: Color(0xFF546E7A),
+  Icons.help_outline: Color(0xFFB07D00),
+};
+
+final _curtos = <IconData, String>{
+  Icons.insights: 'Avisos e PDF',
+  Icons.people_outline: 'PIX',
+  Icons.upload_file: 'Importar',
+  Icons.sync: 'Sincro\u00adnizar',
+  Icons.label_outline: 'Pendentes',
+  Icons.sell_outlined: 'Categorias',
+  Icons.join_inner: 'Nomes',
+  Icons.share_outlined: 'Exportar',
+  Icons.cloud_outlined: 'Cópia',
+  Icons.lock_outline: 'Aparência',
+};
+
+class _Quadro extends StatelessWidget {
+  const _Quadro(this.icone, this.titulo, this.cor, this.aoTocar);
+  final IconData icone;
+  final String titulo;
+  final Color cor;
+  final VoidCallback aoTocar;
+  @override
+  Widget build(BuildContext context) {
+    final escuro = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: Color.alphaBlend(cor.withValues(alpha: escuro ? .28 : .13), Theme.of(context).colorScheme.surfaceContainer),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: aoTocar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            CircleAvatar(radius: 19, backgroundColor: cor, child: Icon(icone, color: Colors.white)),
+            const SizedBox(height: 6),
+            Text(titulo, textAlign: TextAlign.center,
+                maxLines: 2,
+                style: Theme.of(context).textTheme.labelLarge?.copyWith(height: 1.15)),
+          ]),
+        ),
+      ),
+    );
   }
 }
 

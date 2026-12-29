@@ -317,14 +317,16 @@ class _Cartao extends StatelessWidget {
   final bool grande;
   @override
   Widget build(BuildContext context) {
+    final escuro = Theme.of(context).brightness == Brightness.dark;
     return Card(
+      color: Color.alphaBlend(cor.withValues(alpha: escuro ? .22 : .13), Theme.of(context).colorScheme.surfaceContainer),
       child: Padding(
         padding: EdgeInsets.all(grande ? 14 : 10),
         child: Row(children: [
           CircleAvatar(
               radius: grande ? 20 : 16,
-              backgroundColor: cor.withValues(alpha: .15),
-              child: Icon(icone, color: cor, size: grande ? 24 : 18)),
+              backgroundColor: cor,
+              child: Icon(icone, color: Colors.white, size: grande ? 24 : 18)),
           SizedBox(width: grande ? 12 : 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

@@ -1,5 +1,6 @@
 // Primeira vez que o app abre: nome do perfil e onde guardar os dados, antes de criar o PIN.
 // Nas outras vezes, com mais de um perfil, pergunta quem está usando logo depois do PIN.
+import '../plataforma.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 import 'comum.dart';
@@ -86,14 +87,14 @@ class _TelaBoasVindasState extends State<TelaBoasVindas> {
         RadioGroup<String>(
           groupValue: _modo,
           onChanged: (v) => setState(() => _modo = v!),
-          child: const Column(children: [
+          child: Column(children: [
             RadioListTile<String>(
               value: 'local',
               contentPadding: EdgeInsets.zero,
-              title: Text('Só neste celular'),
-              subtitle: Text('Criptografado. Nada sai do celular. Se perder ou trocar de celular, os dados vão junto.'),
+              title: Text('Só neste $aparelho'),
+              subtitle: Text('Criptografado. Nada sai do $aparelho. Se perder ou trocar de $aparelho, os dados vão junto.'),
             ),
-            RadioListTile<String>(
+            if (!noComputador) const RadioListTile<String>(
               value: 'drive',
               contentPadding: EdgeInsets.zero,
               title: Text('Celular + cópia no meu Google Drive'),
@@ -107,7 +108,9 @@ class _TelaBoasVindasState extends State<TelaBoasVindas> {
           value: _restaurar,
           contentPadding: EdgeInsets.zero,
           onChanged: (v) => setState(() => _restaurar = v ?? false),
-          title: const Text('Já uso o app no computador ou em outro celular'),
+          title: Text(noComputador
+              ? 'Já uso o app e quero trazer meus dados'
+              : 'Já uso o app no computador ou em outro celular'),
           subtitle: const Text('Depois do PIN, o app abre a tela para trazer os dados de uma cópia (.mfbk).'),
         ),
         Text('Dá para mudar isso depois em Ajustes › Cópia de segurança.', style: t.bodySmall),

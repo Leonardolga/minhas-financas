@@ -4,6 +4,8 @@ library;
 import 'dart:convert';
 
 import 'banco.dart';
+import 'importador.dart';
+import 'repetidos.dart';
 
 String chaveAncoras(int conta) => 'ancoras_$conta';
 
@@ -74,4 +76,103 @@ Conferencia? conferir(String? guardado, List<Lancamento> lancs, int conta) {
     ]);
   }
   return Conferencia(d0, d1, s1, _r(s0 + movimento), dif, suspeitos.take(5).toList());
+}
+
+// ---------- o app contra o arquivo do extrato ----------
+class ConferenciaExtrato {
+  final DateTime de, ate;
+  final int noArquivo;
+  final List<Lancamento> sobram, aMao;
+  final List<Transacao> faltam;
+  const ConferenciaExtrato(this.de, this.ate, this.noArquivo, this.sobram, this.faltam, this.aMao);
+  bool get bate => sobram.isEmpty && faltam.isEmpty;
+}
+
+String _diaValor(DateTime d, double v) => '${_dia(d)}|${v.toStringAsFixed(2)}';
+
+/// Confere os lançamentos da conta com o que os arquivos do extrato trazem, nos dias que cada um cobre.
+/// Vale dia e valor; o nome não importa. [importados]: ids que vieram de extrato (os outros são à mão).
+/// Null se não há o que conferir. Mesmas regras do conferencia.py.
+ConferenciaExtrato? conferirArquivos(
+    List<List<Transacao>> arquivos, List<Lancamento> lancs, Set<int> importados, int conta) {
+  final cheios = [for (final a in arquivos) if (a.isNotEmpty) a];
+  if (cheios.isEmpty) return null;
+  final periodos = [
+    for (final a in cheios)
+      (
+        a.map((t) => t.data).reduce((x, y) => x.isBefore(y) ? x : y),
+        a.map((t) => t.data).reduce((x, y) => x.isAfter(y) ? x : y)
+      )
+  ];
+  final doBanco = <String, List<Transacao>>{}; // o mesmo dia em dois arquivos não conta em dobro
+  for (final a in cheios) {
+    final deste = <String, List<Transacao>>{};
+    for (final t in a) {
+      deste.putIfAbsent(_diaValor(t.data, t.valor), () => []).add(t);
+    }
+    for (final e in deste.entries) {
+      if (e.value.length > (doBanco[e.key]?.length ?? 0)) doBanco[e.key] = e.value;
+    }
+  }
+  final doApp = <String, List<Lancamento>>{};
+  for (final l in lancs) {
+    final dia = DateTime(l.data.year, l.data.month, l.data.day);
+    if ((l.contaId != conta && l.contaId != null) ||
+        !periodos.any((p) => !dia.isBefore(p.$1) && !dia.isAfter(p.$2))) {
+      continue;
+    }
+    doApp.putIfAbsent(_diaValor(dia, _sinal(l)), () => []).add(l);
+  }
+  final sobram = <Lancamento>[], aMao = <Lancamento>[];
+  final faltam = <Transacao>[];
+  const incertas = {'Outras despesas', 'Outras receitas', 'PIX'};
+  for (final c in {...doBanco.keys, ...doApp.keys}.toList()..sort()) {
+    final banco = [...?doBanco[c]], app = [...?doApp[c]];
+    // quem casa primeiro fica: o desta conta, com o nome do arquivo, já com categoria, o mais antigo
+    (int, int, int, int) peso(Lancamento l) => (
+          l.contaId == null ? 1 : 0,
+          banco.any((t) => mesmoNome(l.descricao, t.descricao)) ? 0 : 1,
+          incertas.contains(l.categoria) ? 1 : 0,
+          l.id!
+        );
+    final pesos = {for (final l in app) l: peso(l)};
+    app.sort((a, b) {
+      final x = pesos[a]!, y = pesos[b]!;
+      for (final d in [x.$1 - y.$1, x.$2 - y.$2, x.$3 - y.$3, x.$4 - y.$4]) {
+        if (d != 0) return d;
+      }
+      return 0;
+    });
+    final quantos = banco.length;
+    for (final l in app.take(quantos)) {
+      final i = banco.indexWhere((t) => mesmoNome(l.descricao, t.descricao));
+      banco.removeAt(i < 0 ? 0 : i);
+    }
+    faltam.addAll(banco);
+    for (final l in app.skip(quantos)) {
+      if (!importados.contains(l.id)) {
+        aMao.add(l);
+      } else if (l.contaId != null) {
+        sobram.add(l);
+      }
+    }
+  }
+  DateTime menor(DateTime x, DateTime y) => x.isBefore(y) ? x : y;
+  DateTime maior(DateTime x, DateTime y) => x.isAfter(y) ? x : y;
+  return ConferenciaExtrato(periodos.map((p) => p.$1).reduce(menor), periodos.map((p) => p.$2).reduce(maior),
+      doBanco.values.fold(0, (s, x) => s + x.length), sobram, faltam, aMao);
+}
+
+/// O PDF traz o saldo de cada dia: de um para o outro, a soma do que foi lido tem que fechar.
+/// (dia, saldo esperado pela leitura, saldo do banco) dos dias que não fecham.
+List<(DateTime, double, double)> leituraNaoFecha(Map<DateTime, double> saldos, List<Transacao> ts) {
+  final dias = saldos.keys.toList()..sort();
+  final erros = <(DateTime, double, double)>[];
+  for (var i = 1; i < dias.length; i++) {
+    final antes = dias[i - 1], dia = dias[i];
+    final esperado = _r(saldos[antes]! +
+        ts.where((t) => t.data.isAfter(antes) && !t.data.isAfter(dia)).fold(0.0, (s, t) => s + t.valor));
+    if ((esperado - saldos[dia]!).abs() >= 0.01) erros.add((dia, esperado, _r(saldos[dia]!)));
+  }
+  return erros;
 }

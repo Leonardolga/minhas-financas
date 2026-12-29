@@ -16,7 +16,9 @@ String chaveNome(String descricao, [String pessoa = '']) {
   for (final (prefixo, temPessoa) in prefixosForma) {
     if (n.startsWith(prefixo)) {
       if (temPessoa) return ''; // PIX/transferência sem pessoa identificada
-      n = n.substring(prefixo.length);
+      // "Pagamento de fatura" sem mais nada (Nubank): o nome é esse mesmo, senão a conta some da previsão
+      final resto = n.substring(prefixo.length);
+      if (prefixo != 'PAGAMENTO DE FATURA' || resto.contains(RegExp('[A-Z]{2}'))) n = resto;
       break;
     }
   }

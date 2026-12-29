@@ -23,13 +23,15 @@ class TelaGraficos extends StatelessWidget {
       ]),
       body: Legivel(child: FutureBuilder(
         future: Future.wait(
-            [mesesAte(e.banco, e.ano, e.mes, 24), ritmoDoMes(e.banco, e.ano, e.mes), mapaDeCalor(e.banco, e.ano, e.mes)]),
+            [mesesAte(e.banco, e.ano, e.mes, 24), ritmoDoMes(e.banco, e.ano, e.mes), mapaDeCalor(e.banco, e.ano, e.mes),
+              saldoDasContas(e.banco, e.ano, e.mes, contaId: e.contaId)]),
         builder: (c, s) {
           if (s.hasError) return Center(child: Text('${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
           final meses = s.data![0] as List<MesValores>;
           final ritmo = s.data![1] as (List<double>, List<double>);
           final mapa = s.data![2] as MapaCalor;
+          final saldos = s.data![3] as List<(String, List<(int, double)>)>;
           final ultimos = meses.sublist(12);
           if (ultimos.every((m) => m.saidas == 0 && m.entradas == 0)) {
             return const Center(
@@ -40,9 +42,11 @@ class TelaGraficos extends StatelessWidget {
           return ListView(padding: const EdgeInsets.only(bottom: 32), children: [
             _Secao('Mês a mês', _MesAMes(ultimos)),
             _Secao('Ano a ano', _AnoAAno(meses, e.ano, e.mes)),
+            _Secao('Sobrou ou faltou', _Sobra(ultimos)),
             _Secao('Ritmo do mês', _Ritmo(ritmo.$1, ritmo.$2, e.ano, e.mes)),
             _Secao('Contas fixas x dia a dia', _Fixas(ultimos.sublist(6))),
             if (mapa.categorias.isNotEmpty) _Secao('Mapa de calor', _Mapa(mapa)),
+            if (saldos.isNotEmpty) _Secao('Saldo das contas', _Saldos(saldos, ultimos)),
             Card(
               margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: ListTile(
@@ -283,6 +287,88 @@ class _Ritmo extends StatelessWidget {
         (corSaida(context), 'Este mês'),
         if (media.isNotEmpty) (Theme.of(context).hintColor, 'Média dos 3 meses anteriores'),
       ]),
+    ]);
+  }
+}
+
+class _Sobra extends StatelessWidget {
+  const _Sobra(this.m);
+  final List<MesValores> m;
+  @override
+  Widget build(BuildContext context) {
+    final verde = corEntrada(context), vermelho = Theme.of(context).colorScheme.error;
+    final media = m.fold<double>(0, (a, x) => a + x.entradas - x.saidas) / m.length;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(
+        height: 180,
+        child: BarChart(BarChartData(
+          gridData: _grade(context),
+          borderData: FlBorderData(show: false),
+          titlesData: _titulos(context, [for (final x in m) _abrev(x.mes)], passo: 2),
+          barTouchData: BarTouchData(
+              touchTooltipData: BarTouchTooltipData(getTooltipItem: (g, gi, rod, ri) {
+            final v = m[g.x].entradas - m[g.x].saidas;
+            return BarTooltipItem('${v < 0 ? 'Faltou' : 'Sobrou'} ${brl(v.abs())}',
+                const TextStyle(color: Colors.white, fontSize: 12));
+          })),
+          barGroups: [
+            for (var i = 0; i < m.length; i++)
+              BarChartGroupData(x: i, barRods: [
+                BarChartRodData(
+                    toY: m[i].entradas - m[i].saidas,
+                    width: 14,
+                    color: m[i].entradas >= m[i].saidas ? verde : vermelho,
+                    borderRadius: BorderRadius.circular(3)),
+              ]),
+          ],
+        )),
+      ),
+      const SizedBox(height: 8),
+      _legenda(context, [(verde, 'Sobrou'), (vermelho, 'Faltou')]),
+      const SizedBox(height: 4),
+      Text('Entradas menos saídas de cada mês. Média do período: ${brl(media)} por mês.',
+          style: Theme.of(context).textTheme.bodySmall),
+    ]);
+  }
+}
+
+class _Saldos extends StatelessWidget {
+  const _Saldos(this.contas, this.m);
+  final List<(String, List<(int, double)>)> contas; // (conta, [(posição do mês, saldo no fim)])
+  final List<MesValores> m;
+  @override
+  Widget build(BuildContext context) {
+    const cores = [Color(0xFF257DE0), Color(0xFFE8833A), Color(0xFF2E9E6A), Color(0xFFC94F7C), Color(0xFF8A63D2)];
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      SizedBox(
+        height: 180,
+        child: LineChart(LineChartData(
+          minX: 0,
+          maxX: m.length - 1,
+          gridData: _grade(context),
+          borderData: FlBorderData(show: false),
+          titlesData: _titulos(context, [for (final x in m) _abrev(x.mes)], passo: 2),
+          lineTouchData: LineTouchData(
+              touchTooltipData: LineTouchTooltipData(
+                  getTooltipItems: (pontos) => [
+                        for (final p in pontos)
+                          LineTooltipItem('${contas[p.barIndex].$1} ${brl(p.y)}',
+                              const TextStyle(color: Colors.white, fontSize: 12))
+                      ])),
+          lineBarsData: [
+            for (final (i, (_, pontos)) in contas.indexed)
+              LineChartBarData(
+                  color: cores[i % cores.length],
+                  barWidth: 2,
+                  spots: [for (final (x, v) in pontos) FlSpot(x.toDouble(), v)]),
+          ],
+        )),
+      ),
+      const SizedBox(height: 8),
+      _legenda(context, [for (final (i, (nome, _)) in contas.indexed) (cores[i % cores.length], nome)]),
+      const SizedBox(height: 4),
+      Text('Saldo no fim de cada mês, calculado a partir do saldo do último extrato. Lançamentos que faltam no app '
+          'deixam a conta aproximada.', style: Theme.of(context).textTheme.bodySmall),
     ]);
   }
 }

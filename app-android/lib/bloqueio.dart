@@ -10,6 +10,7 @@ import 'package:material_ui/material_ui.dart';
 import 'telas/comum.dart';
 
 import 'perfis.dart';
+import 'plataforma.dart';
 import 'telas/boas_vindas.dart';
 
 /// PIN e digital de cada perfil (chaves com o arquivo do perfil no nome). Até a 0.3.7 havia um PIN só para
@@ -71,6 +72,7 @@ class Seguranca {
   static Future<void> ligarDigital(bool v, String arquivo) => _cofre.write(key: _k('digital', arquivo), value: v ? '1' : '0');
 
   static Future<bool> aparelhoTemDigital() async {
+    if (noComputador) return false; // na versão para Windows, só o PIN
     try {
       return await _auth.canCheckBiometrics && (await _auth.getAvailableBiometrics()).isNotEmpty;
     } catch (_) {
@@ -204,7 +206,7 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
       return TelaPin(
         key: ValueKey('criar-${perfil.arquivo}'),
         titulo: 'Crie o PIN de ${perfil.nome}',
-        texto: 'Cada perfil tem o seu PIN (4 a 6 números). Os dados ficam criptografados no celular.',
+        texto: 'Cada perfil tem o seu PIN (4 a 6 números). Os dados ficam criptografados no $aparelho.',
         confirmar: true,
         aoTrocarPerfil: perfis.length > 1 ? voltar : null,
         aoTerminar: (pin) async {
@@ -329,7 +331,17 @@ class _TelaPinState extends State<TelaPin> {
             child: icone ?? Text(t, style: const TextStyle(fontSize: 28)),
           ),
         );
-    return Scaffold(
+    // no computador dá para digitar o PIN no teclado
+    return CallbackShortcuts(
+      bindings: {
+        for (var i = 0; i <= 9; i++) ...{
+          CharacterActivator('$i'): () => _tecla('$i'),
+        },
+        const SingleActivator(LogicalKeyboardKey.backspace): () => _tecla('⌫'),
+        const SingleActivator(LogicalKeyboardKey.enter): _ok,
+        const SingleActivator(LogicalKeyboardKey.numpadEnter): _ok,
+      },
+      child: Focus(autofocus: true, child: Scaffold(
       body: Legivel(child: SafeArea(
         child: Center(
           child: SingleChildScrollView(
@@ -375,6 +387,6 @@ class _TelaPinState extends State<TelaPin> {
           ),
         ),
       )),
-    );
+    )));
   }
 }

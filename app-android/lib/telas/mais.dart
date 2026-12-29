@@ -1,3 +1,4 @@
+import '../plataforma.dart';
 import 'package:material_ui/material_ui.dart';
 import 'comum.dart';
 
@@ -32,18 +33,123 @@ class _Atalhos extends StatelessWidget {
             estado: e,
             child: titulo.isEmpty ? tela : Scaffold(appBar: AppBar(title: Text(titulo)), body: Legivel(child: tela)))));
     Widget grupo(String t) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+          padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
           child: Text(t,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
         );
-    Widget item(IconData icone, String titulo, String? sub, VoidCallback aoTocar) => ListTile(
-          leading: Icon(icone),
-          title: Text(titulo),
-          subtitle: sub == null ? null : Text(sub),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: aoTocar,
-        );
-    return ListView(padding: const EdgeInsets.only(bottom: 88), children: montar(e, abrir, grupo, item));
+    // um quadrado colorido para cada atalho, dois por linha: o menu cabe numa tela só
+    Widget item(IconData icone, String titulo, String? sub, VoidCallback aoTocar) =>
+        _Quadro(icone, _curtos[icone] ?? titulo, _coresDosAtalhos[icone] ?? Theme.of(context).colorScheme.primary, aoTocar);
+    // cada grupo enche as linhas por inteiro: 2, 3+2 ou 2+2; sem grupos (Gráficos), 2+2+1 com quadros altos
+    final linhas = <Widget>[];
+    final grupoAtual = <Widget>[];
+    var temGrupo = false;
+    void fechar() {
+      final n = grupoAtual.length;
+      if (n == 0) return;
+      final cortes = !temGrupo
+          ? [for (var i = 0; i < n; i += 2) n - i >= 2 ? 2 : 1]
+          : switch (n) { 4 => [2, 2], 5 => [3, 2], _ => [n] };
+      var i = 0;
+      for (final c in cortes) {
+        final daLinha = grupoAtual.sublist(i, i + c);
+        i += c;
+        linhas.add(Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: SizedBox(
+            height: temGrupo ? 80 : 140,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              for (var j = 0; j < daLinha.length; j++) ...[
+                if (j > 0) const SizedBox(width: 8),
+                Expanded(child: daLinha[j]),
+              ],
+            ]),
+          ),
+        ));
+      }
+      grupoAtual.clear();
+    }
+
+    for (final w in montar(e, abrir, grupo, item)) {
+      if (w is _Quadro) {
+        grupoAtual.add(w);
+      } else {
+        fechar();
+        temGrupo = true;
+        linhas.add(w);
+      }
+    }
+    fechar();
+    // num celular baixo, o que não couber continua alcançável rolando
+    return ListView(padding: const EdgeInsets.only(top: 8, bottom: 8), children: linhas);
+  }
+}
+
+final _coresDosAtalhos = <IconData, Color>{
+  Icons.bar_chart: Color(0xFF257DE0),
+  Icons.insights: Color(0xFFD4591F),
+  Icons.account_balance: Color(0xFF00897B),
+  Icons.credit_card: Color(0xFF6A4CE2),
+  Icons.people_outline: Color(0xFFC2407A),
+  Icons.upload_file: Color(0xFF257DE0),
+  Icons.sync: Color(0xFF00897B),
+  Icons.label_outline: Color(0xFFD4591F),
+  Icons.account_balance_outlined: Color(0xFF00897B),
+  Icons.sell_outlined: Color(0xFF6A4CE2),
+  Icons.join_inner: Color(0xFFC2407A),
+  Icons.share_outlined: Color(0xFF1F8A4C),
+  Icons.cloud_outlined: Color(0xFF257DE0),
+  Icons.group_outlined: Color(0xFF6A4CE2),
+  Icons.lock_outline: Color(0xFF546E7A),
+  Icons.help_outline: Color(0xFFB07D00),
+};
+
+final _curtos = <IconData, String>{
+  Icons.insights: 'Avisos\ne PDF',
+  Icons.people_outline: 'PIX',
+  Icons.upload_file: 'Importar',
+  Icons.sync: 'Sincronizar',
+  Icons.bar_chart: 'Gráficos',
+  Icons.account_balance: 'Contas\nbancárias',
+  Icons.credit_card: 'Cartão de\ncrédito',
+  Icons.label_outline: 'Pendentes',
+  Icons.sell_outlined: 'Categorias',
+  Icons.join_inner: 'Nomes',
+  Icons.share_outlined: 'Exportar',
+  Icons.cloud_outlined: 'Cópia',
+  Icons.lock_outline: 'Aparência',
+};
+
+class _Quadro extends StatelessWidget {
+  const _Quadro(this.icone, this.titulo, this.cor, this.aoTocar);
+  final IconData icone;
+  final String titulo;
+  final Color cor;
+  final VoidCallback aoTocar;
+  @override
+  Widget build(BuildContext context) {
+    final escuro = Theme.of(context).brightness == Brightness.dark;
+    return Material(
+      color: Color.alphaBlend(cor.withValues(alpha: escuro ? .28 : .13), Theme.of(context).colorScheme.surfaceContainer),
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: aoTocar,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+          child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+            CircleAvatar(radius: 16, backgroundColor: cor, child: Icon(icone, color: Colors.white)),
+            const SizedBox(height: 4),
+            // palavra comprida diminui um pouco em vez de quebrar no meio
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(titulo, textAlign: TextAlign.center, softWrap: false,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(height: 1.15)),
+            ),
+          ]),
+        ),
+      ),
+    );
   }
 }
 
@@ -72,7 +178,7 @@ class TelaMais extends StatelessWidget {
       grupo('Trazer dados'),
       item(Icons.upload_file, 'Importar extrato ou fatura', 'OFX, CSV ou PDF do banco',
           () => abrir(TelaImportar(estado: e), '')),
-      item(Icons.sync, 'Sincronizar com o computador', 'Sozinho, pelo seu Google Drive',
+      if (!noComputador) item(Icons.sync, 'Sincronizar com o computador', 'Sozinho, pelo seu Google Drive',
           () => abrir(const TelaSincronizar(), '')),
       grupo('Organizar'),
       item(Icons.label_outline, 'Categorizar pendentes', 'O que ficou sem categoria, um grupo de cada vez',
@@ -85,7 +191,9 @@ class TelaMais extends StatelessWidget {
       item(Icons.share_outlined, 'Exportar / importar categorias', 'Salvar as lojas que você ensinou ou usar as de um arquivo',
           () => abrir(const TelaCompartilharRegras(), '')),
       grupo('App'),
-      item(Icons.cloud_outlined, 'Cópia de segurança', 'Google Drive, criptografada; trazer dados do computador',
+      item(Icons.cloud_outlined, 'Cópia de segurança', noComputador
+          ? 'Criptografada; trazer dados do programa atual'
+          : 'Google Drive, criptografada; trazer dados do computador',
           () => abrir(const TelaCopia(), '')),
       item(Icons.group_outlined, 'Perfis', 'Aberto: ${perfilAtual.value.nome}', () => abrir(const TelaPerfis(), '')),
       item(Icons.lock_outline, 'Aparência e PIN', 'Tema, PIN e digital', () => abrir(const TelaAjustes(), 'Aparência e PIN')),

@@ -657,7 +657,7 @@ Fatura lerFaturaCsv(String texto, [String nome = '']) {
   if (banco == null) {
     throw const FormatException('Não reconheci esta fatura em CSV (leio as do Nubank, Inter, C6 e XP).');
   }
-  final (linhas, c) = linhasDoCsv(texto, cabecalhosFaturaCsv[banco]!);
+  final (linhas, c, fora) = linhasDoCsv(texto, cabecalhosFaturaCsv[banco]!);
   final itens = <ItemFatura>[];
   final finais = <String>[];
   for (final l in linhas) {
@@ -689,8 +689,18 @@ Fatura lerFaturaCsv(String texto, [String nome = '']) {
         parcela = parcelaCsv(l[c('Parcela')]);
     }
     desc = desc.replaceAll(RegExp(r'\s+'), ' ').trim();
+    final (colData, colValor) = switch (banco) {
+      'Nubank' => ('date', 'amount'),
+      'C6 Bank' => ('Data de Compra', 'Valor (em R\$)'),
+      _ => ('Data', 'Valor'),
+    };
+    if (linhaIlegivel(dataFlex(l[c(colData)]), [l[c(colValor)]])) fora.add(linhaIgnorada(l));
     if (d == null || v == null || v == 0 || desc.isEmpty) continue;
     if (v < 0 && _rePagamentoCsv.hasMatch(normalizar(desc))) continue; // pagamento da fatura anterior
+    if (!dataPossivel(d) || v.abs() >= valorMaximo) {
+      fora.add(linhaIgnorada([dataLonga(d), desc, v.toStringAsFixed(2)]));
+      continue;
+    }
     itens.add(ItemFatura(d, desc, _r2(v), parcela: parcela, cartao: cartao));
     if (cartao.isNotEmpty && !finais.contains(cartao)) finais.add(cartao);
   }
@@ -706,6 +716,11 @@ Fatura lerFaturaCsv(String texto, [String nome = '']) {
       ? 'Vencimento ${dataLonga(vencimento)}, tirado do nome do arquivo: confira antes de importar.'
       : 'O arquivo CSV não traz o vencimento: confira a data de vencimento antes de importar '
           '(sem o pagamento no extrato, a fatura entra no mês do vencimento).');
+  if (fora.isNotEmpty) {
+    final n = fora.length;
+    f.avisos.insert(0, '$n ${n == 1 ? 'linha ficou' : 'linhas ficaram'} de fora porque não deu para ler a data ou o '
+        'valor: ${fora.take(5).join('; ')}');
+  }
   for (final it in itens) {
     if (it.cartao == f.cartao) it.cartao = '';
   }

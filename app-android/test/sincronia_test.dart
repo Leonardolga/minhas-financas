@@ -51,6 +51,40 @@ void main() {
     expect((await tudo(b)).length, 1);
   });
 
+  test('nomes juntos à mão vão junto na sincronização, como no computador', () async {
+    final a = await novo(), b = await novo();
+    await a.juntarNomes('ALFA', 'ALFA LTDA');
+    final (arq, _) = await sincronizar(a.db, null, senha);
+    await sincronizar(b.db, arq, senha);
+    expect(await b.config('nomes_juntos'), await a.config('nomes_juntos'));
+  });
+
+  test('orçamento de cada mês vai junto na sincronização', () async {
+    final a = await novo(), b = await novo();
+    final cat = (await a.categorias('saida')).first.id;
+    await a.definirOrcamento(cat, 100, ano: 2026, mes: 10);
+    await a.definirOrcamento(cat, 200, ano: 2026, mes: 11);
+    var (arq, _) = await sincronizar(a.db, null, senha);
+    (arq, _) = await sincronizar(b.db, arq, senha);
+    expect((await b.valoresDoOrcamento('2026-10'))[cat], 100);
+    expect((await b.valoresDoOrcamento('2026-12'))[cat], 200);
+  });
+
+  test('dia e grupo da calculadora vão junto, como no computador', () async {
+    final a = await novo(), b = await novo();
+    await a.db.insert('calculadora', {'tipo': 'conta', 'nome': 'Aluguel', 'valor': 900, 'dia': 5});
+    await a.db.insert('calculadora', {'tipo': 'extra', 'nome': 'Reserva', 'valor': 100, 'grupo': 'Gasto extra'});
+    var (arq, _) = await sincronizar(a.db, null, senha);
+    (arq, _) = await sincronizar(b.db, arq, senha);
+    Future<List<String>> calc(Banco x) async =>
+        [for (final r in await x.db.query('calculadora', orderBy: 'nome')) '${r['nome']} ${r['dia']} ${r['grupo']}'];
+    expect(await calc(b), ['Aluguel 5 null', 'Reserva null Gasto extra']);
+    await b.db.update('calculadora', {'dia': null}, where: "nome = 'Aluguel'");
+    (arq, _) = await sincronizar(b.db, arq, senha);
+    await sincronizar(a.db, arq, senha);
+    expect(await calc(a), ['Aluguel null null', 'Reserva null Gasto extra']);
+  });
+
   test('a mesma conta com nomes diferentes não duplica', () async {
     Future<Banco> aparelho(String conta, String? numero) async {
       final b = await novo();

@@ -1,6 +1,8 @@
 // Banco de dados do app, criptografado (SQLCipher). A chave é aleatória e fica guardada no
 // cofre do Android (Keystore), então o arquivo do banco não abre fora deste app.
+import 'contas_pagar.dart' show religar, soltarPagos;
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -8,11 +10,14 @@ import 'package:path/path.dart' as p;
 import 'package:sqflite_sqlcipher/sqflite.dart';
 
 import 'conferencia.dart';
+import 'copia.dart' show exportar, restaurar;
 import 'empresas.dart';
 import 'faturas.dart';
 import 'formas.dart';
 import 'formato.dart';
+import 'repetidos.dart';
 import 'importador.dart';
+import 'insights.dart' show fixasPadrao;
 import 'nomes.dart';
 import 'regras.dart';
 import 'sincronia.dart' show consertarGatilhos;
@@ -69,8 +74,17 @@ class Previsto {
   final bool esperado; // não foi a pessoa que pôs: se repete todo mês e ainda não veio
   final String chaveFalta; // nos esperados: a mesma chave da lista "Falta pagar"
   final String quando; // nos esperados: a regra do dia
+  final bool contaPagar, paga; // vem de Contas a pagar (paga: não entra nas somas)
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
-      this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = ''});
+      this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = '',
+      this.contaPagar = false, this.paga = false, this.substitui = false, this.separado = false,
+      this.faltaExtrato = false, this.diaVencimento, this.atrasadaDesde, this.pagaEm});
+  final bool faltaExtrato; // conta paga no banco que o extrato ainda não trouxe
+  final DateTime? atrasadaDesde; // conta vencida e não paga: o vencimento
+  final DateTime? pagaEm; // nas faltaExtrato: o dia em que a pessoa pagou
+  final int? diaVencimento; // nas contas: o dia em que vence (a data pode ter pulado para amanhã)
+  final bool substitui; // conta que entrou no lugar de um item "de costume"
+  final bool separado; // a pessoa disse que não é a conta que se repete com o mesmo valor
   double get comSinal => tipo == 'entrada' ? valor : -valor;
 }
 
@@ -93,8 +107,10 @@ class FaturaSalva {
   final int id;
   final String banco, cartao;
   final DateTime vencimento;
-  final double total;
-  const FaturaSalva(this.id, this.banco, this.cartao, this.vencimento, this.total);
+  final double total; // o boleto
+  final double gasto; // a soma das compras
+  final DateTime? emissao; // o dia do fechamento
+  const FaturaSalva(this.id, this.banco, this.cartao, this.vencimento, this.total, {this.gasto = 0, this.emissao});
   String get nome => cartao.isEmpty ? banco : '$banco final $cartao';
 }
 
@@ -106,44 +122,120 @@ const _emissores = {
   'Sicredi': r'SICREDI', 'Mercado Pago': r'MERCADO ?PAGO', 'PicPay': r'PICPAY', 'Neon': r'\bNEON\b', 'Pan': r'BANCO PAN\b',
 };
 
-/// O pagamento de cartão do extrato é de uma das faturas importadas? O de OUTRO cartão continua valendo.
-bool pagamentoCoberto(String descricao, double valor, List<FaturaSalva> faturas) {
-  if (faturas.any((f) => (valor - f.total).abs() < 0.01)) return true;
+Set<String> _emissoresCitados(String descricao) {
   final desc = normalizar(descricao);
-  final citados = {for (final e in _emissores.entries) if (RegExp(e.value).hasMatch(desc)) e.key};
-  return citados.isEmpty || faturas.any((f) => citados.contains(f.banco));
+  return {for (final e in _emissores.entries) if (RegExp(e.value).hasMatch(desc)) e.key};
 }
 
-/// Dia do pagamento de cada fatura no extrato, até [folga] dias do vencimento: primeiro o de mesmo valor,
-/// depois o mais perto. Cada pagamento vale para uma fatura só (igual ao analise.py do computador).
-Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, double, String)> pagos,
-    {int folga = 20, Map<int, double> somas = const {}}) {
-  final candidatos = <(int, int, int, int, DateTime)>[];
-  for (final f in faturas) {
-    for (var n = 0; n < pagos.length; n++) {
-      final (dia, valor, desc) = pagos[n];
-      final dist = (dia.difference(f.vencimento).inHours / 24).round().abs();
-      if (dist <= folga && pagamentoCoberto(desc, valor, [f])) {
-        final igual = (valor - f.total).abs() < 0.01 || (valor - (somas[f.id] ?? f.total)).abs() < 0.01;
-        candidatos.add((igual ? 0 : 1, dist, f.id, n, dia));
-      }
-    }
+bool _valorIgual(double valor, List<FaturaSalva> faturas) =>
+    faturas.any((f) => (valor - f.total).abs() < 0.01 || (valor - f.gasto).abs() < 0.01);
+
+/// Quanto se espera pagar: o boleto, ou o gasto quando o boleto veio menor (pago antes de fechar).
+double _alvo(FaturaSalva f) => f.total > f.gasto ? f.total : f.gasto;
+
+/// {posição do pagamento: id da fatura que ele paga}. Dia nulo = sem conferir a data. Vale o pagamento a até [folga]
+/// dias do vencimento ou no mesmo mês dele. Na ordem: 1º o de mesmo valor; 2º o que diz o banco da fatura; 3º o que
+/// não diz banco nenhum, se couber no que ainda falta e for pelo menos metade (ou completar outro). O que sobrar é de
+/// OUTRO cartão e continua nos gastos. Igual ao analise.py do computador.
+Map<int, int> casarPagamentos(List<FaturaSalva> faturas, List<(DateTime?, double, String)> pagamentos, {int folga = 20}) {
+  final pago = {for (final f in faturas) f.id: 0.0};
+  final feito = <int, int>{};
+  final citados = [for (final p in pagamentos) _emissoresCitados(p.$3)];
+
+  int dist(FaturaSalva f, int n) {
+    final dia = pagamentos[n].$1;
+    return dia == null ? 0 : (dia.difference(f.vencimento).inHours / 24).round().abs();
   }
-  candidatos.sort((a, b) {
-    for (final c in [a.$1 - b.$1, a.$2 - b.$2, a.$3 - b.$3, a.$4 - b.$4]) {
+
+  bool perto(FaturaSalva f, int n) {
+    final dia = pagamentos[n].$1;
+    return dist(f, n) <= folga || (dia!.year == f.vencimento.year && dia.month == f.vencimento.month);
+  }
+
+  void dar(int n, FaturaSalva f) {
+    feito[n] = f.id;
+    pago[f.id] = pago[f.id]! + pagamentos[n].$2;
+  }
+
+  int comparar(List<num> a, List<num> b) {
+    for (var i = 0; i < a.length; i++) {
+      final c = a[i].compareTo(b[i]);
       if (c != 0) return c;
     }
     return 0;
-  });
-  final datas = <int, DateTime>{};
-  final usados = <int>{};
-  for (final (_, _, id, n, dia) in candidatos) {
-    if (!datas.containsKey(id) && !usados.contains(n)) {
-      datas[id] = dia;
-      usados.add(n);
-    }
   }
-  return datas;
+
+  final iguais = <(List<num>, int, FaturaSalva)>[
+    for (final f in faturas)
+      for (var n = 0; n < pagamentos.length; n++)
+        if (_valorIgual(pagamentos[n].$2, [f]) && perto(f, n))
+          ([citados[n].isNotEmpty && !citados[n].contains(f.banco) ? 1 : 0, dist(f, n), f.id, n], n, f)
+  ]..sort((a, b) => comparar(a.$1, b.$1));
+  for (final (_, n, f) in iguais) {
+    if (!feito.containsKey(n) && pago[f.id] == 0) dar(n, f);
+  }
+
+  double falta(FaturaSalva f) => _alvo(f) - pago[f.id]!;
+  bool cabe(int n, FaturaSalva f) {
+    final valor = pagamentos[n].$2;
+    if (citados[n].isNotEmpty) return citados[n].contains(f.banco);
+    return _alvo(f) <= 0 ||
+        (falta(f) > 0.01 && valor <= falta(f) * 1.1 && (valor >= _alvo(f) / 2 - 0.01 || pago[f.id]! > 0));
+  }
+
+  // quem diz o banco; depois o valor que fecha a fatura, o dia mais perto e o maior pagamento
+  List<num> ordem(int n, FaturaSalva f) {
+    final valor = pagamentos[n].$2, sobra = (valor - falta(f)).abs();
+    final resto = falta(f) > 0 ? falta(f) : 0.0;
+    return [citados[n].isEmpty ? 1 : 0, sobra > 0.1 * resto ? 1 : 0, dist(f, n), sobra, -valor, n, f.id];
+  }
+
+  while (true) {
+    // um de cada vez: o que falta em cada fatura muda a cada pagamento
+    (List<num>, int, FaturaSalva)? melhor;
+    for (var n = 0; n < pagamentos.length; n++) {
+      if (feito.containsKey(n)) continue;
+      for (final f in faturas) {
+        if (!perto(f, n) || !cabe(n, f)) continue;
+        final chave = ordem(n, f);
+        if (melhor == null || comparar(chave, melhor.$1) < 0) melhor = (chave, n, f);
+      }
+    }
+    if (melhor == null) return feito;
+    dar(melhor.$2, melhor.$3);
+  }
+}
+
+/// Posições dos pagamentos que são das [faturas] (sem conferir datas).
+Set<int> pagamentosCobertos(List<(double, String)> pagamentos, List<FaturaSalva> faturas) =>
+    casarPagamentos(faturas, [for (final (v, d) in pagamentos) (null, v, d)]).keys.toSet();
+
+/// O recado da aba do cartão: em que mês os gastos das [faturas] faturas mostradas entraram. [antes]: as pagas num mês
+/// anterior ao do vencimento (pagasAntes).
+String notaDoCartao(int faturas, Map<int, DateTime> antes) {
+  const fim = 'Aqui você vê o que tem dentro da fatura.';
+  if (antes.isEmpty) return 'Estes gastos já entram no total do mês, cada um na sua categoria. $fim';
+  final dia = antes.values.first;
+  final todas = antes.length == faturas;
+  return 'Paga em ${dataCurta(dia)}, antes do mês do vencimento: ${todas ? 'estes gastos contaram' : 'parte destes gastos contou'} '
+      'em ${meses[dia.month - 1].toLowerCase()}, não neste mês. $fim';
+}
+
+/// Dia em que as compras da fatura entram nas contas: o do vencimento; paga num mês anterior, o do pagamento.
+DateTime contaEm(DateTime vencimento, DateTime? pago) =>
+    pago != null && pago.year * 12 + pago.month < vencimento.year * 12 + vencimento.month ? pago : vencimento;
+
+/// Dia do pagamento de cada fatura no extrato; paga em partes, o dia da maior.
+Map<int, DateTime> datasDePagamento(List<FaturaSalva> faturas, List<(DateTime, double, String)> pagos, {int folga = 20}) =>
+    _datasDosCasados(casarPagamentos(faturas, pagos, folga: folga), pagos);
+
+Map<int, DateTime> _datasDosCasados(Map<int, int> casados, List<(DateTime, double, String)> pagos) {
+  final maiores = <int, (double, DateTime)>{};
+  for (final MapEntry(key: n, value: id) in casados.entries) {
+    final (dia, valor, _) = pagos[n];
+    if (!maiores.containsKey(id) || valor > maiores[id]!.$1) maiores[id] = (valor, dia);
+  }
+  return {for (final e in maiores.entries) e.key: e.value.$2};
 }
 
 class GrupoNomes {
@@ -187,13 +279,28 @@ class Iguais {
   int get total => lancamentos.length + itens.length;
 }
 
+/// Um gasto na janela da categoria do orçamento.
+class GastoDoMes {
+  final int id;
+  final bool doCartao;
+  final DateTime data;
+  final String descricao, categoria, origem;
+  final double valor;
+  final int categoriaId;
+  const GastoDoMes(this.id, this.doCartao, this.data, this.descricao, this.valor, this.categoriaId, this.categoria,
+      this.origem);
+  bool get podeApagar => origem == 'À mão';
+}
+
 class ItemSalvo {
   final int id;
   final DateTime data;
   final String descricao, parcela, categoria;
   final double valor;
   final int categoriaId;
-  const ItemSalvo(this.id, this.data, this.descricao, this.parcela, this.valor, this.categoriaId, this.categoria);
+  final bool exterior; // compra feita fora do país
+  const ItemSalvo(this.id, this.data, this.descricao, this.parcela, this.valor, this.categoriaId, this.categoria,
+      {this.exterior = false});
 }
 
 class Meta {
@@ -232,7 +339,9 @@ class ItemCalculadora {
   final int? id;
   final String tipo, nome;
   final double valor;
-  const ItemCalculadora({this.id, required this.tipo, required this.nome, required this.valor});
+  final int? dia; // vencimento (só das contas)
+  final String? grupo; // 'Reserva' ou 'Gasto extra' (só do uso da sobra)
+  const ItemCalculadora({this.id, required this.tipo, required this.nome, required this.valor, this.dia, this.grupo});
 }
 
 class LinhaOrcamento {
@@ -272,11 +381,93 @@ class Banco {
   /// Fecha e apaga o banco de um perfil (não o que está aberto na tela).
   static Future<void> apagar(String arquivo) async {
     await _abertos.remove(arquivo)?.db.close();
-    await deleteDatabase(p.join(await getDatabasesPath(), arquivo));
+    final caminho = await _caminho(arquivo);
+    final f = fabrica;
+    f == null ? await deleteDatabase(caminho) : await f.deleteDatabase(caminho);
   }
   static const _cofre = FlutterSecureStorage();
 
+  /// No celular ficam nulos (SQLCipher do Android). A versão para Windows aponta aqui o seu leitor
+  /// de banco (ver tool/main_windows.dart) e a pasta onde os arquivos ficam.
+  static DatabaseFactory? fabrica;
+  static String? pasta;
+
+  /// Versão para Windows: onde guardar uma cópia por dia dos dados (nulo = sem backup automático).
+  static String? pastaBackups;
+  static const backupsGuardados = 14;
+
+  /// Uma cópia do arquivo do banco por dia (continua criptografada); guarda as 14 últimas.
+  static Future<void> _backupDoDia(String arquivo, String caminho) async {
+    final pasta = pastaBackups;
+    if (pasta == null || !File(caminho).existsSync()) return;
+    try {
+      Directory(pasta).createSync(recursive: true);
+      final h = DateTime.now();
+      String dois(int n) => n.toString().padLeft(2, '0');
+      final destino = File(p.join(pasta, '${p.basenameWithoutExtension(arquivo)}_${h.year}-${dois(h.month)}-${dois(h.day)}.db'));
+      if (!destino.existsSync()) await File(caminho).copy(destino.path);
+      for (final velho in backups(arquivo).skip(backupsGuardados)) {
+        velho.$2.deleteSync();
+      }
+    } on FileSystemException {
+      // sem espaço ou pasta bloqueada: o app abre mesmo assim
+    }
+  }
+
+  /// "Fazer backup agora": refaz a cópia de hoje com o que está no app neste momento.
+  Future<bool> backupAgora(String arquivo) async {
+    final pasta = pastaBackups;
+    if (pasta == null) return false;
+    Directory(pasta).createSync(recursive: true);
+    final h = DateTime.now();
+    String dois(int n) => n.toString().padLeft(2, '0');
+    final destino = File(p.join(pasta, '${p.basenameWithoutExtension(arquivo)}_${h.year}-${dois(h.month)}-${dois(h.day)}.db'));
+    await File(db.path).copy(destino.path);
+    return true;
+  }
+
+  /// Quantos lançamentos cada conta tem.
+  Future<Map<int, int>> lancamentosPorConta() async => {
+        for (final r in await db.rawQuery(
+            'SELECT conta_id, COUNT(*) AS n FROM lancamentos WHERE conta_id IS NOT NULL GROUP BY conta_id'))
+          r['conta_id'] as int: r['n'] as int
+      };
+
+  /// Cópias automáticas de um perfil, da mais nova para a mais antiga.
+  static List<(DateTime, File)> backups(String arquivo) {
+    final pasta = pastaBackups;
+    if (pasta == null || !Directory(pasta).existsSync()) return const [];
+    final nome = RegExp('^${RegExp.escape(p.basenameWithoutExtension(arquivo))}_(\\d{4}-\\d{2}-\\d{2})\\.db\$');
+    final r = [
+      for (final f in Directory(pasta).listSync().whereType<File>())
+        if (nome.firstMatch(p.basename(f.path)) case final m?) (DateTime.parse(m.group(1)!), f)
+    ];
+    return r..sort((a, b) => b.$1.compareTo(a.$1));
+  }
+
+  /// Volta os dados do perfil aberto para como estavam numa cópia automática.
+  Future<void> voltarBackup(File copia) async {
+    final temp = await copia.copy('${copia.path}.abrindo');
+    Database? antigo;
+    try {
+      final chave = (await _cofre.read(key: 'chave_banco'))!;
+      antigo = await fabrica!.openDatabase(temp.path,
+          options: OpenDatabaseOptions(singleInstance: false, onConfigure: (db) => trancar(db, chave)));
+      await restaurar(db, await exportar(antigo));
+    } finally {
+      await antigo?.close();
+      temp.deleteSync();
+    }
+    await carregarIcones();
+    await carregarNomes();
+  }
+
+  static Future<String> _caminho(String arquivo) async => p.join(pasta ?? await getDatabasesPath(), arquivo);
+
   static final _abertos = <String, Banco>{};
+
+  /// Só para os testes: faz o próximo [abrir] abrir o arquivo de novo.
+  static void esquecer(String arquivo) => _abertos.remove(arquivo);
 
   /// Abre o banco de um perfil ([arquivo] = financas.db no primeiro perfil).
   static Future<Banco> abrir([String arquivo = 'financas.db']) async {
@@ -287,9 +478,9 @@ class Banco {
       chave = base64Url.encode(List<int>.generate(32, (_) => r.nextInt(256)));
       await _cofre.write(key: 'chave_banco', value: chave);
     }
-    final caminho = p.join(await getDatabasesPath(), arquivo);
-    final db = await openDatabase(caminho, password: chave, version: versaoBanco, onCreate: _criar,
-        onUpgrade: (db, de, para) async {
+    final caminho = await _caminho(arquivo);
+    await _backupDoDia(arquivo, caminho); // antes de abrir: o arquivo está parado
+    Future<void> atualizar(Database db, int de, int para) async {
       if (de < 2) await _v2(db);
       if (de < 3) await _v3(db);
       if (de < 4) await _v4(db);
@@ -297,7 +488,18 @@ class Banco {
       if (de < 6) await _v6(db);
       if (de < 7) await _v7(db);
       if (de < 8) await _v8(db);
-    });
+    }
+
+    final f = fabrica;
+    final db = f == null
+        ? await openDatabase(caminho, password: chave, version: versaoBanco, onCreate: _criar, onUpgrade: atualizar)
+        : await f.openDatabase(caminho,
+            options: OpenDatabaseOptions(
+                version: versaoBanco,
+                onConfigure: (db) => trancar(db, chave!),
+                onCreate: _criar,
+                onUpgrade: atualizar));
+    await _colunasNovas(db);
     await consertarGatilhos(db);
     await _sincronizarRegrasNovas(db);
     final b = _abertos[arquivo] = Banco._(db);
@@ -306,6 +508,22 @@ class Banco {
   }
 
   static const versaoBanco = 8;
+
+  /// Colunas que entraram sem mudar a versão do banco, para a cópia de segurança continuar valendo em quem
+  /// ainda não atualizou (a restauração ignora colunas que não conhece).
+  static Future<void> _colunasNovas(Database db) async {
+    final tem = {for (final c in await db.rawQuery('PRAGMA table_info(calculadora)')) c['name']};
+    if (!tem.contains('dia')) await db.execute('ALTER TABLE calculadora ADD COLUMN dia INTEGER');
+    if (!tem.contains('grupo')) await db.execute('ALTER TABLE calculadora ADD COLUMN grupo TEXT');
+  }
+
+  /// Tranca o banco fora do Android (SQLite3 Multiple Ciphers). Sem a criptografia disponível o app
+  /// não abre: melhor parar do que gravar os dados abertos.
+  static Future<void> trancar(Database db, String chave) async {
+    final cifra = await db.rawQuery('PRAGMA cipher');
+    if (cifra.isEmpty) throw StateError('Este programa foi montado sem a proteção do banco.');
+    await db.rawQuery("PRAGMA key = '${chave.replaceAll("'", "''")}'");
+  }
 
   /// Versão 2: importação (chave para não repetir), faturas do cartão, orçamento, metas e calculadora.
   static Future<void> _v2(Database db) async {
@@ -400,6 +618,7 @@ class Banco {
     await _v6(db);
     await _v7(db);
     await _v8(db);
+    await _colunasNovas(db);
   }
 
   /// O que a pessoa desmarcou ou corrigiu na lista "Falta pagar" do mês.
@@ -424,19 +643,26 @@ class Banco {
     }
   }
 
-  Future<List<Previsto>> previstos({int? contaId}) async => [
-        for (final r in await db.query('previstos',
-            where: contaId == null ? null : 'conta_id = ?', whereArgs: contaId == null ? null : [contaId],
-            orderBy: 'data, id'))
-          Previsto(
-              id: r['id'] as int,
-              data: DateTime.parse(r['data'] as String),
-              descricao: r['descricao'] as String,
-              valor: (r['valor'] as num).toDouble(),
-              tipo: r['tipo'] as String,
-              categoria: r['categoria'] as String? ?? '',
-              contaId: r['conta_id'] as int?)
-      ];
+  Future<List<Previsto>> previstos({int? contaId}) async {
+    final separados = {
+      for (final r in await db.query('config', where: "chave GLOB 'separado_*'")) r['chave'] as String
+    };
+    return [
+      for (final r in await db.query('previstos',
+          where: contaId == null ? null : 'conta_id = ?', whereArgs: contaId == null ? null : [contaId],
+          orderBy: 'data, id'))
+        Previsto(
+            id: r['id'] as int,
+            data: DateTime.parse(r['data'] as String),
+            descricao: r['descricao'] as String,
+            valor: (r['valor'] as num).toDouble(),
+            tipo: r['tipo'] as String,
+            categoria: r['categoria'] as String? ?? '',
+            contaId: r['conta_id'] as int?,
+            separado: separados.contains(_chaveSeparado(DateTime.parse(r['data'] as String), r['tipo'] as String,
+                (r['valor'] as num).toDouble(), r['descricao'] as String)))
+    ];
+  }
 
   Future<int> salvarPrevisto(Previsto p) async {
     if (p.descricao.trim().isEmpty) throw ArgumentError('Diga o que é, por exemplo: Salário, Conta de luz.');
@@ -730,9 +956,37 @@ class Banco {
     ];
   }
 
+  /// O programa acha estas categorias pelo nome para fazer as contas (db.py CATEGORIAS_DO_PROGRAMA).
+  static const _doPrograma = {
+    'Cartão de crédito', 'Transferência entre contas', 'Poupança', 'Provável poupança', 'Outras despesas',
+    'Outras receitas', 'PIX', 'Aplicação', 'Resgate'
+  };
+
+  void _livreParaMudar(String nome) {
+    if (_doPrograma.contains(nome)) {
+      throw ArgumentError('"$nome" é usada pelo programa nas contas: não dá para renomear nem apagar.');
+    }
+  }
+
+  /// "Pet", "PET" e "Pét" são a mesma categoria.
+  Future<void> _nomeLivre(String nome, String tipo, [int? ignorar]) async {
+    for (final l in await db.query('categorias', columns: ['id', 'nome'], where: 'tipo = ?', whereArgs: [tipo])) {
+      if (l['id'] != ignorar && normalizar(l['nome'] as String) == normalizar(nome)) {
+        throw ArgumentError('A categoria "${l['nome']}" já existe.');
+      }
+    }
+  }
+
+  /// id da categoria com esse nome, sem ligar para maiúsculas e acentos (null se não há).
+  Future<int?> acharCategoria(String nome, String tipo) async => (await db.query('categorias',
+          columns: ['id', 'nome'], where: 'tipo = ?', whereArgs: [tipo]))
+      .where((l) => normalizar(l['nome'] as String) == normalizar(nome.trim()))
+      .firstOrNull?['id'] as int?;
+
   Future<int> criarCategoria(String nome, String tipo, {String? icone}) async {
     nome = maiuscula(nome.trim());
     if (nome.isEmpty) throw ArgumentError('Informe o nome da categoria.');
+    await _nomeLivre(nome, tipo);
     try {
       final id = await db.insert('categorias',
           {'nome': nome, 'tipo': tipo, if ((icone ?? '').trim().isNotEmpty) 'icone': icone!.trim()});
@@ -746,15 +1000,48 @@ class Banco {
   Future<void> renomearCategoria(int id, String nome) async {
     nome = maiuscula(nome.trim());
     if (nome.isEmpty) throw ArgumentError('Informe o nome da categoria.');
+    final antes = await db.query('categorias', columns: ['nome', 'tipo'], where: 'id = ?', whereArgs: [id]);
+    if (antes.isNotEmpty && antes.first['nome'] != nome) {
+      _livreParaMudar(antes.first['nome'] as String);
+      await _nomeLivre(nome, antes.first['tipo'] as String, id);
+    }
     try {
       await db.update('categorias', {'nome': nome}, where: 'id = ?', whereArgs: [id]);
     } on DatabaseException {
       throw ArgumentError('A categoria "$nome" já existe.');
     }
+    final antigo = antes.isEmpty ? null : antes.first['nome'] as String;
+    if (antigo != null && antigo != nome) await _renomearOndeGuardaONome(antigo, nome);
     await carregarIcones();
   }
 
+  /// Contas fixas, contas a pagar e o anotado no calendário guardam o nome da categoria (db.py faz o mesmo).
+  Future<void> _renomearOndeGuardaONome(String antigo, String novo) async {
+    final fixas = await config('categorias_fixas');
+    if (fixas != null && fixas.isNotEmpty) {
+      final nomes = (jsonDecode(fixas) as List).cast<String>();
+      if (nomes.contains(antigo)) {
+        await definirCategoriasFixas({for (final n in nomes) n == antigo ? novo : n});
+      }
+    }
+    await db.update('previstos', {'categoria': novo}, where: 'categoria = ?', whereArgs: [antigo]);
+    for (final r in await db.query('config', where: "chave GLOB 'orcmes_*'")) {
+      final p = (r['chave'] as String).split('_');
+      if (p.sublist(3).join('_') != antigo) continue;
+      await db.delete('config', where: 'chave = ?', whereArgs: [r['chave']]);
+      await definirConfig('${p.sublist(0, 3).join('_')}_$novo', r['valor'] as String);
+    }
+    for (final r in await db.query('config', where: "chave GLOB 'pagar_*'")) {
+      final conta = jsonDecode(r['valor'] as String) as Map<String, dynamic>;
+      if (conta['categoria'] == antigo) {
+        await definirConfig(r['chave'] as String, jsonEncode({...conta, 'categoria': novo}));
+      }
+    }
+  }
+
   Future<void> excluirCategoria(int id) async {
+    final atual = await db.query('categorias', columns: ['nome'], where: 'id = ?', whereArgs: [id]);
+    if (atual.isNotEmpty) _livreParaMudar(atual.first['nome'] as String);
     final n = (Sqflite.firstIntValue(
                 await db.rawQuery('SELECT COUNT(*) FROM lancamentos WHERE categoria_id = ?', [id])) ?? 0) +
         (Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM fatura_itens WHERE categoria_id = ?', [id])) ?? 0);
@@ -778,11 +1065,43 @@ class Banco {
   }
 
   Future<void> criarRegra(String padrao, int categoriaId) async {
-    final p = normalizar(padrao);
-    if (p.replaceAll('*', '').length < 2) throw ArgumentError('Escreva pelo menos 2 letras.');
-    await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId},
-        conflictAlgorithm: ConflictAlgorithm.ignore);
+    final p = normalizar(padrao).replaceAll(RegExp(r'\d+'), ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (p.replaceAll('*', '').length < 2) throw ArgumentError('Informe uma palavra com pelo menos 2 letras.');
+    // a regra escrita pela pessoa troca a antiga do mesmo texto e as aprendidas que ela cobre, como no computador
+    await db.delete('regras', where: 'padrao = ?', whereArgs: [p]);
+    for (final r in await db.query('regras', where: 'automatica = 1')) {
+      if (regraCasa(p, r['padrao'] as String)) await db.delete('regras', where: 'id = ?', whereArgs: [r['id']]);
+    }
+    await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId, 'automatica': 0});
   }
+
+  /// Recategoriza os lançamentos importados que casam com uma regra escrita pela pessoa. Devolve quantos mudaram.
+  Future<int> aplicarRegrasFixas() async {
+    final regras = await db.rawQuery('SELECT r.padrao, r.categoria_id, c.tipo FROM regras r '
+        'JOIN categorias c ON c.id = r.categoria_id WHERE r.automatica = 0 ORDER BY LENGTH(r.padrao) DESC');
+    var mudou = 0;
+    for (final l in await db.query('lancamentos', where: "origem IS NOT NULL AND origem != 'manual' AND par_id IS NULL")) {
+      final desc = normalizar(l['descricao'] as String);
+      for (final r in regras) {
+        if (r['tipo'] == l['tipo'] && regraCasa(r['padrao'] as String, desc)) {
+          if (r['categoria_id'] != l['categoria_id']) {
+            await db.update('lancamentos', {'categoria_id': r['categoria_id']}, where: 'id = ?', whereArgs: [l['id']]);
+            mudou++;
+          }
+          break;
+        }
+      }
+    }
+    return mudou;
+  }
+
+  /// Nomes de pessoas dos PIX, para escolher quem também é o titular.
+  Future<List<String>> pessoasDosPix() async => [
+        for (final r in await db.rawQuery(
+            'SELECT DISTINCT pessoa FROM lancamentos WHERE pessoa IS NOT NULL AND pessoa != \'\' ORDER BY pessoa'))
+          if (r['pessoa'] != desconhecido && r['pessoa'] != poupanca && r['pessoa'] != provavelPoupanca)
+            r['pessoa'] as String
+      ];
 
   /// Traz regras de um arquivo (o "Compartilhar" do app, do computador ou preparado para a pessoa):
   /// {"regras": [{padrao, categoria, tipo}], "nomes_internos": [...]}. Cria as categorias que faltam, grava as
@@ -799,8 +1118,7 @@ class Banco {
       if (r is! Map || r['padrao'] == null || r['categoria'] == null) continue;
       final tipo = r['tipo'] == 'entrada' ? 'entrada' : 'saida';
       final nome = maiuscula((r['categoria'] as String).trim());
-      final c = await db.query('categorias', where: 'nome = ? AND tipo = ?', whereArgs: [nome, tipo]);
-      final cid = c.isNotEmpty ? c.first['id'] as int : await criarCategoria(nome, tipo, icone: r['icone'] as String?);
+      final cid = await acharCategoria(nome, tipo) ?? await criarCategoria(nome, tipo, icone: r['icone'] as String?);
       final p = normalizar(r['padrao'] as String);
       if (p.replaceAll('*', '').length < 2) continue;
       await db.delete('regras', where: 'padrao = ?', whereArgs: [p]);
@@ -869,11 +1187,12 @@ class Banco {
   /// A pessoa trocou a categoria de um item: os outros de mesma descrição (números não contam), no extrato e
   /// nas faturas, vão junto. Só mudam os que estavam na categoria antiga ou em "Outras": o que ela classificou
   /// de outro jeito é exceção e fica. Igual ao mudar_iguais do computador.
-  Future<void> mudarIguais(String descricao, String tipo, int de, int para, {bool aprender = true}) async {
+  Future<int> mudarIguais(String descricao, String tipo, int de, int para,
+      {bool aprender = true, bool simular = false}) async {
     String chave(String d) => normalizar(d.replaceAll(RegExp(r'\d+'), ' '));
     const semNome = {desconhecido, poupanca};
     final padrao = chave(descricao);
-    if (de == para || padrao.length < 3 || semNome.contains(classificarForma(descricao).$2)) return;
+    if (de == para || padrao.length < 3 || semNome.contains(classificarForma(descricao).$2)) return 0;
     final antigas = {
       de,
       for (final r in await db.query('categorias', where: "tipo = ? AND nome LIKE 'Outras %'", whereArgs: [tipo]))
@@ -913,6 +1232,7 @@ class Banco {
         }
       }
     }
+    if (simular) return feito.total; // só contar quantos iriam junto
     for (final (tabela, lista) in [('lancamentos', feito.lancamentos), ('fatura_itens', feito.itens)]) {
       for (final (id, _) in lista) {
         await db.update(tabela, {'categoria_id': para}, where: 'id = ?', whereArgs: [id]);
@@ -924,6 +1244,7 @@ class Banco {
       await aprenderRegra(descricao, para);
     }
     if (feito.total > 0) iguaisFeitos.add(feito);
+    return feito.total;
   }
 
   /// Volta os outros para a categoria de antes (fica só o que a pessoa trocou) e a regra também.
@@ -999,7 +1320,9 @@ class Banco {
 
   Future<void> salvarLancamento(Lancamento l) async {
     if (l.descricao.trim().isEmpty) throw ArgumentError('Escreva uma descrição.');
-    if (l.valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
+    if (!l.valor.isFinite || double.parse(l.valor.toStringAsFixed(2)) <= 0) {
+      throw ArgumentError('O valor precisa ser maior que zero.');
+    }
     final (forma, pessoa) = classificarForma(l.descricao);
     final dados = <String, Object?>{
       'data': _iso(l.data),
@@ -1015,7 +1338,11 @@ class Banco {
     if (l.id == null) {
       await db.insert('lancamentos', dados);
     } else {
+      const colunas = ['data', 'descricao', 'valor', 'tipo', 'origem'];
+      final antes = await db.query('lancamentos', columns: colunas, where: 'id = ?', whereArgs: [l.id]);
       await db.update('lancamentos', dados, where: 'id = ?', whereArgs: [l.id]);
+      final depois = await db.query('lancamentos', columns: colunas, where: 'id = ?', whereArgs: [l.id]);
+      if (antes.isNotEmpty && depois.isNotEmpty) await religar(this, antes.first, depois.first);
     }
   }
 
@@ -1028,17 +1355,41 @@ class Banco {
   Future<void> definirFixa(List<int> ids, int? fixa) =>
       db.update('lancamentos', {'fixa': fixa}, where: 'id IN (${ids.join(',')})');
 
-  Future<void> excluirLancamentos(List<int> ids) =>
-      db.rawDelete('DELETE FROM lancamentos WHERE id IN (${List.filled(ids.length, '?').join(',')})', ids);
+  Future<void> excluirLancamentos(List<int> ids) async {
+    if (ids.isEmpty) return;
+    final onde = 'id IN (${List.filled(ids.length, '?').join(',')})';
+    final apagados = await db.query('lancamentos',
+        columns: ['data', 'descricao', 'valor', 'tipo', 'origem'], where: onde, whereArgs: ids);
+    await db.delete('lancamentos', where: onde, whereArgs: ids);
+    await soltarPagos(this, apagados);
+  }
 
-  Future<void> excluirLancamento(int id) => db.delete('lancamentos', where: 'id = ?', whereArgs: [id]);
+  Future<void> excluirLancamento(int id) => excluirLancamentos([id]);
+
+  static String _chaveGasto(String banco, String cartao, String vencimento) => 'gasto_fatura_$banco|$cartao|$vencimento';
+
+  /// Faturas em que a soma das compras não bate com o total lido do arquivo (compra em dobro ou faltando).
+  Future<List<({int id, String cartao, double total, double soma})>> faturasQueNaoFecham() async {
+    final fora = <({int id, String cartao, double total, double soma})>[];
+    for (final l in await db.rawQuery('SELECT f.id, f.banco, f.cartao, f.vencimento, '
+        'ROUND(COALESCE(SUM(i.valor), 0), 2) AS soma FROM faturas f '
+        'LEFT JOIN fatura_itens i ON i.fatura_id = f.id GROUP BY f.id ORDER BY f.vencimento')) {
+      final total = double.tryParse(
+          await config(_chaveGasto(l['banco'] as String, l['cartao'] as String, l['vencimento'] as String)) ?? '');
+      final soma = (l['soma'] as num).toDouble();
+      if (total != null && (total - soma).abs() > 0.01) {
+        fora.add((id: l['id'] as int, cartao: l['cartao'] as String, total: total, soma: soma));
+      }
+    }
+    return fora;
+  }
 
   /// Resumo do mês. Quando há fatura do cartão vencendo no mês, os itens dela entram no lugar do
   /// pagamento "Cartão de crédito" do extrato (assim o gasto aparece por categoria e não conta duas vezes).
   Future<ResumoMes> resumo(int ano, int mes, {int? contaId}) async {
     final lancs = (await lancamentos(ano, mes, contaId: contaId)).where((l) => !l.interna).toList();
     final itens = contaId != null ? <ItemSalvo>[] : await itensFaturasDoMes(ano, mes);
-    final fats = itens.isEmpty ? <FaturaSalva>[] : await faturasQueContam(ano, mes);
+    final daFatura = contaId != null ? <int>{} : await idsDePagamentoDeFatura();
     var ent = 0.0, sai = 0.0;
     final porCat = <String, double>{};
     void somar(String cat, double v) {
@@ -1049,7 +1400,7 @@ class Banco {
     for (final l in lancs) {
       if (l.tipo == 'entrada') {
         ent += l.valor;
-      } else if (!(itens.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats))) {
+      } else if (!daFatura.contains(l.id)) {
         somar(l.categoria, l.valor);
       }
     }
@@ -1224,6 +1575,15 @@ class Banco {
   }
 
   // ---------------------------------------------------------------- contas
+  /// Categorias de contas fixas que a pessoa escolheu (a mesma configuração do programa do PC).
+  Future<Set<String>> categoriasFixas() async {
+    final salvo = await config('categorias_fixas');
+    return salvo == null || salvo.isEmpty ? fixasPadrao : (jsonDecode(salvo) as List).cast<String>().toSet();
+  }
+
+  Future<void> definirCategoriasFixas(Set<String> nomes) =>
+      definirConfig('categorias_fixas', jsonEncode(nomes.toList()..sort()));
+
   Future<List<Conta>> contas() async => [
         for (final l in await db.query('contas', orderBy: 'nome'))
           Conta(
@@ -1273,6 +1633,46 @@ class Banco {
 
   Future<Conferencia?> conferirSaldo(int conta) async => conferir(await config(chaveAncoras(conta)),
       await lancamentosEntre(DateTime(1900), DateTime(2200)), conta);
+
+  /// O app contra os arquivos do extrato de uma conta. Null se a conta ainda não existe.
+  Future<ConferenciaExtrato?> conferirExtrato(List<List<Transacao>> arquivos, int? conta) async {
+    if (conta == null) return null;
+    final importados = {
+      for (final l in await db.rawQuery('SELECT id FROM lancamentos WHERE chave IS NOT NULL')) l['id'] as int
+    };
+    return conferirArquivos(
+        arquivos, await lancamentosEntre(DateTime(1900), DateTime(2200)), importados, conta);
+  }
+
+  /// A conta que já tem pelo menos metade (e no mínimo 3) dos lançamentos do arquivo, por dia e valor: para
+  /// não criar outra conta, e duplicar tudo, quando o arquivo não diz qual é.
+  Future<int?> contaComOsMesmos(List<Transacao> ts) async {
+    if (ts.isEmpty) return null;
+    String chave(DateTime d, double v) => '${_iso(d)}|${v.toStringAsFixed(2)}';
+    final porConta = <int, Map<String, int>>{};
+    for (final l in await db.rawQuery('SELECT conta_id, data, valor, tipo FROM lancamentos '
+        'WHERE conta_id IS NOT NULL AND chave IS NOT NULL')) {
+      final v = (l['valor'] as num).toDouble() * (l['tipo'] == 'entrada' ? 1 : -1);
+      final m = porConta.putIfAbsent(l['conta_id'] as int, () => {});
+      final k = chave(DateTime.parse(l['data'] as String), v);
+      m[k] = (m[k] ?? 0) + 1;
+    }
+    int? melhor;
+    var mais = 0;
+    for (final e in porConta.entries) {
+      final livres = {...e.value};
+      var achados = 0;
+      for (final t in ts) {
+        final k = chave(t.data, t.valor);
+        if ((livres[k] ?? 0) > 0) {
+          livres[k] = livres[k]! - 1;
+          achados++;
+        }
+      }
+      if (achados > mais) (mais, melhor) = (achados, e.key);
+    }
+    return mais >= 3 && mais * 2 >= ts.length ? melhor : null;
+  }
 
   /// Exclui a conta; os lançamentos dela ficam, só sem conta.
   Future<void> excluirConta(int id) async {
@@ -1460,8 +1860,8 @@ class Banco {
   /// Grava os lançamentos importados (os que já existem são pulados). Devolve quantos entraram.
   /// {posição: lançamento feito à mão que parece ser o mesmo}: mesmo tipo e valor, até 3 dias de diferença, sem
   /// conta ou na mesma conta. Cada lançamento à mão casa com uma transação só (a mais perto).
-  Future<Map<int, ({int id, DateTime data, String descricao})>> parecidosManuais(
-      List<(int, Transacao)> transacoes, int? contaId) async {
+  Future<Map<int, ({int id, DateTime data, String descricao, int categoriaId})>> parecidosManuais(
+      List<(int, Transacao)> transacoes, int? contaId, {bool qualquerConta = false}) async {
     final manuais = await db.query('lancamentos', where: "chave IS NULL AND (origem IS NULL OR origem = 'manual')");
     final pares = <(int, int, int, Map<String, Object?>)>[];
     for (final (i, t) in transacoes) {
@@ -1474,17 +1874,18 @@ class Banco {
         if (m['tipo'] == t.tipo &&
             ((m['valor'] as num).toDouble() - t.valor.abs()).abs() < 0.005 &&
             longe <= 3 &&
-            (m['conta_id'] == null || m['conta_id'] == contaId)) {
+            (qualquerConta || m['conta_id'] == null || m['conta_id'] == contaId)) {
           pares.add((longe, i, m['id'] as int, m));
         }
       }
     }
     pares.sort((a, b) => a.$1 != b.$1 ? a.$1 - b.$1 : (a.$2 != b.$2 ? a.$2 - b.$2 : a.$3 - b.$3));
-    final out = <int, ({int id, DateTime data, String descricao})>{};
+    final out = <int, ({int id, DateTime data, String descricao, int categoriaId})>{};
     final usados = <int>{};
     for (final (_, i, id, m) in pares) {
       if (!out.containsKey(i) && usados.add(id)) {
-        out[i] = (id: id, data: DateTime.parse(m['data'] as String), descricao: m['descricao'] as String);
+        out[i] = (id: id, data: DateTime.parse(m['data'] as String), descricao: m['descricao'] as String,
+            categoriaId: m['categoria_id'] as int);
       }
     }
     return out;
@@ -1552,8 +1953,12 @@ class Banco {
       .isNotEmpty;
 
   /// Grava a fatura (substitui a mesma fatura importada antes). [categorias] = categoria de cada item.
-  Future<void> salvarFatura(Fatura f, List<int> categorias) async {
+  Future<void> salvarFatura(Fatura f, List<int> categorias, {List<int> substituir = const []}) async {
     await db.transaction((tx) async {
+      for (final velha in substituir) {
+        await tx.delete('fatura_itens', where: 'fatura_id = ?', whereArgs: [velha]);
+        await tx.delete('faturas', where: 'id = ?', whereArgs: [velha]);
+      }
       final onde = 'banco = ? AND cartao = ? AND vencimento = ?';
       final args = [f.banco, f.cartao, _iso(f.vencimento)];
       await tx.rawDelete('DELETE FROM fatura_itens WHERE fatura_id IN (SELECT id FROM faturas WHERE $onde)', args);
@@ -1577,39 +1982,191 @@ class Banco {
           'categoria_id': categorias[i],
         });
       }
+      // o gasto lido do arquivo, para apontar depois se as compras deixarem de somar isso
+      await tx.insert('config', {'chave': _chaveGasto(f.banco, f.cartao, _iso(f.vencimento)), 'valor': '${f.totalLancamentos}'},
+          conflictAlgorithm: ConflictAlgorithm.replace);
     });
   }
+
+  // ---------------------------------------------------------------- antes de contar em dobro
+  Future<List<(FaturaSalva, List<(DateTime, double, String)>)>> _faturasComItens() async => [
+        for (final f in await faturas())
+          (f, [for (final i in await itensFatura(f.id)) (i.data, i.valor, i.parcela)])
+      ];
+
+  /// Faturas guardadas que parecem ser esta mesma, com outro final de cartão ou vencimento. A de mesmo banco,
+  /// final e vencimento não entra: essa já é substituída sozinha.
+  Future<List<FaturaSalva>> faturasParecidas(Fatura f) async {
+    final novos = [for (final i in f.itens) (i.data, i.valor, i.parcela)];
+    return [
+      for (final (g, itens) in await _faturasComItens())
+        if (!(g.banco == f.banco && g.cartao == f.cartao && g.vencimento == f.vencimento) && mesmaFatura(novos, itens)) g
+    ];
+  }
+
+  /// Pares de faturas guardadas quase iguais, para a pessoa conferir.
+  Future<List<(FaturaSalva, FaturaSalva)>> faturasRepetidas() async {
+    final ok = (await _listaConfig('faturas_ok')).toSet();
+    final todas = await _faturasComItens();
+    return [
+      for (var i = 0; i < todas.length; i++)
+        for (var j = i + 1; j < todas.length; j++)
+          if (!(ok.contains('${todas[i].$1.id}') && ok.contains('${todas[j].$1.id}')) &&
+              mesmaFatura(todas[i].$2, todas[j].$2))
+            (todas[i].$1, todas[j].$1)
+    ];
+  }
+
+  Future<void> naoSaoFaturasRepetidas(List<int> ids) async {
+    final ja = (await _listaConfig('faturas_ok')).toSet()..addAll([for (final i in ids) '$i']);
+    await definirConfig('faturas_ok', jsonEncode(ja.toList()));
+  }
+
+  /// {posição do item: lançamento anotado à mão que parece ser a mesma compra}.
+  Future<Map<int, ({int id, DateTime data, String descricao, int categoriaId})>> anotadosNaFatura(
+          List<ItemFatura> itens) =>
+      parecidosManuais([
+        for (var i = 0; i < itens.length; i++)
+          if (itens[i].valor > 0) (i, Transacao(itens[i].data, itens[i].descricao, -itens[i].valor))
+      ], null, qualquerConta: true);
+
+  /// O que já veio de um extrato ou fatura com o mesmo valor, até 3 dias de diferença: para avisar antes de
+  /// anotar à mão a mesma compra.
+  Future<List<({DateTime data, String descricao, double valor, String onde})>> jaLancado(
+      DateTime data, double valor, String tipo) async {
+    final args = [
+      _iso(DateTime(data.year, data.month, data.day - 3)),
+      _iso(DateTime(data.year, data.month, data.day + 3)),
+      valor.abs()
+    ];
+    const onde = 'data BETWEEN ? AND ? AND ABS(valor - ?) < 0.005';
+    final linhas = [
+      for (final r in await db.query('lancamentos',
+          where: 'chave IS NOT NULL AND $onde AND tipo = ?', whereArgs: [...args, tipo]))
+        (data: DateTime.parse(r['data'] as String), descricao: r['descricao'] as String,
+            valor: (r['valor'] as num).toDouble(), onde: 'extrato'),
+      if (tipo == 'saida')
+        for (final r in await db.query('fatura_itens', where: onde, whereArgs: args))
+          (data: DateTime.parse(r['data'] as String), descricao: r['descricao'] as String,
+              valor: (r['valor'] as num).toDouble(), onde: 'fatura'),
+    ];
+    int longe(DateTime d) => d.difference(data).inDays.abs();
+    return linhas..sort((a, b) => longe(a.data) - longe(b.data));
+  }
+
+  /// A pessoa disse que o anotado não é a conta que se repete: as duas voltam a contar.
+  Future<void> separarPrevisto(int id) async {
+    final p = (await previstos()).where((p) => p.id == id).firstOrNull;
+    if (p != null) await definirConfig(_chaveSeparado(p.data, p.tipo, p.valor, p.descricao), '1');
+  }
+
+  String _chaveSeparado(DateTime data, String tipo, double valor, String descricao) =>
+      'separado_${_iso(data)}_${tipo}_${valor.toStringAsFixed(2)}_$descricao';
 
   Future<List<FaturaSalva>> faturas({int? ano, int? mes}) async {
     final where = ano == null ? null : 'vencimento >= ? AND vencimento < ?';
     final args = ano == null ? null : [_iso(DateTime(ano, mes!, 1)), _iso(DateTime(ano, mes + 1, 1))];
-    final l = await db.query('faturas', where: where, whereArgs: args, orderBy: 'vencimento DESC, banco, cartao');
+    final l = await db.query('faturas',
+        columns: ['*', '(SELECT SUM(valor) FROM fatura_itens i WHERE i.fatura_id = faturas.id) AS gasto'],
+        where: where, whereArgs: args, orderBy: 'vencimento DESC, banco, cartao');
     return [
       for (final r in l)
         FaturaSalva(r['id'] as int, r['banco'] as String, r['cartao'] as String,
-            DateTime.parse(r['vencimento'] as String), (r['total'] as num).toDouble())
+            DateTime.parse(r['vencimento'] as String), (r['total'] as num).toDouble(),
+            gasto: (r['gasto'] as num?)?.toDouble() ?? 0, emissao: DateTime.tryParse(r['emissao'] as String? ?? ''))
     ];
   }
 
   Future<List<ItemSalvo>> itensFatura(int faturaId) => _itens('i.fatura_id = ?', [faturaId]);
 
-  /// Faturas que entram nas contas deste mês: as pagas nele (pelo extrato) e, sem pagamento, as que vencem nele.
+  /// Faturas cujas compras entram neste mês (contaEm): as que vencem nele, como no app do banco, e as pagas nele
+  /// antes do mês do vencimento.
   Future<List<FaturaSalva>> faturasQueContam(int ano, int mes) async {
-    final todas = await faturas();
-    if (todas.isEmpty) return todas;
-    final pagos = await db.rawQuery('SELECT l.data, l.valor, l.descricao FROM lancamentos l '
-        "JOIN categorias c ON c.id = l.categoria_id WHERE l.tipo = 'saida' AND c.nome = 'Cartão de crédito'");
-    final somas = {
-      for (final r in await db.rawQuery('SELECT fatura_id, SUM(valor) AS s FROM fatura_itens GROUP BY fatura_id'))
-        r['fatura_id'] as int: (r['s'] as num).toDouble()
+    final (todas, datas) = await _faturasEPagamentos();
+    return [
+      for (final f in todas)
+        if (contaEm(f.vencimento, datas[f.id]) case final d when d.year == ano && d.month == mes) f
+    ];
+  }
+
+  /// Faturas que vencem neste mês mas já contaram num mês anterior: {id: dia do pagamento}.
+  Future<Map<int, DateTime>> pagasAntes(int ano, int mes) async {
+    final (todas, datas) = await _faturasEPagamentos();
+    return {
+      for (final f in todas)
+        if (f.vencimento.year == ano && f.vencimento.month == mes && contaEm(f.vencimento, datas[f.id]) != f.vencimento)
+          f.id: datas[f.id]!
     };
-    final datas = datasDePagamento(todas, somas: somas, [
-      for (final r in pagos) (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble(), r['descricao'] as String)
-    ]);
+  }
+
+  /// O quadro "Fatura do cartão" do Início: (fatura, quanto foi gasto nela, situação, conta neste mês?). São as que
+  /// vencem no mês e as que vencem depois mas foram pagas nele. O valor é o das compras: o boleto pode ser zero.
+  Future<List<(FaturaSalva, double, String, bool)>> quadroDaFatura(int ano, int mes) async {
+    final (todas, datas) = await _faturasEPagamentos();
+    final r = <(FaturaSalva, double, String, bool)>[];
+    for (final f in todas) {
+      final pago = datas[f.id];
+      final conta = contaEm(f.vencimento, pago);
+      final vence = f.vencimento.year == ano && f.vencimento.month == mes;
+      final contaAqui = conta.year == ano && conta.month == mes;
+      if (!vence && !contaAqui) continue;
+      final gasto = (await itensFatura(f.id)).fold(0.0, (a, i) => a + i.valor);
+      final situacao = '${pago == null ? 'Sem pagamento no extrato' : '✓ Paga em ${dataCurta(pago)}'} · '
+          '${contaAqui ? 'conta neste mês' : 'contou em ${meses[conta.month - 1].toLowerCase()}'}';
+      r.add((f, gasto, situacao, contaAqui));
+    }
+    return r..sort((a, b) => a.$1.vencimento.compareTo(b.$1.vencimento));
+  }
+
+  /// As faturas do mês como o mês futuro as recebe (nome, vencimento, valor). A já paga num mês anterior entra
+  /// zerada: não vira linha, mas segura o pagamento de costume.
+  Future<List<(String, DateTime, double)>> faturasPrevistas(int ano, int mes) async {
+    final antes = await pagasAntes(ano, mes);
+    return [
+      for (final f in await faturas(ano: ano, mes: mes))
+        (
+          'Fatura ${f.nome}',
+          f.vencimento,
+          antes.containsKey(f.id) ? 0.0 : (await itensFatura(f.id)).fold<double>(0, (a, i) => a + i.valor)
+        )
+    ];
+  }
+
+  /// Faturas cujo pagamento está no extrato deste mês (sem pagamento ainda, as que vencem nele): é daqui que o
+  /// lançamento "Cartão de crédito" sai, para não contar em dobro com as compras.
+  Future<List<FaturaSalva>> faturasPagas(int ano, int mes) async {
+    final (todas, datas) = await _faturasEPagamentos();
     return [
       for (final f in todas)
         if ((datas[f.id] ?? f.vencimento) case final d when d.year == ano && d.month == mes) f
     ];
+  }
+
+  Future<(List<FaturaSalva>, Map<int, DateTime>)> _faturasEPagamentos() async {
+    final (todas, pagos, _) = await _pagamentosNoExtrato();
+    return (todas, _datasDosCasados(casarPagamentos(todas, pagos), pagos));
+  }
+
+  /// Os lançamentos que são pagamento de fatura importada, olhando o extrato inteiro (saem das somas).
+  Future<Set<int>> idsDePagamentoDeFatura() async {
+    final (todas, pagos, ids) = await _pagamentosNoExtrato();
+    return {for (final n in casarPagamentos(todas, pagos).keys) ids[n]};
+  }
+
+  Future<(List<FaturaSalva>, List<(DateTime, double, String)>, List<int>)> _pagamentosNoExtrato() async {
+    final todas = await faturas();
+    if (todas.isEmpty) return (todas, <(DateTime, double, String)>[], <int>[]);
+    final linhas = await db.rawQuery('SELECT l.id, l.data, l.valor, l.descricao FROM lancamentos l '
+        "JOIN categorias c ON c.id = l.categoria_id WHERE l.tipo = 'saida' AND c.nome = 'Cartão de crédito' "
+        'AND c.interna = 0 ORDER BY l.data DESC, l.id DESC');
+    return (
+      todas,
+      [
+        for (final r in linhas)
+          (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble(), r['descricao'] as String)
+      ],
+      [for (final r in linhas) r['id'] as int]
+    );
   }
 
   Future<List<ItemSalvo>> itensFaturasDoMes(int ano, int mes) async {
@@ -1625,7 +2182,8 @@ class Banco {
     return [
       for (final r in l)
         ItemSalvo(r['id'] as int, DateTime.parse(r['data'] as String), r['descricao'] as String,
-            r['parcela'] as String, (r['valor'] as num).toDouble(), r['categoria_id'] as int, r['categoria'] as String)
+            r['parcela'] as String, (r['valor'] as num).toDouble(), r['categoria_id'] as int, r['categoria'] as String,
+            exterior: r['internacional'] == 1)
     ];
   }
 
@@ -1654,27 +2212,115 @@ class Banco {
   // ---------------------------------------------------------------- orçamento
   Future<List<LinhaOrcamento>> orcamento(int ano, int mes) async {
     final cats = await categorias('saida');
-    final orc = {
-      for (final r in await db.query('orcamento')) r['categoria_id'] as int: (r['valor'] as num).toDouble()
-    };
+    final orc = await valoresDoOrcamento(_mesTxt(ano, mes));
     final gasto = (await resumo(ano, mes)).saidasPorCategoria;
     return [for (final c in cats) LinhaOrcamento(c, orc[c.id], gasto[c.nome] ?? 0)];
   }
 
-  Future<void> definirOrcamento(int categoriaId, double? valor) async {
-    if (valor == null || valor <= 0) {
-      await db.delete('orcamento', where: 'categoria_id = ?', whereArgs: [categoriaId]);
-    } else {
-      await db.insert('orcamento', {'categoria_id': categoriaId, 'valor': valor},
-          conflictAlgorithm: ConflictAlgorithm.replace);
+  static String _mesTxt(int ano, int mes) => '$ano-${'$mes'.padLeft(2, '0')}';
+
+  Future<Map<int, double>> _orcamentoBase() async =>
+      {for (final r in await db.query('orcamento')) r['categoria_id'] as int: (r['valor'] as num).toDouble()};
+
+  /// Mudanças por mês (orcamento.py): orcmes_AAAA-MM_d_Nome = deste mês em diante; _s_ = só neste mês.
+  Future<Map<String, Map<(String, String), double>>> _mudancasDoOrcamento() async {
+    final r = <String, Map<(String, String), double>>{};
+    for (final l in await db.query('config', where: "chave GLOB 'orcmes_*'")) {
+      final p = (l['chave'] as String).split('_');
+      (r[p.sublist(3).join('_')] ??= {})[(p[1], p[2])] = double.tryParse(l['valor'] as String) ?? 0;
     }
-    await db.insert('orcamento_historico', {'categoria_id': categoriaId, 'valor': valor ?? 0});
+    return r;
+  }
+
+  /// {categoria: valor} que vale no mês "AAAA-MM".
+  Future<Map<int, double>> valoresDoOrcamento(String mes) async {
+    final valores = await _orcamentoBase();
+    final ids = {for (final c in await categorias('saida')) c.nome: c.id};
+    for (final e in (await _mudancasDoOrcamento()).entries) {
+      final id = ids[e.key];
+      if (id == null) continue;
+      final desde = [for (final (m, t) in e.value.keys) if (t == 'd' && m.compareTo(mes) <= 0) m]..sort();
+      if (desde.isNotEmpty) valores[id] = e.value[(desde.last, 'd')]!;
+      final so = e.value[(mes, 's')];
+      if (so != null) valores[id] = so;
+    }
+    return valores..removeWhere((_, v) => v <= 0);
+  }
+
+  /// Sem [ano] e [mes], muda o valor de base (todos os meses). Com eles, vale do mês em diante, ou só nele:
+  /// os meses anteriores continuam como estavam. Vazio ou 0 retira.
+  Future<void> definirOrcamento(int categoriaId, double? valor,
+      {int? ano, int? mes, bool soEste = false}) async {
+    final v = valor == null || valor <= 0 ? 0.0 : double.parse(valor.toStringAsFixed(2));
+    Future<void> base() async {
+      if (v == 0) {
+        await db.delete('orcamento', where: 'categoria_id = ?', whereArgs: [categoriaId]);
+      } else {
+        await db.insert('orcamento', {'categoria_id': categoriaId, 'valor': v},
+            conflictAlgorithm: ConflictAlgorithm.replace);
+      }
+    }
+
+    if (ano == null || mes == null) {
+      await base();
+    } else {
+      final quando = _mesTxt(ano, mes);
+      // salvar o mesmo valor "em diante" não apaga o que foi combinado para os meses seguintes
+      if (!soEste && v == ((await valoresDoOrcamento(quando))[categoriaId] ?? 0)) return;
+      final nome = (await db.query('categorias', where: 'id = ?', whereArgs: [categoriaId])).first['nome'] as String;
+      final mud = (await _mudancasDoOrcamento())[nome] ?? const {};
+      if (mud.isEmpty && !soEste && !(await _orcamentoBase()).containsKey(categoriaId)) {
+        await base(); // o primeiro valor da categoria serve para todos os meses
+      } else {
+        if (!soEste) {
+          for (final (m, t) in mud.keys) {
+            if ((t == 'd' && m.compareTo(quando) > 0) || (t == 's' && m == quando)) {
+              await db.delete('config', where: 'chave = ?', whereArgs: ['orcmes_${m}_${t}_$nome']);
+            }
+          }
+        }
+        await definirConfig('orcmes_${quando}_${soEste ? 's' : 'd'}_$nome', '$v');
+      }
+    }
+    await db.insert('orcamento_historico', {'categoria_id': categoriaId, 'valor': v});
+  }
+
+  /// Os gastos do mês como o orçamento soma: sem o pagamento da fatura, com as compras dela.
+  Future<List<GastoDoMes>> gastosDoMes(int ano, int mes) async {
+    final pagos = await idsDePagamentoDeFatura();
+    final manuais = {
+      for (final r in await db.query('lancamentos', columns: ['id'], where: "origem IS NULL OR origem = 'manual'"))
+        r['id'] as int
+    };
+    return [
+      for (final l in await lancamentos(ano, mes))
+        if (l.tipo == 'saida' && !l.interna && !pagos.contains(l.id))
+          GastoDoMes(l.id!, false, l.data, l.descricao, l.valor, l.categoriaId, l.categoria,
+              manuais.contains(l.id) ? 'À mão' : 'Extrato'),
+      for (final i in await itensFaturasDoMes(ano, mes))
+        GastoDoMes(i.id, true, i.data, i.descricao, i.valor, i.categoriaId, i.categoria, 'Cartão'),
+    ];
   }
 
   Future<List<(DateTime, double)>> historicoOrcamento(int categoriaId) async {
     final l = await db.query('orcamento_historico',
         where: 'categoria_id = ?', whereArgs: [categoriaId], orderBy: 'id DESC', limit: 20);
     return [for (final r in l) (DateTime.parse(r['quando'] as String), (r['valor'] as num).toDouble())];
+  }
+
+  /// Todas as alterações do orçamento, da mais nova para a mais antiga, com o valor de antes (0 = sem limite).
+  Future<List<({DateTime quando, String categoria, double antes, double depois})>> historicoDoOrcamento() async {
+    final l = await db.rawQuery('SELECT h.quando, h.valor, h.categoria_id, c.nome FROM orcamento_historico h '
+        'JOIN categorias c ON c.id = h.categoria_id ORDER BY h.id');
+    final ultimo = <int, double>{};
+    final r = <({DateTime quando, String categoria, double antes, double depois})>[];
+    for (final x in l) {
+      final id = x['categoria_id'] as int, v = (x['valor'] as num).toDouble();
+      r.add((quando: DateTime.parse(x['quando'] as String), categoria: x['nome'] as String, antes: ultimo[id] ?? 0,
+          depois: v));
+      ultimo[id] = v;
+    }
+    return r.reversed.toList();
   }
 
   /// Média de gasto por categoria nos 3 meses antes de (ano, mes): sugestão de orçamento.
@@ -1788,9 +2434,26 @@ class Banco {
     return r;
   }
 
+  /// Transferências para a poupança desde [desde] (para o gráfico da meta).
+  Future<List<(DateTime, double)>> transferenciasParaPoupanca(DateTime? desde) async {
+    final l = await db.rawQuery(
+        "SELECT l.data, l.valor FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id "
+        "WHERE l.tipo = 'saida' AND c.nome IN ('Poupança', 'Provável poupança') AND l.data >= ? ORDER BY l.data",
+        [desde == null ? '0000-00-00' : _iso(desde)]);
+    return [for (final r in l) (DateTime.parse(r['data'] as String), (r['valor'] as num).toDouble())];
+  }
+
   Future<void> salvarMeta(Meta m) async {
     if (m.nome.trim().isEmpty) throw ArgumentError('Dê um nome para a meta.');
     if (m.alvo <= 0) throw ArgumentError('O valor da meta precisa ser maior que zero.');
+    // só ao criar ou trocar o nome: repetidas que já existiam continuam podendo ser mexidas
+    final outras = await db.query('metas', columns: ['id', 'nome']);
+    final mesmoDeAntes = outras.any((r) => r['id'] == m.id && normalizar(r['nome'] as String) == normalizar(m.nome.trim()));
+    for (final r in mesmoDeAntes ? const <Map<String, Object?>>[] : outras) {
+      if (r['id'] != m.id && normalizar(r['nome'] as String) == normalizar(m.nome.trim())) {
+        throw ArgumentError("A meta '${r['nome']}' já existe. Escolha outro nome.");
+      }
+    }
     final dados = {
       'nome': m.nome.trim(),
       'alvo': m.alvo,
@@ -1810,18 +2473,23 @@ class Banco {
 
   // ---------------------------------------------------------------- calculadora
   Future<List<ItemCalculadora>> calculadora() async {
-    final l = await db.query('calculadora', orderBy: 'id');
+    final l = await db.query('calculadora', orderBy: 'tipo, dia IS NULL, dia, id');
     return [
       for (final r in l)
         ItemCalculadora(
-            id: r['id'] as int, tipo: r['tipo'] as String, nome: r['nome'] as String, valor: (r['valor'] as num).toDouble())
+            id: r['id'] as int,
+            tipo: r['tipo'] as String,
+            nome: r['nome'] as String,
+            valor: (r['valor'] as num).toDouble(),
+            dia: r['dia'] as int?,
+            grupo: r['grupo'] as String?)
     ];
   }
 
   Future<void> salvarItemCalculadora(ItemCalculadora i) async {
     if (i.nome.trim().isEmpty) throw ArgumentError('Escreva um nome.');
     if (i.valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
-    final dados = {'tipo': i.tipo, 'nome': i.nome.trim(), 'valor': i.valor};
+    final dados = {'tipo': i.tipo, 'nome': i.nome.trim(), 'valor': i.valor, 'dia': i.dia, 'grupo': i.grupo};
     if (i.id == null) {
       await db.insert('calculadora', dados);
     } else {

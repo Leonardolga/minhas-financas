@@ -9,6 +9,10 @@ import 'package:sqflite_common/sqlite_api.dart';
 import 'copia.dart';
 import 'formato.dart';
 import 'importador.dart';
+import 'repetidos.dart' show mesmoNome;
+
+/// Como o normalizar do importador.py (tira os números): a chave precisa ser igual nos dois programas.
+String _norm(String s) => normalizar(s.replaceAll(RegExp(r'\d+'), ' '));
 
 const versaoArquivo = 100; // alto de propósito: o "Restaurar" recusa este arquivo
 const _ordem = [
@@ -152,7 +156,7 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
     final f = fats[r['fatura_id']]!.$1;
     final valor = _n(r['valor']), parcela = _s(r['parcela']);
     itens.add((
-      [f, r['data'], normalizar(r['descricao'] as String), valor, parcela],
+      [f, r['data'], _norm(r['descricao'] as String), valor, parcela],
       {
         'fatura': f,
         'data': r['data'],
@@ -173,7 +177,7 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
     final conta = contas[r['conta_id']] ?? '';
     final valor = _n(r['valor']);
     ls.add((
-      [r['data'], normalizar(r['descricao'] as String), valor, r['tipo'], conta],
+      [r['data'], _norm(r['descricao'] as String), valor, r['tipo'], conta],
       {
         'data': r['data'],
         'descricao': r['descricao'],
@@ -203,7 +207,7 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
     final conta = contas[r['conta_id']] ?? '';
     final valor = _n(r['valor']);
     prevs.add((
-      [r['data'], normalizar(r['descricao'] as String), valor, r['tipo'], conta],
+      [r['data'], _norm(r['descricao'] as String), valor, r['tipo'], conta],
       {
         'data': r['data'],
         'descricao': r['descricao'],
@@ -241,14 +245,21 @@ Future<_Local> _lerLocal(DatabaseExecutor db) async {
     for (final r in await db.query('calculadora'))
       (
         [r['tipo'], r['nome']],
-        {'tipo': r['tipo'], 'nome': r['nome'], 'valor': _n(r['valor'])},
+        {
+          'tipo': r['tipo'], 'nome': r['nome'], 'valor': _n(r['valor']),
+          // dia e grupo só vão quando preenchidos: arquivos antigos, sem eles, continuam iguais
+          if (r['dia'] != null) 'dia': r['dia'],
+          if (r['grupo'] != null) 'grupo': r['grupo'],
+        },
         r['id'] as int
       )
   ]);
 
   final conf = <(String, Map<String, Object?>, int)>[];
   for (final r in await db.rawQuery('SELECT rowid AS linha, chave, valor FROM config WHERE chave IN '
-      "('nomes_internos', 'categorias_fixas') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*'")) {
+      "('nomes_internos', 'categorias_fixas', 'nomes_juntos', 'nomes_diferentes', 'nomes_sozinhos') OR chave GLOB 'falta_*' OR chave GLOB 'ancoras_*' "
+      "OR chave GLOB 'pagar_*' OR chave GLOB 'pago_*' OR chave GLOB 'pagnao_*' "
+      "OR chave GLOB 'pagmes_*' OR chave GLOB 'pagdaqui_*' OR chave GLOB 'prevmud_*' OR chave GLOB 'separado_*' OR chave GLOB 'orcmes_*'")) {
     var chave = r['chave'] as String;
     if (chave.startsWith('ancoras_')) {
       // o id da conta muda de um aparelho para o outro: vai o nome
@@ -271,6 +282,43 @@ Future<Horas> _horas(DatabaseExecutor db, _Local s) async {
           if (h['${t == 'itens' ? 'fatura_itens' : t}|${e.value}'] case final String q) e.key: q
       }
   };
+}
+
+const _semCategoria = {'Outras despesas', 'Outras receitas', 'PIX'};
+
+/// A mesma compra importada nos dois aparelhos com o nome escrito diferente viraria duas: a do arquivo passa
+/// a ter a chave da daqui (igual ao mesmas_compras do sincronia.py).
+(Doc, Doc, Horas) mesmasCompras(Doc base, Doc local, Doc remoto, Horas qRemoto) {
+  final b = {...?base['lancamentos']}, l = local['lancamentos'] ?? {};
+  final r = {...?remoto['lancamentos']}, q = {...?qRemoto['lancamentos']};
+  String onde(dynamic v) => '${v['data']}|${v['valor']}|${v['tipo']}|${v['conta']}';
+  bool importado(dynamic v) => v['importado'] == 1 || v['importado'] == true;
+  final livres = <String, List<String>>{};
+  for (final c in l.keys.where((c) => !r.containsKey(c) && !b.containsKey(c)).toList()..sort()) {
+    if (importado(l[c])) livres.putIfAbsent(onde(l[c]), () => []).add(c);
+  }
+  final novoNome = <String, String>{};
+  for (final c in r.keys.where((c) => !l.containsKey(c) && !b.containsKey(c)).toList()..sort()) {
+    final iguais = livres[onde(r[c])];
+    final i = iguais?.indexWhere((x) => mesmoNome(l[x]!['descricao'] as String, r[c]!['descricao'] as String)) ?? -1;
+    if (!importado(r[c]) || i < 0) continue;
+    final par = iguais!.removeAt(i);
+    novoNome[c] = par;
+    final v = r.remove(c)!;
+    q.remove(c);
+    final daqui = l[par]!;
+    if (_semCategoria.contains((daqui['categoria'] as List)[1]) &&
+        !_semCategoria.contains((v['categoria'] as List)[1])) {
+      b[par] = daqui; // só a categoria de lá mudou: ela vale
+      r[par] = {...daqui, 'categoria': v['categoria']};
+    } else {
+      r[par] = daqui;
+    }
+  }
+  for (final c in r.keys.toList()) {
+    if (novoNome[r[c]!['par']] case final String par) r[c] = {...r[c]!, 'par': par};
+  }
+  return ({...base, 'lancamentos': b}, {...remoto, 'lancamentos': r}, {...qRemoto, 'lancamentos': q});
 }
 
 /// Junta as duas versões em relação à base. Devolve (documento, quando).
@@ -298,7 +346,10 @@ Future<Horas> _horas(DatabaseExecutor db, _Local s) async {
                           ? (vl, a)
                           : (vr, z);
       if (v != null) {
-        doc[t]![c] = v;
+        // veio do extrato em um dos aparelhos: continua sendo do extrato (senão fica indo e voltando)
+        final doExtrato = t == 'lancamentos' &&
+            [vl, vr].any((x) => x != null && (x['importado'] == 1 || x['importado'] == true));
+        doc[t]![c] = doExtrato ? {...v, 'importado': 1} : v;
         if (q.isNotEmpty) quando[t]![c] = q;
       }
     }
@@ -317,12 +368,12 @@ Future<void> _unirContas(DatabaseExecutor db, Doc base, Doc remoto) async {
   final deles = [for (final n in la.keys) if (!ja.contains(n) && !daqui.containsKey(n)) n];
   if (minhas.isEmpty || deles.isEmpty) return;
   String marca(Object? data, Object? descricao, Object? valor, Object? tipo) =>
-      '$data|${normalizar(descricao as String)}|${(valor as num).toDouble().toStringAsFixed(2)}|$tipo';
+      '$data|${_norm(descricao as String)}|${(valor as num).toDouble().toStringAsFixed(2)}|$tipo';
 
   Future<bool> mesma(String a, String b) async {
-    if (normalizar(a) == normalizar(b)) return true;
+    if (_norm(a) == _norm(b)) return true;
     final x = daqui[a]!, y = la[b]!;
-    final bancoX = normalizar(x['banco'] as String? ?? ''), bancoY = normalizar(y['banco'] as String? ?? '');
+    final bancoX = _norm(x['banco'] as String? ?? ''), bancoY = _norm(y['banco'] as String? ?? '');
     final numX = x['numero'] as String? ?? '', numY = y['numero'] as String? ?? '';
     if (bancoX.isEmpty || bancoX != bancoY || (numX.isNotEmpty && numY.isNotEmpty && numX != numY)) return false;
     if (numX.isNotEmpty && numY.isNotEmpty) return true;
@@ -449,13 +500,19 @@ Future<void> _aplicar(DatabaseExecutor db, _Local antes, Doc depois) async {
       'fixa': v['fixa'],
       'origem': v['origem'],
     };
-    if (linhas['lancamentos']![c] == null && v['importado'] == 1) {
+    final era = antes.doc['lancamentos']![c]?['importado'];
+    if (v['importado'] == 1 && (linhas['lancamentos']![c] == null || era != 1)) {
       // a chave de importação usa o número da conta neste aparelho: calcula de novo
       final valor = (v['valor'] as num).toDouble();
       final t = Transacao(
           DateTime.parse(v['data'] as String), v['descricao'] as String, v['tipo'] == 'entrada' ? valor : -valor);
-      final nova = chavesImportacao(List.filled((chave(c).last as int) + 1, t), contaId).last;
-      if ((await db.query('lancamentos', where: 'chave = ?', whereArgs: [nova])).isEmpty) colunas['chave'] = nova;
+      final n = chave(c).last as int;
+      for (final nova in chavesImportacao(List.filled(n + 20, t), contaId).skip(n)) {
+        if ((await db.query('lancamentos', where: 'chave = ?', whereArgs: [nova])).isEmpty) {
+          colunas['chave'] = nova;
+          break;
+        }
+      }
     }
     await gravar('lancamentos', 'lancamentos', c, colunas);
   }
@@ -493,7 +550,7 @@ Future<void> _aplicar(DatabaseExecutor db, _Local antes, Doc depois) async {
     });
   }
   for (final (c, v) in mudados('calculadora')) {
-    await gravar('calculadora', 'calculadora', c, {'tipo': v['tipo'], 'nome': v['nome'], 'valor': v['valor']});
+    await gravar('calculadora', 'calculadora', c, {'tipo': v['tipo'], 'nome': v['nome'], 'valor': v['valor'], 'dia': v['dia'], 'grupo': v['grupo']});
   }
   for (final (_, v) in mudados('config')) {
     var nome = v['chave'] as String;
@@ -591,6 +648,33 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     if (remoto != null && guardado['id'] == id) {
       base = bases.reversed.where((x) => descende == null || descende.contains(x['rev'])).firstOrNull ?? {};
     }
+    final conf = (base['dados'] as Map?)?['config'] as Map?;
+    if (remoto != null && remoto['contas_a_pagar'] == null && conf != null) {
+      // quem gravou o arquivo não conhece Contas a pagar: faltar lá não quer dizer que foi apagado
+      base = {
+        ...base,
+        'dados': {
+          ...base['dados'] as Map,
+          'config': {
+            for (final e in conf.entries)
+              if (!RegExp(r'^(pagar|pago|pagnao)_').hasMatch((e.value as Map)['chave'] as String)) e.key: e.value
+          }
+        }
+      };
+    }
+    final conf2 = (base['dados'] as Map?)?['config'] as Map?;
+    if (remoto != null && remoto['orcamento_mes'] == null && conf2 != null) {
+      base = {
+        ...base,
+        'dados': {
+          ...base['dados'] as Map,
+          'config': {
+            for (final e in conf2.entries)
+              if (!((e.value as Map)['chave'] as String).startsWith('orcmes_')) e.key: e.value
+          }
+        }
+      };
+    }
     linhagem = [
       ...?descende?.cast<String>(),
       if (descende == null)
@@ -600,8 +684,9 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     if (linhagem.length > 300) linhagem = linhagem.sublist(linhagem.length - 300);
     if (remoto != null) await _unirContas(tx, _doc(base['dados']), dadosRemotos);
     final local = await _lerLocal(tx);
-    final (doc, q) = juntar(_doc(base['dados']), local.doc, dadosRemotos, await _horas(tx, local),
-        _quando(remoto?['quando']));
+    final (antes, la, qLa) =
+        mesmasCompras(_doc(base['dados']), local.doc, dadosRemotos, _quando(remoto?['quando']));
+    final (doc, q) = juntar(antes, local.doc, la, await _horas(tx, local), qLa);
     quando = q;
     final original = {for (final t in local.doc.entries) t.key: {...t.value}};
     await _aplicar(tx, local, doc);
@@ -620,6 +705,8 @@ Future<(Uint8List, Resumo)> sincronizar(Database db, Uint8List? arquivo, String 
     'versao': versaoArquivo,
     'id': id,
     'linhagem': linhagem,
+    'contas_a_pagar': 1,
+    'orcamento_mes': 1,
     'criada': DateTime.now().toIso8601String(),
     'dados': finais,
     'quando': quando,

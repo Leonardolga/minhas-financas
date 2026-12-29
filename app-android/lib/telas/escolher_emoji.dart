@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'painel.dart';
 
 import '../emojis.dart';
 
 /// Folha com muitos emojis por grupo. Devolve o emoji tocado, '' para "o app escolhe pelo nome"
 /// ou null se a pessoa fechou sem escolher.
 Future<String?> escolherEmoji(BuildContext context, {required String atual, required String automatico}) {
-  return showModalBottomSheet<String>(
+  return abrirPainel<String>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,

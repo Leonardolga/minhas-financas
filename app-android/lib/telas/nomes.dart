@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'painel.dart';
 
 import '../banco.dart';
 import '../estado.dart';
@@ -51,7 +52,7 @@ class NomesParecidos extends StatelessWidget {
 
   Future<void> _abrirGrupo(BuildContext context, Estado e, GrupoNomes g) async {
     final avisos = ScaffoldMessenger.of(context);
-    await showModalBottomSheet<void>(
+    await abrirPainel<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

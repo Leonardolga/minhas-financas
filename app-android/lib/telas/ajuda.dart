@@ -34,7 +34,7 @@ class _TourState extends State<_Tour> {
         padding: const EdgeInsets.fromLTRB(20, 24, 20, 12),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(
-            height: (MediaQuery.sizeOf(context).height * .5).clamp(260, 420).toDouble(),
+            height: (MediaQuery.sizeOf(context).height * .6).clamp(260, 500).toDouble(),
             child: PageView(
               controller: _pag,
               onPageChanged: (i) => setState(() => _i = i),

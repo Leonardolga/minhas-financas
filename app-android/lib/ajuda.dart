@@ -9,7 +9,7 @@ const passosTour = [
       'Toque em "+ Adicionar" › Importar extrato e escolha o arquivo OFX, CSV ou PDF que o app do seu '
           'banco gera. O app separa tudo por categoria sozinho e não importa nada duas vezes.'),
   ('💳', 'Fatura do cartão',
-      'Importe também o PDF da fatura: cada compra entra na categoria certa, no mês em que a fatura foi paga, sem contar '
+      'Importe também o PDF da fatura: cada compra entra na categoria certa, no mês em que a fatura vence (ou no do pagamento, se paga num mês anterior), sem contar '
           'em dobro com o pagamento da fatura.'),
   ('🏠', 'Início: o mês',
       'Mostra quanto entrou, saiu e sobrou, para onde foi o dinheiro e avisos (orçamento estourando, cobrança '
@@ -39,7 +39,9 @@ const perguntas = [
   ('Como importo o extrato do banco?',
       'No app do banco, exporte o extrato em OFX (melhor), CSV ou PDF (Itaú e Banco do Brasil). Aqui, toque em "+ Adicionar" › Importar, '
           'escolha o arquivo, confira as categorias e toque em Importar. Pode importar o mesmo período de novo: o '
-          'que já existe fica de fora.'),
+          'que já existe fica de fora. '
+      'Escolhendo um mês que ainda não chegou, o Início mostra o que deve entrar, as contas fixas, os boletos e a fatura previstos. Clique numa linha para mudar ou tirar, ou use Nova entrada e Nova conta: vale no Calendário, e as contas vão para Contas a pagar. Lá também aparecem as que se repetem, as anotadas e a fatura, sem cadastrar. '
+      'Ao abrir o arquivo, o app confere o que tem com o que o banco diz e mostra o que sobra ou falta; só apaga se você mandar.'),
   ('Meu banco não aparece / o CSV não foi reconhecido',
       'Na primeira vez com um CSV diferente o app pergunta qual coluna é a data, a descrição e o valor. Ele '
           'lembra a resposta para as próximas vezes.'),
@@ -53,7 +55,8 @@ const perguntas = [
   ('Como vejo o que cai em cada dia e o saldo da conta?',
       'Em Planejar › Calendário, ▲ verde é o que entrou no dia, ▼ vermelho o que saiu e o quadro de baixo é o '
           'saldo no fim do dia (vermelho se negativo). Toque num dia para ver os lançamentos (toque num deles para mudar ou excluir) e em "Adicionar" '
-          'para pôr uma entrada ou saída. Em dia que ainda não chegou, ela fica como prevista e já conta no saldo '
+          'para pôr uma entrada ou saída. O ✏️ numa conta ainda não paga muda o valor (só neste mês ou deste mês '
+          'em diante) ou tira da previsão. Em dia que ainda não chegou, a entrada ou saída fica como prevista e já conta no saldo '
           'e na projeção. O saldo de verdade aparece quando o extrato traz o saldo '
           'do banco (OFX ou PDF do Banco do Brasil); sem ele, aparece só o que entrou e saiu: informe o saldo de hoje para ver o de cada dia.'),
   ('Como o app projeta o próximo mês?',
@@ -98,8 +101,9 @@ const perguntas = [
       'Avisos de algo estranho no mês: a mesma cobrança duas vezes em poucos dias, uma conta que veio bem acima '
           'do normal ou uma assinatura nova.'),
   ('Como funciona o orçamento?',
-      'Em Planejar › Orçamento, defina quanto quer gastar em cada categoria. O Início avisa quando uma passa de '
-          '80% e quando estoura. Cada mudança fica guardada no histórico.'),
+      'Em Planejar › Orçamento você define quanto quer gastar por mês em cada categoria. Toque numa categoria para '
+          'mudar o valor (de um mês em diante, ou só nele) e ver os gastos dela: dá para mover para outra categoria, '
+          'adicionar e apagar o que foi anotado à mão. O Início avisa quando uma passa de 80% e quando estoura.'),
   ('Como funciona a previsão de gastos?',
       'Em Gráficos › Avisos, previsão e relatório PDF, junta o que já foi gasto, as contas fixas que ainda faltam e o ritmo do dia a dia. No começo '
           'do mês pesa mais a média dos meses anteriores; no fim, o ritmo do próprio mês.'),

@@ -1,11 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../cores.dart';
+import '../plataforma.dart';
 
 import '../bloqueio.dart';
 import '../perfis.dart';
 
-const versaoApp = '0.3.57';
+const versaoApp = '0.4.0';
 
 class TelaAjustes extends StatefulWidget {
   const TelaAjustes({super.key});
@@ -59,10 +60,14 @@ class _TelaAjustesState extends State<TelaAjustes> {
         child: ValueListenableBuilder<ThemeMode>(
           valueListenable: temaApp,
           builder: (_, modo, _) => SegmentedButton<ThemeMode>(
-            segments: const [
-              ButtonSegment(value: ThemeMode.system, label: Text('Igual ao celular'), icon: Icon(Icons.phone_android)),
-              ButtonSegment(value: ThemeMode.light, label: Text('Claro'), icon: Icon(Icons.light_mode_outlined)),
-              ButtonSegment(value: ThemeMode.dark, label: Text('Escuro'), icon: Icon(Icons.dark_mode_outlined)),
+            direction: noComputador ? Axis.horizontal : Axis.vertical, // no celular não cabem lado a lado
+            segments: [
+              ButtonSegment(
+                  value: ThemeMode.system,
+                  label: Text(noComputador ? 'Igual ao computador' : 'Igual ao celular'),
+                  icon: Icon(noComputador ? Icons.computer : Icons.phone_android)),
+              const ButtonSegment(value: ThemeMode.light, label: Text('Claro'), icon: Icon(Icons.light_mode_outlined)),
+              const ButtonSegment(value: ThemeMode.dark, label: Text('Escuro'), icon: Icon(Icons.dark_mode_outlined)),
             ],
             selected: {modo},
             showSelectedIcon: false,
@@ -87,10 +92,10 @@ class _TelaAjustesState extends State<TelaAjustes> {
             : null,
       ),
       const Divider(),
-      const ListTile(
-        leading: Icon(Icons.info_outline),
-        title: Text('Minhas Finanças para Android'),
-        subtitle: Text('Versão $versaoApp. Seus dados ficam só neste celular, criptografados. '
+      ListTile(
+        leading: const Icon(Icons.info_outline),
+        title: Text('Minhas Finanças para ${noComputador ? 'Windows' : 'Android'}'),
+        subtitle: Text('Versão $versaoApp. Seus dados ficam só neste $aparelho, criptografados. '
             'Para guardar uma cópia no seu Google Drive, use Ajustes › Cópia de segurança.'),
       ),
     ]);

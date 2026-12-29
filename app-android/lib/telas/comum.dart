@@ -1,4 +1,10 @@
+import 'dart:io';
+import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
+import '../estado.dart';
+import 'painel.dart';
 import 'package:material_ui/material_ui.dart';
+import '../plataforma.dart';
 
 import '../cores.dart';
 
@@ -33,6 +39,20 @@ Future<double?> pedirValor(BuildContext context, String titulo, {double? inicial
 void avisar(BuildContext context, Object erro) {
   final msg = erro is ArgumentError ? '${erro.message}' : '$erro';
   ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+}
+
+/// Abre o "Salvar como" e grava o arquivo. No Windows um PDF aberto fica travado: avisa em vez de calar.
+Future<Uri?> salvarArquivo(BuildContext context,
+    {required String nome, required Uint8List bytes, required String titulo, String? tipo}) async {
+  try {
+    return await FilePicker.saveFile(
+        fileName: nome, bytes: bytes, mimeType: tipo ?? 'application/octet-stream', dialogTitle: titulo);
+  } on FileSystemException {
+    if (context.mounted) {
+      avisar(context, 'Não deu para salvar. Se esse arquivo estiver aberto, feche e tente de novo, ou mude o nome.');
+    }
+    return null;
+  }
 }
 
 /// Avisa quantos lançamentos iguais mudaram junto, com o botão para deixar só o que a pessoa trocou.
@@ -94,10 +114,11 @@ class TituloComMes extends StatelessWidget {
   @override
   Widget build(BuildContext context) => FittedBox(
         fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(titulo, maxLines: 1),
-          Text(mes, maxLines: 1, style: Theme.of(context).textTheme.bodySmall),
+        alignment: noComputador ? Alignment.centerLeft : Alignment.center,
+        // no celular: centralizado e do mesmo tamanho em todas as telas
+        child: Column(crossAxisAlignment: noComputador ? CrossAxisAlignment.start : CrossAxisAlignment.center, children: [
+          Text(titulo, maxLines: 1, style: noComputador ? null : const TextStyle(fontSize: 18)),
+          Text(mes, maxLines: 1, style: noComputador ? Theme.of(context).textTheme.bodySmall : const TextStyle(fontSize: 12)),
         ]),
       );
 }
@@ -120,4 +141,58 @@ class Legivel extends StatelessWidget {
       child: ConstrainedBox(constraints: BoxConstraints(maxWidth: largura), child: child),
     );
   }
+}
+
+/// Escolher mês e ano: setas no ano e um botão por mês.
+Future<void> escolherMes(BuildContext context, Estado e) async {
+  var ano = e.ano;
+  await abrirPainel(
+    context: context,
+    builder: (c) => StatefulBuilder(builder: (c, set) {
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+              IconButton(onPressed: () => set(() => ano--), icon: const Icon(Icons.chevron_left)),
+              Text('$ano', style: Theme.of(c).textTheme.titleLarge),
+              IconButton(onPressed: () => set(() => ano++), icon: const Icon(Icons.chevron_right)),
+            ]),
+            GridView.count(
+              crossAxisCount: 4,
+              shrinkWrap: true,
+              childAspectRatio: 1.6,
+              children: [
+                for (var m = 1; m <= 12; m++)
+                  Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: (ano == e.ano && m == e.mes)
+                        ? FilledButton(
+                            style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+                            onPressed: () => Navigator.pop(c),
+                            child: _Mes(meses[m - 1]))
+                        : OutlinedButton(
+                            onPressed: () {
+                              e.irPara(ano, m);
+                              Navigator.pop(c);
+                            },
+                            style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                            child: _Mes(meses[m - 1])),
+                  ),
+              ],
+            ),
+          ]),
+        ),
+      );
+    }),
+  );
+}
+
+/// "Jan", "Fev"... sempre inteiro dentro do botão, mesmo com letra grande.
+class _Mes extends StatelessWidget {
+  const _Mes(this.nome);
+  final String nome;
+  @override
+  Widget build(BuildContext context) =>
+      FittedBox(fit: BoxFit.scaleDown, child: Text(nome.substring(0, 3), maxLines: 1));
 }

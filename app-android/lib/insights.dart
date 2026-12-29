@@ -1,5 +1,7 @@
 // Análises do mês: o que fugiu do normal, contas fixas, parcelas que vêm por aí, previsão e onde economizar.
+import 'painel_dados.dart';
 import 'banco.dart';
+import 'contas_pagar.dart' as cp;
 import 'calendario.dart';
 import 'formato.dart';
 import 'nomes.dart';
@@ -14,8 +16,9 @@ class ForaDoNormal {
 
 class Previsao {
   final double jaGasto, previsto, media;
+  final bool semHistorico; // sem mês anterior: não dá para prever
   final Falta? falta; // com histórico, a previsão é o já gasto mais o que falta pagar
-  const Previsao(this.jaGasto, this.previsto, this.media, [this.falta]);
+  const Previsao(this.jaGasto, this.previsto, this.media, [this.falta, this.semHistorico = false]);
 }
 
 class Dica {
@@ -83,10 +86,14 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
       final ritmo = p * (gasto / dia) + (1 - p) * (mediaTotal / dias);
       final (tirados, valores) = await b.ajustesFalta(ano, mes);
       final falta = faltaPagar(await b.lancamentosEntre(DateTime(1900), DateTime(ano, mes + 1, 1)), ano, mes, hoje,
-          previstos: await b.previstos(), tirados: tirados, valores: valores);
-      prev = falta != null
-          ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)
-          : Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);
+          previstos: [...await b.previstos(), ...await cp.previstos(b, ano, mes, hoje)], tirados: tirados, valores: valores,
+          categoriasFixas: await b.categoriasFixas(), mudancas: await cp.mudancas(b));
+      // sem mês anterior para comparar, esticar os primeiros dias seria chute
+      prev = media.isEmpty
+          ? Previsao(gasto, gasto + (falta?.total ?? 0), 0, falta, true)
+          : falta != null
+              ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)
+              : Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);
     }
   }
 
@@ -128,6 +135,13 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
 const excecao = 2; // lancamentos.fixa: foi exceção (fica fora das projeções)
 
 /// A mesma pergunta ("Esse gasto é"), com as mesmas respostas, em todas as telas.
+/// A explicação do "?" ao lado de "Esse gasto é" / "Essa entrada é", igual à do programa.
+String ajudaFrequencia(String tipo) => tipo == 'entrada'
+    ? 'Todo mês: a previsão conta com esse dinheiro. Dia a dia ou Só desta vez: fica nos totais, mas a previsão '
+        'não conta com ele.'
+    : 'Todo mês: conta fixa, a previsão espera que venha de novo. Dia a dia: compra fora da rotina. Só desta vez: '
+        'fica nos totais, mas fora das previsões.';
+
 const frequencias = <(int?, String)>[
   (null, 'Deixar o app decidir'),
   (1, 'Todo mês'),
@@ -247,29 +261,22 @@ List<bool?> separarRotina(List<ItemRotina> itens) {
 
 Future<List<Gasto>> gastosDoMes(Banco b, int ano, int mes) async {
   final itens = await b.itensFaturasDoMes(ano, mes);
-  final fats = itens.isEmpty ? <FaturaSalva>[] : await b.faturasQueContam(ano, mes);
+  final lancs = await b.lancamentos(ano, mes);
+  final daFatura = await b.idsDePagamentoDeFatura();
   return [
-    for (final l in await b.lancamentos(ano, mes))
-      if (l.tipo == 'saida' &&
-          !l.interna &&
-          !(itens.isNotEmpty && l.categoria == 'Cartão de crédito' && pagamentoCoberto(l.descricao, l.valor, fats)))
+    for (final l in lancs)
+      if (l.tipo == 'saida' && !l.interna && !daFatura.contains(l.id))
         Gasto(l.data, l.descricao, l.valor, l.categoria, pessoa: l.pessoa ?? '', marca: l.fixa == excecao ? null : l.fixa),
     for (final i in itens) Gasto(i.data, i.descricao, i.valor, i.categoria, parcela: i.parcela),
   ];
 }
 
-String _semNumeros(String s) => normalizar(s.replaceAll(RegExp(r'\d+'), ' '));
 
 /// Nome para reconhecer a mesma cobrança em meses diferentes (no PIX vale a pessoa).
+// nomes parecidos da mesma empresa contam como um (mesmo nome do _chave_recorrente do computador)
 String chaveRecorrente(Gasto g) {
-  final apelido = apelidosNomes[chaveNome(g.descricao, g.pessoa)];
-  if (apelido != null) return apelido; // nomes parecidos da mesma empresa contam como um
-  if (g.pessoa.isNotEmpty) {
-    return {'Desconhecido', ...categoriasPoupanca}.contains(g.pessoa) ? '' : 'PESSOA ${normalizar(g.pessoa)}';
-  }
-  return _semNumeros(g.descricao)
-      .replaceFirst(RegExp(r'^(COMPRA DEBITO|PAGAMENTO DE BOLETO|DEBITO AUTOMATICO|PAGAMENTO DE)\s*'), '')
-      .trim();
+  final chave = chaveNome(g.descricao, g.pessoa);
+  return apelidosNomes[chave] ?? chave;
 }
 
 // ---------------------------------------------------------------- cobranças para conferir
@@ -295,7 +302,8 @@ Future<List<Cobranca>> cobrancasParaConferir(Banco b, int ano, int mes, {int jan
   // 1. em dobro (PIX para pessoa fica de fora: pagar duas vezes a mesma pessoa é comum)
   final grupos = <String, List<Gasto>>{};
   for (final g in atual) {
-    if (g.pessoa.isNotEmpty || g.parcela.isNotEmpty || categoriasPoupanca.contains(g.categoria)) continue;
+    // estorno/devolução (valor negativo) não é cobrança
+    if (g.pessoa.isNotEmpty || g.parcela.isNotEmpty || g.valor <= 0 || categoriasPoupanca.contains(g.categoria)) continue;
     final d = normalizar(g.descricao);
     if (d.isEmpty) continue;
     grupos.putIfAbsent('$d|${g.valor.toStringAsFixed(2)}', () => []).add(g);
@@ -368,22 +376,16 @@ class MesValores {
 /// Entradas, saídas e contas fixas dos últimos [n] meses até (ano, mes), do mais antigo ao mais novo.
 Future<List<MesValores>> mesesAte(Banco b, int ano, int mes, int n) async {
   final meses = [for (var i = n - 1; i >= 0; i--) DateTime(ano, mes - i, 1)];
-  final gastos = [for (final d in meses) await gastosDoMes(b, d.year, d.month)];
-  final todos = gastos.expand((g) => g).toList();
-  final rotina = separarRotina([
-    for (final g in todos) (g.parcela.isNotEmpty ? null : chaveRecorrente(g), g.data, g.valor, g.marca)
-  ]);
+  final h = await lerHistorico(b);
+  final todos = todosOsGastos(h);
   final r = <MesValores>[];
-  var inicio = 0;
-  for (var i = 0; i < meses.length; i++) {
-    final d = meses[i];
+  for (final d in meses) {
     final res = await b.resumo(d.year, d.month);
+    final grupos = marcarFixas(h, todos, d.year, d.month);
     var fixas = 0.0;
-    for (var k = 0; k < gastos[i].length; k++) {
-      final g = gastos[i][k];
-      if (g.parcela.isNotEmpty || (rotina[inicio + k] ?? fixasPadrao.contains(g.categoria))) fixas += g.valor;
+    for (var k = 0; k < todos.length; k++) {
+      if (grupos[k] == 'fixa' && todos[k].data.year == d.year && todos[k].data.month == d.month) fixas += todos[k].valor;
     }
-    inicio += gastos[i].length;
     r.add(MesValores(d.year, d.month, res.entradas, res.saidas, fixas));
   }
   return r;
@@ -462,4 +464,59 @@ Future<(List<double>, List<double>)> ritmoDoMes(Banco b, int ano, int mes) async
     }
   }
   return (atual, n == 0 ? <double>[] : [for (final v in media) v / n]);
+}
+
+/// Saldo no fim de cada um dos últimos 12 meses até (ano, mes), por conta, andando para trás a partir do
+/// saldo do último extrato (igual ao graficos.saldo_das_contas do PC). Só contas com saldo informado.
+Future<List<(String, List<(int, double)>)>> saldoDasContas(Banco b, int ano, int mes, {int? contaId}) async {
+  final contas = (await b.contas())
+      .where((c) => c.saldo != null && c.saldoData != null && (contaId == null || c.id == contaId))
+      .toList();
+  if (contas.isEmpty) return const [];
+  final lancs = await b.lancamentosEntre(DateTime(1900), DateTime(2200));
+  final r = <(String, List<(int, double)>)>[];
+  for (final c in contas) {
+    final dela = lancs.where((l) => l.contaId == c.id).toList();
+    if (dela.isEmpty) continue;
+    final primeiro = dela.map((l) => l.data).reduce((a, b) => a.isBefore(b) ? a : b);
+    final ref = c.saldoData!;
+    final pontos = <(int, double)>[];
+    for (var i = 0; i < 12; i++) {
+      final fim = DateTime(ano, mes - 11 + i + 1, 0);
+      if (fim.isBefore(DateTime(primeiro.year, primeiro.month, 1))) continue;
+      final depois = !fim.isBefore(ref);
+      final (de, ate) = depois ? (ref, fim) : (fim, ref);
+      final mov = dela
+          .where((l) => l.data.isAfter(de) && !l.data.isAfter(ate))
+          .fold<double>(0, (a, l) => a + l.comSinal);
+      pontos.add((i, c.saldo! + (depois ? mov : -mov)));
+    }
+    if (pontos.isNotEmpty) r.add((c.nome, pontos));
+  }
+  return r;
+}
+
+/// Do que saiu no mês: quanto foi para conta fixa, dia a dia e poupança, e quais são as fixas
+/// (igual ao insights.fixas_variaveis do PC).
+Future<({double fixas, double diaADia, double poupanca, List<(String, String, double)> itens})> fixasDoMes(
+    Banco b, int ano, int mes) async {
+  final h = await lerHistorico(b);
+  final todos = todosOsGastos(h);
+  final grupos = marcarFixas(h, todos, ano, mes);
+  var fixas = 0.0, resto = 0.0, poupanca = 0.0;
+  final itens = <(String, String, double)>[];
+  for (var k = 0; k < todos.length; k++) {
+    final g = todos[k];
+    if (g.data.year != ano || g.data.month != mes) continue;
+    if (grupos[k] == 'poupanca') {
+      poupanca += g.valor;
+    } else if (grupos[k] == 'fixa') {
+      fixas += g.valor;
+      itens.add((g.descricao, g.categoria, g.valor));
+    } else {
+      resto += g.valor;
+    }
+  }
+  itens.sort((a, b) => b.$3.compareTo(a.$3));
+  return (fixas: fixas, diaADia: resto, poupanca: poupanca, itens: itens);
 }

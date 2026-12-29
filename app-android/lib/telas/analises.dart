@@ -1,5 +1,5 @@
-import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import '../plataforma.dart';
 
 import '../cores.dart';
 
@@ -11,12 +11,15 @@ import '../insights.dart';
 import '../regras.dart';
 import '../relatorio.dart';
 import 'comum.dart';
+import 'dobro.dart';
 
 Future<void> salvarRelatorio(BuildContext context, Estado e) async {
   final bytes = await relatorioDoMes(e.banco, e.ano, e.mes);
   final nome = 'relatorio-${e.ano}-${e.mes.toString().padLeft(2, '0')}.pdf';
-  final uri = await FilePicker.saveFile(fileName: nome, bytes: bytes, mimeType: 'application/pdf',
-      dialogTitle: 'Onde salvar o relatório');
+  final uri = !context.mounted
+      ? null
+      : await salvarArquivo(context,
+          nome: nome, bytes: bytes, tipo: 'application/pdf', titulo: 'Onde salvar o relatório');
   if (uri != null && context.mounted) avisar(context, 'Relatório salvo ($nome).');
 }
 
@@ -51,7 +54,7 @@ class TelaAnalises extends StatelessWidget {
           ]),
         );
     return Scaffold(
-      appBar: AppBar(title: TituloComMes('Avisos e previsão', mesAno(e.ano, e.mes)), actions: [
+      appBar: AppBar(title: TituloComMes(noComputador ? 'Avisos e previsão' : 'Avisos', mesAno(e.ano, e.mes)), actions: [
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left), tooltip: 'Mês anterior'),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right), tooltip: 'Próximo mês'),
         IconButton(
@@ -68,11 +71,13 @@ class TelaAnalises extends StatelessWidget {
           return ListView(padding: const EdgeInsets.only(bottom: 24), children: [
             if (i.previsao != null)
               secao('🔮 Previsão de gastos do mês', [
-                Text(brl(i.previsao!.previsto), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+                if (i.previsao!.semHistorico)
+                  const Text('Ainda não dá para prever: importe ou anote pelo menos um mês anterior.'),
+                Text(i.previsao!.semHistorico ? '—' : brl(i.previsao!.previsto), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
                 Text('Já gastou ${brl(i.previsao!.jaGasto)}. '
                     '${i.previsao!.falta != null ? 'Falta pagar ${brl(i.previsao!.falta!.total)}. ' : ''}'
                     '${i.previsao!.media > 0 ? 'A média dos 3 meses anteriores é ${brl(i.previsao!.media)}.' : ''}'),
-                if (i.previsao!.falta != null) _ListaFalta(e, i.previsao!.falta!),
+                if (i.previsao!.falta != null) ListaFalta(e, i.previsao!.falta!),
                 if (i.previsao!.media > 0 && i.previsao!.previsto > i.previsao!.media * 1.1)
                   const Padding(padding: EdgeInsets.only(top: 6), child: Text('⚠️ Este mês vai passar da média.')),
               ]),
@@ -138,8 +143,8 @@ class TelaAnalises extends StatelessWidget {
 }
 
 /// O que ainda falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta.
-class _ListaFalta extends StatelessWidget {
-  const _ListaFalta(this.e, this.f);
+class ListaFalta extends StatelessWidget {
+  const ListaFalta(this.e, this.f, {super.key});
   final Estado e;
   final Falta f;
 
@@ -187,6 +192,7 @@ class _ListaFalta extends StatelessWidget {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       const SizedBox(height: 8),
       Text('Desmarque o que não vai ter ou toque no valor para corrigir.', style: pequeno),
+      AvisoJuntadas(e, f.juntadas),
       for (final i in f.itens)
         Row(children: [
           Checkbox(

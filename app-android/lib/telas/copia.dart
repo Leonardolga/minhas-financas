@@ -1,3 +1,5 @@
+import '../perfis.dart';
+import '../plataforma.dart';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
@@ -61,6 +63,7 @@ Future<String?> _pedirSenha(BuildContext context, {required bool nova}) {
 }
 
 Future<T?> _esperando<T>(BuildContext context, String texto, Future<T> Function() f) async {
+  final aviso = Navigator.of(context, rootNavigator: true); // o mesmo em que o showDialog abre
   showDialog(
       context: context,
       barrierDismissible: false,
@@ -74,7 +77,7 @@ Future<T?> _esperando<T>(BuildContext context, String texto, Future<T> Function(
   try {
     return await f();
   } finally {
-    if (context.mounted) Navigator.pop(context);
+    aviso.pop();
   }
 }
 
@@ -93,11 +96,62 @@ Future<bool> fazerCopia(BuildContext context, Banco b) async {
   if (arquivo == null || !context.mounted) return false;
   final h = DateTime.now();
   final nome = 'minhas-financas-${h.year}-${h.month.toString().padLeft(2, '0')}-${h.day.toString().padLeft(2, '0')}.mfbk';
-  final uri = await FilePicker.saveFile(fileName: nome, bytes: arquivo, dialogTitle: 'Onde guardar a cópia');
+  final uri = await salvarArquivo(context, nome: nome, bytes: arquivo, titulo: 'Onde guardar a cópia');
   if (uri == null) return false;
   await b.definirConfig('ultima_copia', h.toIso8601String());
   if (context.mounted) avisar(context, 'Cópia salva. Ela está criptografada com a sua senha.');
   return true;
+}
+
+/// Escolhe um arquivo .mfbk, pede a senha, confirma e troca os dados do perfil aberto.
+Future<void> restaurarDeArquivo(BuildContext context, Estado e) async {
+  final r = await FilePicker.pickFiles(type: FileType.any);
+  if (r.isEmpty || !context.mounted) return;
+  final bytes = Uint8List.fromList(await r.single.xFile.readAsBytes());
+  if (!context.mounted) return;
+  final senha = await _pedirSenha(context, nova: false);
+  if (senha == null || !context.mounted) return;
+  Map<String, dynamic>? dados;
+  try {
+    dados = await _esperando(context, 'Abrindo a cópia...', () => decifrar(bytes, senha));
+  } catch (erro) {
+    if (context.mounted) avisar(context, erro is FormatException ? erro.message : erro);
+    return;
+  }
+  if (dados == null || !context.mounted) return;
+  if ((dados['versao'] as int? ?? 0) > Banco.versaoBanco) {
+    avisar(context, 'Esta cópia é de uma versão mais nova do app. Atualize o app primeiro.');
+    return;
+  }
+  final n = (dados['lancamentos'] as List).length;
+  final criada = DateTime.tryParse(dados['criada'] as String? ?? '');
+  final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(scrollable: true, 
+            title: Text('Trocar os dados deste $aparelho pela cópia?'),
+            content: Text('${dados!['origem'] == 'computador' ? 'O arquivo do computador' : 'A cópia'}'
+                '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem ${qtd(n, 'lançamento')}. '
+                'Tudo o que está no app agora será substituído.'),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+              FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Restaurar')),
+            ],
+          ));
+  if (ok != true) return;
+  await restaurar(e.banco.db, dados);
+  await e.banco.carregarIcones();
+  await _cofre.write(key: 'senha_copia', value: senha);
+  final u = await e.banco.ultimoMesComDados();
+  if (u != null) e.irPara(u.$1, u.$2);
+  e.mudou();
+  if (context.mounted) avisar(context, 'Pronto: dados restaurados.');
+}
+
+Future<void> trocarSenhaCopia(BuildContext context) async {
+  final nova = await _pedirSenha(context, nova: true);
+  if (nova == null) return;
+  await _cofre.write(key: 'senha_copia', value: nova);
+  if (context.mounted) avisar(context, 'Senha trocada. As próximas cópias usam a senha nova.');
 }
 
 class TelaCopia extends StatefulWidget {
@@ -107,54 +161,49 @@ class TelaCopia extends StatefulWidget {
 }
 
 class _TelaCopiaState extends State<TelaCopia> {
-  Future<void> _restaurar(Estado e) async {
-    final r = await FilePicker.pickFiles(type: FileType.any);
-    if (r.isEmpty || !mounted) return;
-    final bytes = Uint8List.fromList(await r.single.xFile.readAsBytes());
-    if (!mounted) return;
-    final senha = await _pedirSenha(context, nova: false);
-    if (senha == null || !mounted) return;
-    Map<String, dynamic>? dados;
-    try {
-      dados = await _esperando(context, 'Abrindo a cópia...', () => decifrar(bytes, senha));
-    } catch (erro) {
-      if (mounted) avisar(context, erro is FormatException ? erro.message : erro);
-      return;
-    }
-    if (dados == null || !mounted) return;
-    if ((dados['versao'] as int? ?? 0) > Banco.versaoBanco) {
-      avisar(context, 'Esta cópia é de uma versão mais nova do app. Atualize o app primeiro.');
-      return;
-    }
-    final n = (dados['lancamentos'] as List).length;
-    final criada = DateTime.tryParse(dados['criada'] as String? ?? '');
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(scrollable: true, 
-              title: const Text('Trocar os dados deste celular pela cópia?'),
-              content: Text('${dados!['origem'] == 'computador' ? 'O arquivo do computador' : 'A cópia'}'
-                  '${criada == null ? '' : ' de ${dataLonga(criada)}'} tem ${qtd(n, 'lançamento')}. '
-                  'Tudo o que está no app agora será substituído.'),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
-                FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Restaurar')),
-              ],
-            ));
-    if (ok != true) return;
-    await restaurar(e.banco.db, dados);
-    await e.banco.carregarIcones();
-    await _cofre.write(key: 'senha_copia', value: senha);
-    final u = await e.banco.ultimoMesComDados();
-    if (u != null) e.irPara(u.$1, u.$2);
-    e.mudou();
-    if (mounted) avisar(context, 'Pronto: dados restaurados.');
+  /// Computador: as cópias que o app faz sozinho, uma por dia.
+  List<Widget> _automaticos(BuildContext context, Estado e) {
+    final lista = Banco.backups(perfilAtual.value.arquivo);
+    return [
+      const SizedBox(height: 24),
+      Text('Backup automático', style: Theme.of(context).textTheme.titleMedium),
+      Text('Uma cópia por dia, ao abrir o app (as ${Banco.backupsGuardados} últimas), em ${Banco.pastaBackups}. '
+          'Só abre neste computador; para guardar em outro lugar, use "Fazer cópia agora".',
+          style: Theme.of(context).textTheme.bodySmall),
+      for (final (dia, arquivo) in lista)
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          dense: true,
+          leading: const Icon(Icons.history),
+          title: Text(dataLonga(dia)),
+          trailing: TextButton(
+              onPressed: () async {
+                final ok = await showDialog<bool>(
+                    context: context,
+                    builder: (c) => AlertDialog(
+                          scrollable: true,
+                          title: Text('Voltar para ${dataLonga(dia)}?'),
+                          content: const Text('O que foi lançado depois dessa cópia será perdido.'),
+                          actions: [
+                            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+                            FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Voltar')),
+                          ],
+                        ));
+                if (ok != true) return;
+                await e.banco.voltarBackup(arquivo);
+                e.mudou();
+                if (context.mounted) avisar(context, 'Pronto: dados como estavam em ${dataLonga(dia)}.');
+              },
+              child: const Text('Restaurar')),
+        ),
+    ];
   }
 
   @override
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: const Text('Cópia de segurança')),
+      appBar: AppBar(title: const FittedBox(fit: BoxFit.scaleDown, child: Text('Cópia de segurança'))),
       body: Legivel(child: FutureBuilder(
         future: Future.wait([e.banco.config('copia_modo'), diasDesdeCopia(e.banco)]),
         builder: (c, s) {
@@ -169,13 +218,13 @@ class _TelaCopiaState extends State<TelaCopia> {
                 await e.banco.definirConfig('copia_modo', v!);
                 setState(() {});
               },
-              child: const Column(children: [
+              child: Column(children: [
                 RadioListTile<String>(
                   value: 'local',
-                  title: Text('Só neste celular'),
-                  subtitle: Text('Criptografado. Se perder ou trocar de celular, os dados vão junto.'),
+                  title: Text('Só neste $aparelho'),
+                  subtitle: Text('Criptografado. Se perder ou trocar de $aparelho, os dados vão junto.'),
                 ),
-                RadioListTile<String>(
+                if (!noComputador) const RadioListTile<String>(
                   value: 'drive',
                   title: Text('Celular + cópia no meu Google Drive'),
                   subtitle: Text('Uma vez por semana o app lembra de fazer a cópia. Você escolhe a pasta do seu '
@@ -194,10 +243,13 @@ class _TelaCopiaState extends State<TelaCopia> {
               label: const Text('Fazer cópia agora'),
             ),
             const SizedBox(height: 4),
-            const Text('Na tela que abrir, abra o menu lateral e escolha "Drive" (ou outra pasta) e depois em Salvar.'),
+            Text(noComputador
+                ? 'Na tela que abrir, escolha a pasta e clique em Salvar.'
+                : 'Na tela que abrir, abra o menu lateral e escolha "Drive" (ou outra pasta) e depois em Salvar.'),
+            if (Banco.pastaBackups != null) ..._automaticos(context, e),
             const SizedBox(height: 20),
             OutlinedButton.icon(
-              onPressed: () => _restaurar(e),
+              onPressed: () => restaurarDeArquivo(context, e),
               icon: const Icon(Icons.restore),
               label: const Text('Restaurar de uma cópia'),
             ),
@@ -206,12 +258,7 @@ class _TelaCopiaState extends State<TelaCopia> {
                 '(lá: Backup e atualizações › Levar para o celular).'),
             const SizedBox(height: 20),
             TextButton.icon(
-              onPressed: () async {
-                final nova = await _pedirSenha(context, nova: true);
-                if (nova == null) return;
-                await _cofre.write(key: 'senha_copia', value: nova);
-                if (context.mounted) avisar(context, 'Senha trocada. As próximas cópias usam a senha nova.');
-              },
+              onPressed: () => trocarSenhaCopia(context),
               icon: const Icon(Icons.key),
               label: const Text('Trocar a senha da cópia'),
             ),

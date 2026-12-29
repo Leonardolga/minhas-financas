@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:minhas_financas/banco.dart';
+import 'package:minhas_financas/contas_pagar.dart' as cp;
 import 'package:minhas_financas/faturas.dart';
 import 'package:minhas_financas/importador.dart';
 import 'package:minhas_financas/insights.dart';
@@ -321,9 +322,49 @@ void main() {
     expect(ls['PIX RECEBIDO CICLANA PARENTE TESTE'], 'Transferência entre contas');
   });
 
+  test('regra nova troca a antiga e recategoriza o que veio de extrato', () async {
+    final b = await novoBanco();
+    final cats = {for (final c in await b.categorias('saida')) c.nome: c.id};
+    for (final origem in ['Banco X', null]) {
+      await b.db.insert('lancamentos', {
+        'data': '2026-10-05', 'descricao': 'LOJA ZEBRA 123', 'valor': 10, 'tipo': 'saida',
+        'categoria_id': cats['Outras despesas'], 'origem': origem,
+      });
+    }
+    await b.criarRegra('zebra 9', cats['Lazer']!);
+    await b.criarRegra('ZEBRA', cats['Compras']!);
+    expect([for (final r in await b.regras()) if (r.padrao == 'ZEBRA') r.categoria], ['Compras']);
+    expect(await b.aplicarRegrasFixas(), 1); // o anotado à mão fica
+  });
+
   test('nome do titular sem "de/da/do" (Banco do Brasil tira no Pix)', () {
     expect(nomeComparavel('Fulano Tal Teste'), nomeComparavel('Fulano de Tal Teste'));
     expect(nomeComparavel('Fulano Tal Teste') == nomeComparavel('Fulano Tal'), isFalse);
   });
-}
 
+  test('renomear a categoria leva junto as contas fixas, as contas a pagar e o anotado, como no computador', () async {
+    final b = await novoBanco();
+    final id = await b.criarCategoria('Minha Cat', 'saida');
+    await b.definirCategoriasFixas({'Minha Cat', 'Moradia'});
+    await cp.salvar(b, 'Internet', 100, DateTime(2026, 6, 10), categoria: 'Minha Cat');
+    await b.salvarPrevisto(Previsto(data: DateTime(2026, 7, 5), descricao: 'Conserto', valor: 50, tipo: 'saida', categoria: 'Minha Cat'));
+    await b.renomearCategoria(id, 'Casa Nova');
+    expect(await b.categoriasFixas(), {'Casa Nova', 'Moradia'});
+    expect([for (final c in await cp.listar(b)) c.categoria], ['Casa Nova']);
+    expect([for (final p in await b.previstos()) p.categoria], ['Casa Nova']);
+  });
+
+  test('a fatura guardada traz o dia do fechamento e marca as compras do exterior', () async {
+    final b = await novoBanco();
+    final cat = (await b.categorias('saida')).first.id;
+    await b.salvarFatura(
+        Fatura('Banco', '1111', DateTime(2027, 1, 10), DateTime(2027, 1, 2), 30, 30, itens: [
+          ItemFatura(DateTime(2026, 12, 15), 'LOJA NACIONAL', 10),
+          ItemFatura(DateTime(2026, 12, 16), 'LOJA DE FORA', 20, internacional: true),
+        ]),
+        [cat, cat]);
+    final f = (await b.faturas()).single;
+    expect(f.emissao, DateTime(2027, 1, 2));
+    expect([for (final i in await b.itensFatura(f.id)) i.exterior], [false, true]);
+  });
+}

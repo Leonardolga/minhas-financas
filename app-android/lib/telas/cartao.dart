@@ -58,7 +58,10 @@ class TelaCartao extends StatelessWidget {
   Widget build(BuildContext context) {
     final e = EstadoScope.of(context);
     return Scaffold(
-      appBar: AppBar(title: FittedBox(fit: BoxFit.scaleDown, child: Text('Cartão · ${mesAno(e.ano, e.mes)}')), actions: [
+      appBar: AppBar(title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Cartão'),
+        Text(mesAno(e.ano, e.mes), style: Theme.of(context).textTheme.labelMedium?.copyWith(color: Theme.of(context).appBarTheme.foregroundColor)),
+      ]), actions: [
         IconButton(onPressed: () => e.mudarMes(-1), icon: const Icon(Icons.chevron_left)),
         IconButton(onPressed: () => e.mudarMes(1), icon: const Icon(Icons.chevron_right)),
       ]),
@@ -101,10 +104,10 @@ class _Fatura extends StatelessWidget {
           margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           child: ExpansionTile(
             shape: const Border(),
-            title: Text(f.nome, style: Theme.of(context).textTheme.titleMedium),
-            subtitle: Text('Vence ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)} · ${brl(f.total)} · ${itens.length} itens\n'
-                '${top.take(3).map((t) => '${iconeCategoria(t.key)} ${t.key} ${brl(t.value)}').join('  ')}'),
-            trailing: PopupMenuButton<String>(
+            // em linhas, para não espremer: nome e menu, vencimento, total e as três maiores categorias
+            title: Row(children: [
+              Expanded(child: Text(f.nome, style: Theme.of(context).textTheme.titleMedium)),
+              PopupMenuButton<String>(
               onSelected: (_) async {
                 final ok = await showDialog<bool>(
                     context: context,
@@ -122,7 +125,22 @@ class _Fatura extends StatelessWidget {
                 }
               },
               itemBuilder: (_) => const [PopupMenuItem(value: 'x', child: Text('Excluir fatura'))],
-            ),
+              ),
+            ]),
+            subtitle: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text('Vence ${dataLonga(f.vencimento)} · ${referenteA(f.vencimento)}'),
+              const SizedBox(height: 4),
+              Text(brl(f.total),
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700)),
+              Text('${itens.length} itens · toque para ver'),
+              const SizedBox(height: 4),
+              for (final t in top.take(3))
+                Row(children: [
+                  Expanded(child: Text('${iconeCategoria(t.key)} ${t.key}')),
+                  const SizedBox(width: 8),
+                  Text(brl(t.value), style: const TextStyle(fontWeight: FontWeight.w600)),
+                ]),
+            ]),
             children: [
               for (final i in itens)
                 ListTile(

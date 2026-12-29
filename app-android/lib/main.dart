@@ -297,7 +297,12 @@ ThemeData _comBordas(ThemeData t) {
 }
 
 ThemeData _temaBase(Brightness b, String? fonte, List<String>? reserva) => ThemeData(
-      colorScheme: noComputador ? _coresDoPc(b) : ColorScheme.fromSeed(seedColor: corPrincipal, brightness: b),
+      colorScheme: _coresDoPc(b),
+      // celular: barra de cima azul e botão da aba aberta pintado
+      appBarTheme: noComputador ? null : AppBarTheme(
+          backgroundColor: b == Brightness.light ? corPrincipal : const Color(0xFF1D4A80),
+          foregroundColor: Colors.white,
+          scrolledUnderElevation: 0),
       useMaterial3: true,
       visualDensity: noComputador ? VisualDensity.compact : null,
       // no celular as janelas usam quase a largura toda: com letra grande os botões de escolha cortavam
@@ -306,6 +311,10 @@ ThemeData _temaBase(Brightness b, String? fonte, List<String>? reserva) => Theme
           : const DialogThemeData(insetPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 24)),
       fontFamily: fonte ?? (noComputador ? 'SourceSans' : null),
       fontFamilyFallback: reserva ?? (noComputador ? const ['Segoe UI Emoji'] : null),
-      navigationBarTheme: const NavigationBarThemeData(
-          labelTextStyle: WidgetStatePropertyAll(TextStyle(fontSize: 10, letterSpacing: -0.1, fontWeight: FontWeight.w500))),
+      navigationBarTheme: NavigationBarThemeData(
+          indicatorColor: noComputador ? null : corPrincipal,
+          iconTheme: noComputador ? null : WidgetStateProperty.resolveWith((s) => IconThemeData(
+              color: s.contains(WidgetState.selected) ? Colors.white
+                  : b == Brightness.light ? const Color(0xFF4A5A70) : const Color(0xFFB7C3D3))),
+          labelTextStyle: const WidgetStatePropertyAll(TextStyle(fontSize: 10, letterSpacing: -0.1, fontWeight: FontWeight.w600))),
     );

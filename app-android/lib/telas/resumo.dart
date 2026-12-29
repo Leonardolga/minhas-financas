@@ -33,15 +33,16 @@ class TelaResumo extends StatelessWidget {
     final e = EstadoScope.of(context);
     final agora = DateTime.now();
     if (DateTime(e.ano, e.mes).isAfter(DateTime(agora.year, agora.month))) return InicioFuturoCelular(e);
-    return FutureBuilder<ResumoMes>(
+    // no celular o Início é dividido em três abas; no tablet deitado fica em duas colunas
+    return DefaultTabController(length: 3, child: FutureBuilder<ResumoMes>(
       future: e.banco.resumo(e.ano, e.mes, contaId: e.contaId),
       builder: (c, s) {
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
         final r = s.data!;
         final cores = Theme.of(context).colorScheme;
-        final esquerda = [
-          Align(alignment: Alignment.centerLeft, child: FiltroConta(e)),
-          InicioExtras(e, topo: true),
+        final filtro = Align(alignment: Alignment.centerLeft, child: FiltroConta(e));
+        final numeros = <Widget>[
+          InicioExtras(e, parte: ParteInicio.recados),
           Row(children: [
             Expanded(child: _Cartao('Entrou', brl(r.entradas), corEntrada(context), Icons.arrow_downward)),
             const SizedBox(width: 8),
@@ -50,12 +51,17 @@ class TelaResumo extends StatelessWidget {
           const SizedBox(height: 8),
           _Cartao(r.saldo >= 0 ? 'Sobrou' : 'Faltou', brl(r.saldo.abs()),
               r.saldo >= 0 ? cores.primary : cores.error, Icons.account_balance_wallet_outlined, grande: true),
-          InicioExtras(e, topo: false),
+          const SizedBox(height: 4),
           _Avisos(e, r),
+        ];
+        final contas = <Widget>[
+          InicioExtras(e, parte: ParteInicio.contas),
           _Investimentos(e),
           if (e.contaId == null) _PorConta(e),
         ];
-        final direita = [
+        final direita = <Widget>[
+          InicioExtras(e, parte: ParteInicio.destino),
+          const SizedBox(height: 12),
           if (r.quantidade == 0)
             _Vazio()
           else if (r.saidasPorCategoria.isEmpty)
@@ -86,25 +92,32 @@ class TelaResumo extends StatelessWidget {
             ]),
           ],
         ];
-        // tablet deitado: duas colunas (números e avisos | para onde foi o dinheiro)
         return LayoutBuilder(builder: (context, lim) {
           const margem = EdgeInsets.fromLTRB(16, 8, 16, 120);
-          if (lim.maxWidth < 1000) {
-            return ListView(padding: margem, children: [...esquerda, const SizedBox(height: 20), ...direita]);
+          if (lim.maxWidth >= 1000) {
+            return ListView(padding: margem, children: [
+              filtro,
+              Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [...numeros, ...contas])),
+                const SizedBox(width: 24),
+                Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: direita)),
+              ]),
+            ]);
           }
-          return ListView(padding: margem, children: [
-            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: esquerda)),
-              const SizedBox(width: 24),
-              Expanded(child: Padding(
-                padding: const EdgeInsets.only(top: 48),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: direita),
-              )),
-            ]),
+          Widget aba(String nome, List<Widget> filhos) =>
+              ListView(key: PageStorageKey('inicio-$nome'), padding: margem, children: filhos);
+          return Column(children: [
+            const TabBar(tabs: [Tab(text: 'Resumo'), Tab(text: 'Contas'), Tab(text: 'Gastos')]),
+            Expanded(child: TabBarView(children: [
+              aba('resumo', [filtro, ...numeros]),
+              aba('contas', contas),
+              aba('gastos', direita),
+            ])),
           ]);
         });
       },
-    );
+    ));
   }
 }
 
@@ -317,14 +330,16 @@ class _Cartao extends StatelessWidget {
   final bool grande;
   @override
   Widget build(BuildContext context) {
+    final escuro = Theme.of(context).brightness == Brightness.dark;
     return Card(
+      color: Color.alphaBlend(cor.withValues(alpha: escuro ? .22 : .13), Theme.of(context).colorScheme.surfaceContainer),
       child: Padding(
         padding: EdgeInsets.all(grande ? 14 : 10),
         child: Row(children: [
           CircleAvatar(
               radius: grande ? 20 : 16,
-              backgroundColor: cor.withValues(alpha: .15),
-              child: Icon(icone, color: cor, size: grande ? 24 : 18)),
+              backgroundColor: cor,
+              child: Icon(icone, color: Colors.white, size: grande ? 24 : 18)),
           SizedBox(width: grande ? 12 : 8),
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [

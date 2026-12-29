@@ -82,21 +82,14 @@ class TelaOrcamento extends StatelessWidget {
             for (final l in com)
               ListTile(
                 leading: Text(l.categoria.icone, style: const TextStyle(fontSize: 24)),
-                title: Row(children: [
-                  Expanded(child: Text(l.categoria.nome, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerRight,
-                      child: Text('${brl(l.gasto)} / ${brl(l.orcado!)}', style: Theme.of(context).textTheme.bodySmall),
-                    ),
-                  ),
-                ]),
+                // o nome sozinho na primeira linha e os valores embaixo da barra: nada fica cortado
+                title: Text(l.categoria.nome),
                 subtitle: Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     BarraUso(l.gasto / l.orcado!),
+                    const SizedBox(height: 4),
+                    Text('${brl(l.gasto)} de ${brl(l.orcado!)}'),
                     if (l.gasto > l.orcado!)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),

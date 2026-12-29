@@ -123,6 +123,35 @@ class _CasaState extends State<Casa> with WidgetsBindingObserver {
     });
   }
 
+  /// Menu de baixo: cada lugar com a sua cor (a mesma dos quadros), e o aberto num fundo cheio dela.
+  Widget _barraDeBaixo(BuildContext context, void Function(int) irPara) {
+    final escuro = Theme.of(context).brightness == Brightness.dark;
+    Color tom(Color c) => escuro ? Color.lerp(c, Colors.white, .4)! : c;
+    const lugares = [
+      (Icons.home, 'Início', Color(0xFF257DE0)),
+      (Icons.receipt_long, 'Lançamentos', Color(0xFF00897B)),
+      (Icons.flag, 'Planejar', Color(0xFFD4591F)),
+      (Icons.bar_chart, 'Gráficos', Color(0xFF6A4CE2)),
+      (Icons.settings, 'Ajustes', Color(0xFFC2407A)),
+    ];
+    final aberta = lugares[_aba].$3;
+    return NavigationBar(
+      selectedIndex: _aba,
+      onDestinationSelected: irPara,
+      indicatorColor: aberta,
+      labelTextStyle: WidgetStateProperty.resolveWith((s) => TextStyle(
+          fontSize: 10,
+          letterSpacing: -0.1,
+          fontWeight: s.contains(WidgetState.selected) ? FontWeight.w800 : FontWeight.w600,
+          color: s.contains(WidgetState.selected) ? tom(aberta) : null)),
+      destinations: [
+        for (final (icone, nome, cor) in lugares)
+          NavigationDestination(
+              icon: Icon(icone, color: tom(cor)), selectedIcon: Icon(icone, color: Colors.white), label: nome),
+      ],
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final telas = [const TelaResumo(), const TelaLancamentos(), const TelaPlanejar(), const TelaGraficosAvisos(), const TelaMais()];
@@ -187,20 +216,7 @@ class _CasaState extends State<Casa> with WidgetsBindingObserver {
               : telas[_aba],
           floatingActionButton: _aba <= 1 ? botaoAdicionar : null,
           // a barra de baixo não cresce com a letra do sistema: com letra grande os nomes quebravam
-          bottomNavigationBar: larga ? null : MediaQuery.withNoTextScaling(child: NavigationBar(
-            selectedIndex: _aba,
-            onDestinationSelected: irPara,
-            destinations: const [
-              NavigationDestination(icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Início'),
-              NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long),
-                  label: 'Lançamentos'),
-              NavigationDestination(icon: Icon(Icons.flag_outlined), selectedIcon: Icon(Icons.flag), label: 'Planejar'),
-              NavigationDestination(icon: Icon(Icons.bar_chart_outlined), selectedIcon: Icon(Icons.bar_chart),
-                  label: 'Gráficos'),
-              NavigationDestination(icon: Icon(Icons.settings_outlined), selectedIcon: Icon(Icons.settings),
-                  label: 'Ajustes'),
-            ],
-          )),
+          bottomNavigationBar: larga ? null : MediaQuery.withNoTextScaling(child: _barraDeBaixo(context, irPara)),
         );
       }),
     );

@@ -20,11 +20,14 @@ void _abrirContas(BuildContext context, Estado e) => Navigator.of(context).push(
     builder: (_) => EstadoScope(
         estado: e, child: Scaffold(appBar: AppBar(title: const Text('Contas a pagar')), body: const TelaContasPagar()))));
 
-/// Recados que pedem um toque e, abaixo dos números, o saldo, o que falta, para onde foi e a fatura.
+/// Recados pedem um toque; contas: saldo, o que falta e a fatura; destino: do que entrou, para onde foi.
+enum ParteInicio { recados, contas, destino }
+
+
 class InicioExtras extends StatelessWidget {
-  const InicioExtras(this.e, {super.key, required this.topo});
+  const InicioExtras(this.e, {super.key, required this.parte});
   final Estado e;
-  final bool topo; // true: só os recados; false: os quadros de números
+  final ParteInicio parte;
 
   @override
   Widget build(BuildContext context) => FutureBuilder<DadosInicio>(
@@ -33,7 +36,9 @@ class InicioExtras extends StatelessWidget {
           final d = s.data;
           if (d == null) return const SizedBox.shrink();
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: topo ? _recados(context, d) : _quadros(context, d));
+              children: parte == ParteInicio.recados
+                  ? _recados(context, d)
+                  : _quadros(context, d, destino: parte == ParteInicio.destino));
         },
       );
 
@@ -74,7 +79,7 @@ class InicioExtras extends StatelessWidget {
     ];
   }
 
-  List<Widget> _quadros(BuildContext context, DadosInicio d) {
+  List<Widget> _quadros(BuildContext context, DadosInicio d, {required bool destino}) {
     final t = Theme.of(context).textTheme;
     final r = d.mes;
     final s = d.saldo, g = d.guardado, prev = d.ins.previsao;
@@ -118,6 +123,7 @@ class InicioExtras extends StatelessWidget {
     ];
     final cartoes = {for (final (x, _, _, _) in d.quadroFatura) x.nome};
     return [
+      if (!destino)
       quadro('💰 Saldo', 'O que sobra num mês passa para o seguinte. Com o saldo do banco, é o saldo das contas; sem '
           'ele, é tudo o que entrou menos tudo o que saiu desde o primeiro lançamento.', [
         linha('Veio de $anterior', brl(s.veio)),
@@ -134,7 +140,7 @@ class InicioExtras extends StatelessWidget {
           Text('⚠️ $anterior fechou negativo? Confira o saldo no Calendário e os repetidos.',
               style: TextStyle(color: corAtencao(context), fontWeight: FontWeight.w700)),
       ]),
-      if (prev != null)
+      if (!destino && prev != null)
         quadro('🔮 Previsão de gastos', 'Já gasto, mais o que falta pagar. O dia a dia dos dias que faltam não entra.', [
           if (prev.semHistorico)
             Text('Precisa de um mês anterior. Já gasto neste mês: ${brl(prev.jaGasto)}.')
@@ -150,7 +156,7 @@ class InicioExtras extends StatelessWidget {
                 label: FittedBox(child: Text('Falta pagar neste mês: ${brl(prev.falta!.total)}'))),
           ],
         ]),
-      if (r.quantidade > 0 && base > 0)
+      if (destino && r.quantidade > 0 && base > 0)
         quadro('🧾 Do que entrou, para onde foi',
             'Contas fixas: aluguel, contas, assinaturas, parcelas e o que se repete todo mês. Dia a dia: o que dá para '
             'controlar.', [
@@ -180,7 +186,7 @@ class InicioExtras extends StatelessWidget {
                     ]),
                 child: Text('Ver as ${f.itens.length} contas fixas')),
         ]),
-      if (d.quadroFatura.isNotEmpty || r.cartao != 0)
+      if (!destino && (d.quadroFatura.isNotEmpty || r.cartao != 0))
         quadro('💳 Fatura do cartão', null, [
           for (final (x, gasto, situacao, aqui) in d.quadroFatura)
             BlocoFatura(x, gasto, situacao, aqui, comNome: cartoes.length > 1, compacto: false),

@@ -70,8 +70,12 @@ void main() {
     await foto('inicio1');
     await descer(520);
     await foto('inicio2');
-    await descer(520);
-    await foto('inicio3');
+    await t.tap(find.widgetWithText(Tab, 'Contas'));
+    await foto('inicio-contas');
+    expect(find.textContaining('💰 Saldo'), findsOneWidget);
+    await t.tap(find.widgetWithText(Tab, 'Gastos'));
+    await foto('inicio-gastos');
+    expect(find.textContaining('Do que entrou'), findsOneWidget);
     await abrir(const TelaPlanejar());
     await foto('cal1');
     await descer(560);

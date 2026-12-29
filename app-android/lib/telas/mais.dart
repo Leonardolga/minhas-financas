@@ -33,7 +33,7 @@ class _Atalhos extends StatelessWidget {
             estado: e,
             child: titulo.isEmpty ? tela : Scaffold(appBar: AppBar(title: Text(titulo)), body: Legivel(child: tela)))));
     Widget grupo(String t) => Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
           child: Text(t,
               style: Theme.of(context).textTheme.labelLarge?.copyWith(color: Theme.of(context).colorScheme.primary)),
         );
@@ -45,7 +45,7 @@ class _Atalhos extends StatelessWidget {
     void fechar() {
       if (par.isEmpty) return;
       linhas.add(Padding(
-        padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
         child: IntrinsicHeight(child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           for (var i = 0; i < 3; i++) ...[
             if (i > 0) const SizedBox(width: 8),
@@ -66,7 +66,7 @@ class _Atalhos extends StatelessWidget {
       }
     }
     fechar();
-    return ListView(padding: const EdgeInsets.only(top: 8, bottom: 24), children: linhas);
+    return ListView(padding: const EdgeInsets.only(top: 6, bottom: 8), children: linhas);
   }
 }
 
@@ -90,10 +90,13 @@ final _coresDosAtalhos = <IconData, Color>{
 };
 
 final _curtos = <IconData, String>{
-  Icons.insights: 'Avisos e PDF',
+  Icons.insights: 'Avisos\ne PDF',
   Icons.people_outline: 'PIX',
   Icons.upload_file: 'Importar',
-  Icons.sync: 'Sincro\u00adnizar',
+  Icons.sync: 'Sincronizar',
+  Icons.bar_chart: 'Gráficos',
+  Icons.account_balance: 'Contas\nbancárias',
+  Icons.credit_card: 'Cartão de\ncrédito',
   Icons.label_outline: 'Pendentes',
   Icons.sell_outlined: 'Categorias',
   Icons.join_inner: 'Nomes',
@@ -118,13 +121,16 @@ class _Quadro extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         onTap: aoTocar,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 9),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
           child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-            CircleAvatar(radius: 19, backgroundColor: cor, child: Icon(icone, color: Colors.white)),
-            const SizedBox(height: 6),
-            Text(titulo, textAlign: TextAlign.center,
-                maxLines: 2,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(height: 1.15)),
+            CircleAvatar(radius: 17, backgroundColor: cor, child: Icon(icone, color: Colors.white)),
+            const SizedBox(height: 4),
+            // palavra comprida diminui um pouco em vez de quebrar no meio
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(titulo, textAlign: TextAlign.center, softWrap: false,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(height: 1.15)),
+            ),
           ]),
         ),
       ),

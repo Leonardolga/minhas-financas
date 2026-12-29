@@ -13,10 +13,30 @@ import re
 from collections import Counter
 import logging
 import os
+import sys
+import threading
 
 import pandas as pd
 
 import altair as alt
+
+# Atualizou com o app aberto? As telas (este arquivo) são lidas de novo, mas as partes que já estavam na
+# memória continuam antigas e quebravam ("object has no attribute ..."). Só fechando e abrindo resolve.
+
+
+def pedir_para_reabrir():
+    st.warning("🔄 O programa foi atualizado enquanto estava aberto. Feche aqui e abra de novo pelo atalho "
+               "**Minhas Finanças** para usar a versão nova. Seus dados estão salvos.")
+    if st.button("⏻ Fechar o app", type="primary", key="reabrir"):
+        st.success("Fechado. Pode fechar esta aba e abrir de novo pelo atalho.")
+        threading.Timer(1.0, lambda: os._exit(0)).start()
+    st.stop()
+
+
+_na_memoria = sys.modules.get("db")
+if _na_memoria is not None and getattr(_na_memoria, "VERSAO_CARREGADA", None) != \
+        Path(__file__).with_name("VERSAO").read_text(encoding="utf-8").strip():
+    pedir_para_reabrir()
 
 import ajuda
 import analise
@@ -85,6 +105,8 @@ def perfil_atual():
 def banco():
     caminho, chave = str(perfil_atual().banco), chave_atual()
     b = _banco(caminho, chave)
+    if type(b) is not Banco:  # o db.py foi relido, mas o banco guardado é o de antes da atualização
+        pedir_para_reabrir()
     _detectar_titular(caminho, chave)
     _detectar_poupanca(caminho, chave)
     return b

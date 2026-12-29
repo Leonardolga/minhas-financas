@@ -51,6 +51,9 @@ REGRAS_V1 = {"SALARIO", "RENDIMENTO", "REND PAGO", "TARIFA", "DROGASIL", "DROGA 
              "FARMACIA", "ODONTO", "PSICOLOG", "POSTO", "PARK", "UBER", "99APP", "IFOOD",
              "RESTAURANTE", "SUPERMERCADO", "NETFLIX", "SPOTIFY"}
 
+# a versão do programa quando este arquivo foi lido (o app.py confere com a do disco)
+VERSAO_CARREGADA = Path(__file__).with_name("VERSAO").read_text(encoding="utf-8").strip()
+
 def _regras_pessoais():
     """Regras de quem usa o app (lojas, planos de saúde etc.), guardadas fora do código em
     regras_pessoais.json, para não irem junto quando o programa é compartilhado/atualizado."""

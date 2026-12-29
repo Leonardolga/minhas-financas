@@ -114,7 +114,8 @@ def _gravar(novos: dict, destino: Path, pasta_guarda: Path):
     """Copia {caminho relativo: conteúdo} para destino, guardando os arquivos substituídos. Devolve quantos mudaram."""
     destino = Path(destino).resolve()
     mudados = 0
-    for rel, conteudo in novos.items():
+    # VERSAO por último: se algum arquivo falhar (preso pelo OneDrive, antivírus), a próxima abertura tenta de novo
+    for rel, conteudo in sorted(novos.items(), key=lambda par: par[0] == Path("VERSAO")):
         alvo = destino / rel
         if alvo.exists() and alvo.read_bytes() == conteudo:
             continue

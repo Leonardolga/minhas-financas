@@ -79,7 +79,9 @@ void main() {
     await abrir(const TelaPlanejar());
     await foto('cal1');
     await descer(560);
-    await t.tap(find.text('29').first);
+    // a conta do dia 20 não foi paga: antes dele está no dia 20; depois, aparece atrasada no dia de hoje.
+    // Assim há o que mudar em qualquer data que o teste rode.
+    await t.tap(find.text('${h.day > 20 ? h.day : 20}').first);
     await espera();
     await descer(260);
     await foto('cal2');

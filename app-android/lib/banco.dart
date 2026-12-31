@@ -1050,6 +1050,11 @@ class Banco {
     }
     await db.delete('regras', where: 'categoria_id = ?', whereArgs: [id]);
     await db.delete('orcamento', where: 'categoria_id = ?', whereArgs: [id]);
+    // os valores de cada mês vão junto, para não voltarem numa categoria nova com o mesmo nome
+    for (final r in await db.query('config', where: "chave GLOB 'orcmes_*'")) {
+      if (atual.isEmpty || (r['chave'] as String).split('_').sublist(3).join('_') != atual.first['nome']) continue;
+      await db.delete('config', where: 'chave = ?', whereArgs: [r['chave']]);
+    }
     await db.delete('categorias', where: 'id = ?', whereArgs: [id]);
   }
 

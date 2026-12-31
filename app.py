@@ -439,11 +439,11 @@ def _chave_periodo():
 
 def periodo():
     """(ano, mês) escolhido na barra lateral, o mesmo para todas as páginas.
-    Começa no mês mais recente que tem lançamentos (ou no mês atual se não houver)."""
+    Começa no mês atual."""
     k = _chave_periodo()
     if k not in st.session_state:
         hoje = date.today()
-        st.session_state[k] = banco().ultimo_mes_com_dados() or (hoje.year, hoje.month)
+        st.session_state[k] = (hoje.year, hoje.month)
     return st.session_state[k]
 
 
@@ -2142,7 +2142,7 @@ def kpis_do_mes(df, ano, mes, atual, ant, colunas=None, linhas=True):
     """Entradas, saídas e saldo em cartões, com a linha dos últimos 6 meses embaixo de cada número
     (linhas=False: só os números, numa faixa baixa)."""
     serie = analise.serie_mensal(df, ano, mes, 6)
-    tem_ant = ant["tem_dados"]
+    tem_ant = ant["tem_dados"] and atual["tem_dados"]  # mês ainda vazio não "caiu 100%"
     c1, c2, c3 = colunas or st.columns(3)
     ajuda = "A linha mostra os últimos 6 meses." if linhas else "Em relação ao mês anterior."
     if not linhas:
@@ -3380,7 +3380,13 @@ def pagina_resumo():
                   help="Transferências para a poupança neste mês.")
     faixa_saldo(b, lancs, ano, mes)
     if not atual["tem_dados"]:
-        st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano}.")
+        st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano} ainda.")
+        ultimo = b.ultimo_mes_com_dados()
+        if ultimo and ultimo != (ano, mes):
+            st.button(f"Ver {MESES[ultimo[1] - 1].lower()}/{ultimo[0]}, o último mês com lançamentos",
+                      key="ver_ultimo_mes", on_click=definir_periodo, args=ultimo)
+        if falta:
+            secao_falta(b, falta, ano, mes)
         return
 
     if falta:

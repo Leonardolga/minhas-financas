@@ -1471,6 +1471,9 @@ class Banco:
                     "Mova-os para outra categoria antes de excluir."
                 )
             con.execute("DELETE FROM categorias WHERE id = ?", (categoria_id,))
+            if atual:
+                import orcamento  # aqui dentro: orcamento.py importa o db
+                orcamento.apagar(con, atual[0])
 
     # ---------- Lançamentos ----------
     def _validar(self, con, data_, descricao, valor, tipo, categoria_id):

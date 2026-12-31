@@ -76,6 +76,13 @@ def renomear(con, antigo, novo):
                         (_chave(mes, tipo == "s", novo), valor))
 
 
+def apagar(con, nome):
+    """Categoria excluída: os valores de cada mês vão junto, para não voltarem numa nova com o mesmo nome."""
+    for (chave,) in con.execute("SELECT chave FROM config WHERE chave GLOB 'orcmes_*'").fetchall():
+        if chave.split("_", 3)[3] == nome:
+            con.execute("DELETE FROM config WHERE chave = ?", (chave,))
+
+
 def itens(b, categoria_id, ano, mes):
     """Os gastos do mês numa categoria, como o orçamento soma: sem o pagamento da fatura, com as compras dela.
     categoria_id None: os das OUTRAS categorias (para "trazer")."""

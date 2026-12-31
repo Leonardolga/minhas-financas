@@ -142,7 +142,7 @@ class _GraficosComputadorState extends State<GraficosComputador> {
     if (!atual.temDados) nota = 'Nenhum lançamento em ${meses[e.mes - 1]}/${e.ano}. $nota';
 
     Numero numero(String rotulo, double v, double antes, String ajuda, {bool menorMelhor = false, bool saldo = false}) {
-      final delta = ant.temDados ? (saldo ? deltaSaldoTexto : deltaTexto)(v, antes) : null;
+      final delta = ant.temDados && atual.temDados ? (saldo ? deltaSaldoTexto : deltaTexto)(v, antes) : null;
       final bom = (v >= antes) != menorMelhor;
       return Numero(rotulo, brl(v.abs()), ajuda: ajuda, sub: delta, corSub: bom ? verde : vermelho);
     }

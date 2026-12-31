@@ -309,6 +309,14 @@ const _folgaExtrato = 3; // dias que o banco pode levar para mostrar um pagament
 bool _nomeClaro(String nome, String outro) =>
     _palavras(nome).difference(_palavras(_genericas)).intersection(_palavras(outro)).isNotEmpty;
 
+/// Para marcar sozinho: o nome de verdade e, se o valor mudou, o nome inteiro da conta (uma palavra solta em comum,
+/// como "casa", junta gastos de coisas diferentes).
+bool _semDuvida(String nome, double valor, String outro, double outroValor) {
+  if (!_nomeClaro(nome, outro)) return false;
+  if ((outroValor - valor).abs() <= (valor * 0.03 > 5 ? valor * 0.03 : 5)) return true;
+  return _palavras(outro).containsAll(_palavras(nome).difference(_palavras(_genericas)));
+}
+
 /// Pagamentos do extrato que combinam com uma conta, para a pessoa confirmar.
 Future<List<Sugestao>> sugestoes(Banco b, DateTime hoje) async {
   final contas = await listar(b);
@@ -374,7 +382,7 @@ Future<List<Sugestao>> sugestoes(Banco b, DateTime hoje) async {
     gastos.add(j);
     final clara = contasDe[j]!.length == 1 &&
         pagamentosDe[i]!.length == 1 &&
-        _nomeClaro(abertas[i].conta.nome, livres[j].descricao);
+        _semDuvida(abertas[i].conta.nome, abertas[i].conta.valor, livres[j].descricao, livres[j].valor);
     saida.add((
       i,
       Sugestao(abertas[i], livres[j], abertas[i].paga?.manual == true ? 'mesmo' : 'essa',

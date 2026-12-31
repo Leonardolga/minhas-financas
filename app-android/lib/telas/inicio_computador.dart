@@ -172,7 +172,7 @@ class InicioComputador extends StatelessWidget {
 
     // diferença para o mês anterior: verde quando melhorou, vermelho quando piorou
     (String, Color)? delta(double atual, double antes, {bool menorMelhor = false, bool saldo = false}) {
-      if (antes == 0) return null;
+      if (antes == 0 || r.quantidade == 0) return null; // mês ainda vazio não "caiu 100%"
       if (saldo) {
         return (deltaSaldoTexto(atual, antes)!, atual >= antes ? corEntrada(context) : corAlerta(context));
       }
@@ -574,8 +574,23 @@ class InicioComputador extends StatelessWidget {
               const SizedBox(height: 8),
               if (r.quantidade == 0)
                 Expanded(
-                    child: Vazio('📝', 'Nenhum lançamento em ${meses[e.mes - 1].toLowerCase()}/${e.ano}',
-                        'Importe o extrato ou anote um lançamento.'))
+                    child: Center(
+                        child: SingleChildScrollView(
+                            child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text('📝 Nenhum lançamento em ${meses[e.mes - 1].toLowerCase()}/${e.ano} ainda.',
+                      style: t.titleMedium, textAlign: TextAlign.center),
+                  const SizedBox(height: 6),
+                  const Text('Importe o extrato ou anote um lançamento.', textAlign: TextAlign.center),
+                  const SizedBox(height: 12),
+                  Wrap(alignment: WrapAlignment.center, spacing: 10, runSpacing: 8, children: [
+                    if (falta != null)
+                      FilledButton.tonalIcon(
+                          onPressed: () => abrirFalta(context, e),
+                          icon: const Icon(Icons.receipt_long),
+                          label: Text('Falta pagar neste mês: ${brl(falta.total)}')),
+                    BotaoUltimoMes(e),
+                  ]),
+                ]))))
               else ...[
                 destino,
                 const SizedBox(height: 8),

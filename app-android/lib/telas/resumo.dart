@@ -12,6 +12,7 @@ import '../regras.dart';
 import 'analises.dart';
 import 'nomes.dart';
 import 'pendentes.dart';
+import 'comum.dart';
 import 'contas.dart';
 import 'copia.dart';
 import 'graficos.dart';
@@ -52,6 +53,7 @@ class TelaResumo extends StatelessWidget {
           _Cartao(r.saldo >= 0 ? 'Sobrou' : 'Faltou', brl(r.saldo.abs()),
               r.saldo >= 0 ? cores.primary : cores.error, Icons.account_balance_wallet_outlined, grande: true),
           const SizedBox(height: 4),
+          if (r.quantidade == 0) Center(child: BotaoUltimoMes(e)),
           _Avisos(e, r),
         ];
         final contas = <Widget>[
@@ -63,7 +65,7 @@ class TelaResumo extends StatelessWidget {
           InicioExtras(e, parte: ParteInicio.destino),
           const SizedBox(height: 12),
           if (r.quantidade == 0)
-            _Vazio()
+            Column(children: [_Vazio(), BotaoUltimoMes(e)])
           else if (r.saidasPorCategoria.isEmpty)
             const Padding(padding: EdgeInsets.all(24), child: Text('Nenhuma saída neste mês.', textAlign: TextAlign.center))
           else ...[

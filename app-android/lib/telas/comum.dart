@@ -75,6 +75,24 @@ void avisarIguais(ScaffoldMessengerState m, Banco b, VoidCallback mudou) {
   ));
 }
 
+/// Num mês ainda sem lançamentos: o caminho de volta para o último que tem.
+class BotaoUltimoMes extends StatelessWidget {
+  const BotaoUltimoMes(this.e, {super.key});
+  final Estado e;
+  @override
+  Widget build(BuildContext context) => FutureBuilder<(int, int)?>(
+        future: e.banco.ultimoMesComDados(),
+        builder: (context, s) {
+          final u = s.data;
+          if (u == null || u == (e.ano, e.mes)) return const SizedBox.shrink();
+          return OutlinedButton(
+              onPressed: () => e.irPara(u.$1, u.$2),
+              child: Text('Ver ${meses[u.$2 - 1].toLowerCase()}/${u.$1}, o último com lançamentos',
+                  textAlign: TextAlign.center));
+        },
+      );
+}
+
 class Vazio extends StatelessWidget {
   const Vazio(this.emoji, this.titulo, this.texto, {super.key});
   final String emoji, titulo, texto;

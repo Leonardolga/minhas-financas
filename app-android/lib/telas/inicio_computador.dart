@@ -563,8 +563,10 @@ class InicioComputador extends StatelessWidget {
                       : prev != null
                       ? numero('Previsão de gastos', prev.previsto, cores.onSurface,
                           ajuda: 'Já gasto: ${brl(prev.jaGasto)}, mais o que falta pagar: '
-                              '${brl(prev.previsto - prev.jaGasto)}. Confira a lista em Falta pagar neste mês. O dia a '
-                              'dia dos dias que faltam não entra. A linha mostra o gasto somado dia a dia.',
+                              '${brl(prev.previsto - prev.jaGasto + prev.naFatura)}. '
+                              '${prev.avisoFatura.isEmpty ? '' : '${prev.avisoFatura} '}'
+                              'Confira a lista em Falta pagar neste mês. O dia a dia dos dias que faltam não entra. '
+                              'A linha mostra o gasto somado dia a dia.',
                           sub: 'faltam ${brl(prev.previsto - prev.jaGasto)}',
                           linha: d.acumulado)
                       : numero('Guardado no mês', f.poupanca, cores.onSurface,
@@ -748,7 +750,7 @@ Future<MesFuturo?> carregarFuturo(Estado e) async {
   final b = e.banco;
   final conta = e.contaId;
   final faturas = conta != null
-      ? const <(String, DateTime, double)>[]
+      ? const <FaturaPrevista>[]
       : await b.faturasPrevistas(e.ano, e.mes);
   return mesFuturo(parcelas: conta == null ? await b.parcelasDoMes(e.ano, e.mes) : null,
       await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: conta), e.ano, e.mes,

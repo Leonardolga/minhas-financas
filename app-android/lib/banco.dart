@@ -1040,13 +1040,21 @@ class Banco {
   }
 
   Future<void> excluirCategoria(int id) async {
-    final atual = await db.query('categorias', columns: ['nome'], where: 'id = ?', whereArgs: [id]);
+    final atual = await db.query('categorias', columns: ['nome', 'tipo'], where: 'id = ?', whereArgs: [id]);
     if (atual.isNotEmpty) _livreParaMudar(atual.first['nome'] as String);
     final n = (Sqflite.firstIntValue(
                 await db.rawQuery('SELECT COUNT(*) FROM lancamentos WHERE categoria_id = ?', [id])) ?? 0) +
         (Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM fatura_itens WHERE categoria_id = ?', [id])) ?? 0);
     if (n > 0) {
       throw ArgumentError('Esta categoria tem ${qtd(n, 'lançamento')}. Mude a categoria deles antes de excluir.');
+    }
+    final nome = atual.isEmpty ? null : atual.first['nome'] as String;
+    if (nome != null && atual.first['tipo'] == 'saida') {
+      final contas = await _contasEmAberto(nome);
+      if (contas.isNotEmpty) {
+        throw ArgumentError('Esta categoria é usada em contas a pagar: ${contas.join(', ')}. '
+            'Mude a categoria delas em Contas a pagar antes de excluir.');
+      }
     }
     await db.delete('regras', where: 'categoria_id = ?', whereArgs: [id]);
     await db.delete('orcamento', where: 'categoria_id = ?', whereArgs: [id]);
@@ -1056,6 +1064,32 @@ class Banco {
       await db.delete('config', where: 'chave = ?', whereArgs: [r['chave']]);
     }
     await db.delete('categorias', where: 'id = ?', whereArgs: [id]);
+    // conta já encerrada, anotado no calendário e marca de fixa não guardam o nome que sumiu
+    if (nome != null && (await db.query('categorias', where: 'nome = ?', whereArgs: [nome])).isEmpty) {
+      await _renomearOndeGuardaONome(nome, '');
+      final fixas = await categoriasFixas();
+      if (fixas.contains('')) await definirCategoriasFixas({...fixas}..remove(''));
+    }
+  }
+
+  /// Nomes das contas a pagar dessa categoria que ainda têm algum mês sem pagar (db.py faz o mesmo).
+  Future<List<String>> _contasEmAberto(String categoria) async {
+    final pagos = {for (final r in await db.query('config', where: "chave GLOB 'pago_*'")) r['chave'] as String};
+    final abertas = <String>[];
+    for (final r in await db.query('config', where: "chave GLOB 'pagar_*'")) {
+      final conta = jsonDecode(r['valor'] as String) as Map<String, dynamic>;
+      if (conta['categoria'] != categoria) continue;
+      final venc = DateTime.parse(conta['vencimento'] as String);
+      final vezes = conta['vezes'] as int?;
+      final id = (r['chave'] as String).substring(6);
+      bool semPagar(int k) {
+        final m = DateTime(venc.year, venc.month + k, 1);
+        return !pagos.contains('pago_${id}_${m.year}-${m.month.toString().padLeft(2, '0')}');
+      }
+
+      if (vezes == null || Iterable<int>.generate(vezes).any(semPagar)) abertas.add(conta['nome'] as String);
+    }
+    return abertas..sort();
   }
 
   // ---------------------------------------------------------------- regras

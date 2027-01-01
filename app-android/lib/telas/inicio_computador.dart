@@ -79,6 +79,8 @@ Future<DadosInicio> carregarInicio(Estado e) async {
     for (var i = 5; i >= 0; i--)
       await b.resumo(DateTime(e.ano, e.mes - i, 1).year, DateTime(e.ano, e.mes - i, 1).month, contaId: e.contaId)
   ];
+  // mês ainda vazio fica fora da linha, senão ela despenca para zero
+  if (d.mes.quantidade == 0) d.serie.removeLast();
   final porDia = <int, double>{};
   for (final g in await gastosDoMes(b, e.ano, e.mes)) {
     if (!categoriasPoupanca.contains(g.categoria)) porDia[g.data.day] = (porDia[g.data.day] ?? 0) + g.valor;

@@ -39,4 +39,26 @@ void main() {
     final nova = await b.criarCategoria('Viagem', 'saida');
     expect((await b.valoresDoOrcamento('2027-02'))[nova], null);
   });
+
+  test('categoria usada numa conta a pagar: pede para trocar antes de excluir', () async {
+    final b = await novoBanco();
+    final id = await b.criarCategoria('Bicho', 'saida');
+    await cp.salvar(b, 'Ração inventada', 80, DateTime(2027, 1, 3), categoria: 'Bicho');
+    await expectLater(b.excluirCategoria(id), throwsA(predicate((x) => '$x'.contains('Ração inventada'))));
+    expect((await b.categorias('saida')).any((c) => c.id == id), true);
+  });
+
+  test('excluir categoria limpa conta encerrada, anotado e marca de fixa', () async {
+    final b = await novoBanco();
+    final id = await b.criarCategoria('Bicho', 'saida');
+    final conta = await cp.salvar(b, 'Vacina inventada', 80, DateTime(2027, 1, 3), vezes: 1, categoria: 'Bicho');
+    await cp.pagar(b, conta, '2027-01', DateTime(2027, 1, 3), 80, 'banco');
+    await b.db.insert('previstos',
+        {'data': '2027-02-03', 'descricao': 'Banho', 'valor': 50, 'tipo': 'saida', 'categoria': 'Bicho'});
+    await b.definirCategoriasFixas({'Bicho', 'Moradia'});
+    await b.excluirCategoria(id);
+    expect((await cp.listar(b)).single.categoria, '');
+    expect((await b.categoriasFixas()).contains('Bicho'), false);
+    expect((await b.db.query('previstos')).single['categoria'], '');
+  });
 }

@@ -65,6 +65,13 @@ const comoUsar = <String, (String, List<String>)>{
     'Na aba Usar a sobra, diga para onde vai o que sobrou: reservas (guardar) ou gastos extras. O gráfico mostra quanto já tem destino e quanto ainda está livre.',
     'A calculadora é só para planejar: ela não mexe nos seus lançamentos.',
   ]),
+  'simulador': ('Veja como ficam os próximos meses se você fizer uma compra, antes de comprar.', [
+    'Informe o valor, em quantas parcelas e o mês da primeira. Não precisa salvar: nada é gravado.',
+    'O saldo no fim do mês de hoje vem calculado; se você sabe um valor melhor, troque.',
+    'A linha sem a compra é a previsão que o Calendário já faz; a com a compra desconta as parcelas.',
+    'É uma estimativa: conta o salário, as contas que se repetem, as contas a pagar e o gasto do dia a dia dos '
+        'últimos meses. O 13º e outros dinheiros incertos não entram.',
+  ]),
   'fechamento': ('O que o app previa para o mês x o que aconteceu, conta por conta.', [
     'A previsão é a que o app faria no dia 1º, com os meses anteriores.',
     'Marque Só desta vez no que não vai se repetir: continua nos totais, mas sai das próximas projeções.',

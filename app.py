@@ -2738,7 +2738,7 @@ def pagina_calendario():
                                          else f"{brl(r['minimo'])} a {brl(r['maximo'])}")
                    + f" ({r['meses']} de {r['de_meses']} meses)"} for r in p["recorrentes"]]
         linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "conta a pagar" if r.get("conta_pagar") else "fatura importada" if r.get("fatura") else "você anotou",
-                    "Tipo": GRUPO_CAL["previsto"],
+                    "Tipo": "💳 Fatura" if r.get("fatura") else GRUPO_CAL["previsto"],
                     "Categoria": r["categoria"], "Valor": r["valor"] if r["tipo"] == "entrada" else -r["valor"],
                     "Nos últimos meses": "—"} for r in p["previstos"]]
         linhas.sort(key=lambda l: l["Dia"])
@@ -3426,9 +3426,12 @@ def pagina_resumo():
                   border=True, height="stretch", help="Ainda não dá para prever: importe ou anote pelo menos um mês anterior. "
                                     f"Já gasto neste mês: {brl(previsao['ate_agora'])}.")
     elif previsao and falta:
-        c4.metric("Previsão de gastos", brl(previsao["previsto"]), f"faltam {brl(falta['total'])}",
+        c4.metric("Previsão de gastos", brl(previsao["previsto"]),
+                  f"faltam {brl(previsao['previsto'] - previsao['ate_agora'])}",
                   delta_color="off", delta_arrow="off", border=True, height="stretch",
                   help=f"Já gasto: {brl(previsao['ate_agora'])}, mais o que falta pagar: {brl(falta['total'])}. "
+                       + (f"Menos {brl(previsao['na_fatura'])} do pagamento do cartão, porque as compras da fatura já "
+                          "estão no que foi gasto. " if previsao["na_fatura"] else "") +
                        "Confira a lista em Falta pagar neste mês, logo abaixo. O dia a dia dos dias que faltam não "
                        "entra." + (f" O último gasto que o app conhece é do dia {falta['ultimo']}."
                                    if falta["ultimo"] < date.today().day else ""),
@@ -3571,8 +3574,9 @@ def previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat):
                                    b.ajustes_falta(ano, mes), contas_pagar.mudancas(b))
     if falta:
         # a fatura em aberto já está no que foi gasto: o pagamento dela, que está na lista, não soma de novo
-        previsao["previsto"] = previsao["ate_agora"] + falta["total"] - (0 if conta_filtro() else
-            calendario.cartao_ja_contado(falta["itens"], b.listar_faturas(), lancs, ano, mes))
+        previsao["na_fatura"] = 0 if conta_filtro() else calendario.cartao_ja_contado(
+            falta["itens"], b.listar_faturas(), lancs, ano, mes)
+        previsao["previsto"] = previsao["ate_agora"] + falta["total"] - previsao["na_fatura"]
         previsao["dia"] = falta["ultimo"]
     return previsao, falta
 

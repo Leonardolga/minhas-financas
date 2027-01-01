@@ -69,6 +69,7 @@ const comoUsar = <String, (String, List<String>)>{
     'Informe o valor, em quantas parcelas e o mês da primeira. Não precisa salvar: nada é gravado.',
     'O saldo no fim do mês de hoje vem calculado; se você sabe um valor melhor, troque.',
     'A linha sem a compra é a previsão que o Calendário já faz; a com a compra desconta as parcelas.',
+    'O aviso olha o pior dia de cada mês, não só o fim: a conta pode faltar antes do salário e fechar no azul.',
     'É uma estimativa: conta o salário, as contas que se repetem, as contas a pagar e o gasto do dia a dia dos '
         'últimos meses. O 13º e outros dinheiros incertos não entram.',
   ]),

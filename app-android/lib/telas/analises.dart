@@ -76,6 +76,7 @@ class TelaAnalises extends StatelessWidget {
                 Text(i.previsao!.semHistorico ? '—' : brl(i.previsao!.previsto), style: t.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
                 Text('Já gastou ${brl(i.previsao!.jaGasto)}. '
                     '${i.previsao!.falta != null ? 'Falta pagar ${brl(i.previsao!.falta!.total)}. ' : ''}'
+                    '${i.previsao!.avisoFatura.isEmpty ? '' : '${i.previsao!.avisoFatura} '}'
                     '${i.previsao!.media > 0 ? 'A média dos 3 meses anteriores é ${brl(i.previsao!.media)}.' : ''}'),
                 if (i.previsao!.falta != null) ListaFalta(e, i.previsao!.falta!),
                 if (i.previsao!.media > 0 && i.previsao!.previsto > i.previsao!.media * 1.1)

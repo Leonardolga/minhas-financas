@@ -72,7 +72,7 @@ void main() {
     expect(await gastosDoMes(b, 2026, 12), isEmpty);
     expect((await b.faturas(ano: 2026, mes: 12)).length, 1); // a aba do cartão continua pelo vencimento
     expect(await b.pagasAntes(2026, 12), {1: DateTime(2026, 11, 25)});
-    expect((await b.faturasPrevistas(2026, 12)).single.$3, 0);
+    expect((await b.faturasPrevistas(2026, 12)).single.valor, 0);
   });
 
   test('paga no mês do vencimento ou depois: conta no vencimento', () {

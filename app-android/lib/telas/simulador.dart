@@ -23,7 +23,7 @@ class _TelaSimuladorState extends State<TelaSimulador> {
   int _primeira = 1; // meses depois do mês de hoje
   int _bloco = 0;
   Object? _chave; // só recalcula a previsão quando muda o número de meses, a conta ou os dados
-  Future<({bool conta, double saldo, List<Liquido> liquidos})?>? _base;
+  Future<BaseDaSimulacao?>? _base;
 
   @override
   void didChangeDependencies() {
@@ -65,9 +65,9 @@ class _TelaSimuladorState extends State<TelaSimulador> {
         }
         final base = s.data!;
         final valor = lerValor(_valor.text) ?? 0;
-        final saldo = lerValor(_saldo.text) ?? base.saldo;
         final r = valor > 0
-            ? aplicarCompra(base.liquidos, saldo, valor, parcelas, primeira, (hoje.year, hoje.month))
+            ? simularCompra(base, valor, parcelas, primeira, (hoje.year, hoje.month),
+                saldo: lerValor(_saldo.text))
             : null;
         return LayoutBuilder(builder: (context, lim) {
           final largo = lim.maxWidth >= 800;
@@ -132,18 +132,13 @@ class _TelaSimuladorState extends State<TelaSimulador> {
   List<Widget> _resultado(BuildContext context, Simulacao r, double valor, int parcelas, bool largo) {
     final negativo = corAlerta(context);
     final quanto = parcelas > 1 ? '$parcelas × ${brl(r.parcela)}' : '${brl(valor)} à vista';
-    (int, int)? semNegativo;
-    for (final x in r.meses) {
-      if (x.sem < 0) {
-        semNegativo = x.mes;
-        break;
-      }
-    }
+    final semNegativo = r.semNegativo;
+    final pior = '${dataCurta(r.pior.dia!)}/${r.pior.mes.$1}';
     final ruim = r.primeiroNegativo != null;
     final frase = ruim
-        ? '⚠️ $quanto: com essa compra o saldo fica negativo em ${_nome(r.primeiroNegativo!)}. O pior mês é '
-            '${_nome(r.pior.mes)} (${brl(r.pior.com)}). ${semNegativo != null ? 'Mesmo sem a compra ele já ficaria negativo em ${_nome(semNegativo)}.' : 'Sem a compra ele não fica negativo.'}'
-        : '✅ $quanto: o saldo não fica negativo. O mês mais apertado é ${_nome(r.pior.mes)}, com ${brl(r.pior.com)}.';
+        ? '⚠️ $quanto: com essa compra o saldo pode ficar negativo em ${_nome(r.primeiroNegativo!)}. O pior dia é '
+            '$pior (${brl(r.pior.menor)}). ${semNegativo != null ? 'Mesmo sem a compra ele já ficaria negativo em ${_nome(semNegativo)}.' : 'Sem a compra ele não fica negativo.'}'
+        : '✅ $quanto: o saldo não fica negativo. O dia mais apertado é $pior, com ${brl(r.pior.menor)}.';
     final blocos = [
       for (var i = 0; i < r.meses.length; i += 12)
         r.meses.sublist(i, i + 12 > r.meses.length ? r.meses.length : i + 12)
@@ -204,21 +199,33 @@ class _TelaSimuladorState extends State<TelaSimulador> {
             for (final x in linhas)
               Align(alignment: Alignment.centerRight, child: celula(_inteiro(x.com), estilo: cor(x.com)))
           ]),
+          TableRow(children: [
+            celula('Pior dia, com a compra', primeiro: true),
+            for (final x in linhas)
+              Align(alignment: Alignment.centerRight, child: celula(_inteiro(x.menor), estilo: cor(x.menor)))
+          ]),
         ])
       else
         Table(children: [
           TableRow(children: [
             celula('Mês', estilo: negrito, primeiro: true),
             celula('Sem a compra', estilo: negrito),
-            celula('Com a compra', estilo: negrito)
+            celula('Com a compra', estilo: negrito),
+            celula('Pior dia', estilo: negrito)
           ]),
           for (final x in linhas)
             TableRow(children: [
               celula(_curto(x.mes), primeiro: true),
               Align(alignment: Alignment.centerRight, child: celula(_inteiro(x.sem), estilo: cor(x.sem))),
               Align(alignment: Alignment.centerRight, child: celula(_inteiro(x.com), estilo: cor(x.com))),
+              Align(alignment: Alignment.centerRight, child: celula(_inteiro(x.menor), estilo: cor(x.menor))),
             ]),
         ]),
+      const SizedBox(height: 6),
+      Text(
+          'Sem e com a compra mostram o fim de cada mês. O pior dia conta a parcela como já paga, porque o app não sabe '
+          'em que dia ela vai cair.',
+          style: Theme.of(context).textTheme.bodySmall),
     ];
   }
 }

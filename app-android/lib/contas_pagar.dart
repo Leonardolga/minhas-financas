@@ -731,7 +731,8 @@ Future<List<AVir>> aVir(Banco b, int ano, int mes, DateTime hoje, List<Lancament
   AVir linha(ItemFuturo x) => (item: x, vencimento: _noMes(ano, mes, x.dia));
   if (k > agora) {
     final r = mesFuturo(lancs, ano, mes, hoje,
-        categoriasFixas: fixas, previstos: todos, faturas: faturas, mudancas: muda);
+        categoriasFixas: fixas, previstos: todos, faturas: faturas, mudancas: muda,
+        parcelas: await b.parcelasDoMes(ano, mes));
     return [
       for (final x in r?.contas ?? const <ItemFuturo>[])
         if (x.origem == 'todo mês' || x.origem == 'anotado' || x.origem == 'fatura') linha(x)

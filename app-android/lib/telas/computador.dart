@@ -18,6 +18,7 @@ import 'comum.dart';
 import 'contas_computador.dart';
 import 'editar.dart';
 import 'fechamento.dart';
+import 'simulador.dart';
 import 'graficos_computador.dart';
 import 'importar_computador.dart';
 import 'avisos_computador.dart';
@@ -53,6 +54,7 @@ final _secoes = <(String, List<_Pagina>)>[
     _Pagina('metas', '🏁', 'Metas', (_) => const TelaMetas(), largura: 2400),
     _Pagina('calculadora', '🧮', 'Calculadora', (_) => const TelaCalculadora(), largura: 2400),
     _Pagina('fechamento', '🧾', 'Fechamento do mês', (_) => const TelaFechamento(), largura: 2400),
+    _Pagina('simulador', '🛒', 'Posso comprar?', (_) => const TelaSimulador(), largura: 2400),
   ]),
   ('📊 Gráficos e avisos', [
     _Pagina('graficos', '📊', 'Gráficos', (_) => const SizedBox.shrink(), largura: 2400),

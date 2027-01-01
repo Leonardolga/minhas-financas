@@ -385,10 +385,48 @@ List<ContaPrevista> _novos(List<Map<String, dynamic>> mudancas, int ano, int mes
   ];
 }
 
+const _mesesDo13 = {11, 12};
+
+/// Os meses que valem para o salário: novembro ou dezembro bem acima dos outros tem o 13º junto.
+List<(int, int)> _sem13(Map<(int, int), List<Lancamento>> porMes) {
+  final somas = {for (final e in porMes.entries) e.key: e.value.fold(0.0, (a, l) => a + l.valor)};
+  final meses = porMes.keys.toList()..sort((a, b) => (a.$1 * 12 + a.$2).compareTo(b.$1 * 12 + b.$2));
+  final outros = [for (final m in meses) if (!_mesesDo13.contains(m.$2)) somas[m]!];
+  if (outros.isEmpty) return meses;
+  final teto = _mediana(outros.skip(outros.length > 3 ? outros.length - 3 : 0).toList()) * 1.2;
+  return [for (final m in meses) if (!_mesesDo13.contains(m.$2) || somas[m]! <= teto) m];
+}
+
+/// O pagamento do cartão de costume traz parcelas que já terminaram: tira, sem ficar abaixo das que faltam.
+/// [parcelas]: (quanto já terminou, quanto ainda cai no mês).
+List<ContaPrevista> _tirarParcelas(List<ContaPrevista> recorrentes, (double, double)? parcelas) {
+  final cartao = [for (final r in recorrentes) if (r.tipo == 'saida' && r.categoria == 'Cartão de crédito') r]
+    ..sort((a, b) => b.valor.compareTo(a.valor));
+  if (parcelas == null || cartao.isEmpty) return recorrentes;
+  final (queda, restam) = parcelas;
+  final total = cartao.fold(0.0, (a, r) => a + r.valor);
+  var tirar = total - (total - queda > restam ? total - queda : restam);
+  final novos = <ContaPrevista, double>{};
+  for (final r in cartao) {
+    final parte = tirar < r.valor ? tirar : r.valor;
+    tirar -= parte;
+    novos[r] = _r(r.valor - parte);
+  }
+  return [
+    for (final r in recorrentes)
+      if (!novos.containsKey(r))
+        r
+      else if (novos[r]! > 0)
+        ContaPrevista(r.dia, r.nome, r.categoria, novos[r]!, r.tipo, r.grupo,
+            minimo: r.minimo, maximo: r.maximo, meses: r.meses, deMeses: r.deMeses, chave: r.chave,
+            diaMeio: r.diaMeio, quando: r.quando)
+  ];
+}
+
 /// Projeção de (ano, mes) pelos [n] meses anteriores completos (veja calendario.projecao no PC).
 Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     {Set<String> categoriasFixas = fixasPadrao, double saldoInicio = 0, int n = mesesDaProjecao, List<Previsto> previstos = const [], bool soRecentes = false,
-    List<Map<String, dynamic>> mudancas = const []}) {
+    List<Map<String, dynamic>> mudancas = const [], (double, double)? parcelas}) {
   final base = mesesBase(ano, mes, hoje, n: n).toSet();
   final ls = lancs
       .where((l) => base.contains((l.data.year, l.data.month)) && !l.interna && l.fixa != excecao)
@@ -410,7 +448,7 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     var valor = _mediana(somas);
     if (tipo == 'entrada' && itens.every((l) => l.categoria == 'Salário')) {
       // salário muda com aumento: valem os 3 meses mais recentes
-      final meses = porMes.keys.toList()..sort((a, b) => (a.$1 * 12 + a.$2).compareTo(b.$1 * 12 + b.$2));
+      final meses = _sem13(porMes);
       valor = _mediana([
         for (final m in meses.skip(meses.length > 3 ? meses.length - 3 : 0)) porMes[m]!.fold(0.0, (a, l) => a + l.valor)
       ]);
@@ -442,6 +480,8 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
       if ((l.data.year, l.data.month) == (hoje.year, hoje.month) && l.tipo == 'saida' && !l.interna) _chave(l)
   };
   final rotina = _rotina(ls);
+  final salarioEmOutrosMeses =
+      ls.any((l) => l.tipo == 'entrada' && l.categoria == 'Salário' && !_mesesDo13.contains(l.data.month));
   final separados = <(String, String, List<Lancamento>, bool)>[];
   final extras = <Lancamento>[];
   for (final e in grupos.entries) {
@@ -483,6 +523,12 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     final marcada = (ehDoMes || tipo == 'entrada') && itens.any((l) => l.fixa == 1); // a pessoa disse que é fixa: um mês basta
     // entrada que não é salário só conta se vem quase sempre (PIX de alguém 2 vezes em 6 meses não é certo)
     final minimo = tipo == 'entrada' && nMeses >= 5 && itens.any((l) => l.categoria != 'Salário') ? 3 : 2;
+    if (tipo == 'entrada' &&
+        salarioEmOutrosMeses &&
+        itens.every((l) => l.categoria == 'Salário') &&
+        porMes.keys.every((m) => _mesesDo13.contains(m.$2))) {
+      partes = 0; // parcela do 13º, paga num dia só dela: não vem nos outros meses
+    }
     if (chave.isEmpty || (porMes.length < minimo && !marcada) || partes == 0) {
       (tipo == 'entrada' ? soltasEntrada : soltasSaida).addAll(itens);
       continue;
@@ -572,6 +618,13 @@ Projecao? projecao(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     diaADia = resto;
   }
   final porDiaVar = diaADia / nDias;
+  // depois do "dia a dia": a parcela que terminou não pode voltar como gasto solto
+  final ficam = _tirarParcelas(recorrentes, parcelas);
+  if (!identical(ficam, recorrentes)) {
+    recorrentes
+      ..clear()
+      ..addAll(ficam);
+  }
   final postos = [for (final p in previstos) if (!p.paga && p.data.year == ano && p.data.month == mes) p];
 
   final anotados = {for (final p in postos) p.descricao.toLowerCase()};
@@ -949,10 +1002,11 @@ MesFuturo? mesFuturo(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     {Set<String> categoriasFixas = fixasPadrao,
     List<Previsto> previstos = const [],
     List<(String, DateTime, double)> faturas = const [],
-    List<Map<String, dynamic>> mudancas = const []}) {
+    List<Map<String, dynamic>> mudancas = const [], (double, double)? parcelas}) {
   bool doMes(DateTime d) => d.year == ano && d.month == mes;
   final p = projecao(lancs, ano, mes, hoje,
-      categoriasFixas: categoriasFixas, previstos: previstos, soRecentes: true, mudancas: mudancas);
+      categoriasFixas: categoriasFixas, previstos: previstos, soRecentes: true, mudancas: mudancas,
+      parcelas: faturas.any((f) => doMes(f.$2)) ? null : parcelas);
   final lancados = [for (final l in lancs) if (doMes(l.data) && !l.interna) l];
   final ja = {for (final l in lancados) (l.tipo, _chave(l))};
   final anotados = [for (final x in previstos) if (doMes(x.data) && !x.paga) x];
@@ -1026,11 +1080,13 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
   var inicio = cal.saldoPrevistoFim;
   while (futuro && prox.isBefore(escolhido)) {
     final meio = projecao(lancs, prox.year, prox.month, h,
-        saldoInicio: inicio, previstos: await doMesDe(prox), soRecentes: true, categoriasFixas: fixas, mudancas: mud);
+        saldoInicio: inicio, previstos: await doMesDe(prox), soRecentes: true, categoriasFixas: fixas, mudancas: mud,
+        parcelas: contaId == null ? await b.parcelasDoMes(prox.year, prox.month) : null);
     inicio = meio?.saldoFim ?? inicio;
     prox = DateTime(prox.year, prox.month + 1, 1);
   }
   final p = projecao(lancs, prox.year, prox.month, h,
-      saldoInicio: inicio, previstos: await doMesDe(prox), soRecentes: true, categoriasFixas: fixas, mudancas: mud);
+      saldoInicio: inicio, previstos: await doMesDe(prox), soRecentes: true, categoriasFixas: fixas, mudancas: mud,
+      parcelas: contaId == null ? await b.parcelasDoMes(prox.year, prox.month) : null);
   return (cal, p);
 }

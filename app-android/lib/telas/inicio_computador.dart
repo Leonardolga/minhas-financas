@@ -750,7 +750,8 @@ Future<MesFuturo?> carregarFuturo(Estado e) async {
   final faturas = conta != null
       ? const <(String, DateTime, double)>[]
       : await b.faturasPrevistas(e.ano, e.mes);
-  return mesFuturo(await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: conta), e.ano, e.mes,
+  return mesFuturo(parcelas: conta == null ? await b.parcelasDoMes(e.ano, e.mes) : null,
+      await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: conta), e.ano, e.mes,
       DateTime.now(),
       categoriasFixas: await b.categoriasFixas(),
       mudancas: await cp.mudancas(b),

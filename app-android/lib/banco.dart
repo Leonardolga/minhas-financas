@@ -2248,6 +2248,26 @@ class Banco {
     return r;
   }
 
+  /// (parcelas que já terminaram até o mês, parcelas que ainda caem nele), pela última fatura de cada cartão
+  /// (calendario.parcelas_do_mes no computador). Null se não há parcela conhecida.
+  Future<(double, double)?> parcelasDoMes(int ano, int mes) async {
+    final l = await db.rawQuery('SELECT i.parcela, i.valor, f.vencimento FROM fatura_itens i JOIN faturas f '
+        'ON f.id = i.fatura_id WHERE i.parcela != \'\' AND f.vencimento = (SELECT MAX(vencimento) FROM faturas '
+        'f2 WHERE f2.banco = f.banco AND f2.cartao = f.cartao)');
+    var antes = 0.0, restam = 0.0;
+    for (final x in l) {
+      final p = (x['parcela'] as String).split('/');
+      final venc = DateTime.parse(x['vencimento'] as String);
+      final k = (ano - venc.year) * 12 + mes - venc.month;
+      if (k <= 0) continue;
+      final valor = (x['valor'] as num).toDouble();
+      antes += valor;
+      if (int.parse(p[0]) + k <= int.parse(p[1])) restam += valor;
+    }
+    double r(double v) => (v * 100).round() / 100;
+    return antes == 0 ? null : (r(antes - restam), r(restam));
+  }
+
   // ---------------------------------------------------------------- orçamento
   Future<List<LinhaOrcamento>> orcamento(int ano, int mes) async {
     final cats = await categorias('saida');

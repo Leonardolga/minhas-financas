@@ -2147,15 +2147,17 @@ def kpis_do_mes(df, ano, mes, atual, ant, colunas=None, linhas=True):
     ajuda = "A linha mostra os últimos 6 meses." if linhas else "Em relação ao mês anterior."
     if not linhas:
         serie = {k: [] for k in ("entradas", "saidas", "saldo")}
+    elif not atual["tem_dados"]:  # mês ainda vazio fica fora da linha, senão ela despenca para zero
+        serie = {k: serie[k][:-1] for k in ("entradas", "saidas", "saldo")}
     c1.metric("Entradas", brl(atual["entradas"]), delta_kpi(atual["entradas"], ant["entradas"]) if tem_ant else None,
-              border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["entradas"]] or None, chart_type="area")
+              border=True, height="stretch", help=ajuda, chart_data=[round(v, 2) for v in serie["entradas"]] or None, chart_type="area")
     c2.metric("Saídas", brl(atual["saidas"]), delta_kpi(atual["saidas"], ant["saidas"]) if tem_ant else None,
-              delta_color="inverse", border=True, help=ajuda + " Nos meses com fatura importada, contam as compras "
+              delta_color="inverse", border=True, height="stretch", help=ajuda + " Nos meses com fatura importada, contam as compras "
               "do cartão no lugar do pagamento da fatura.",
               chart_data=[round(v, 2) for v in serie["saidas"]] or None, chart_type="area")
     c3.metric("Sobrou no mês" if atual["saldo"] >= 0 else "Faltou no mês", brl(abs(atual["saldo"])),
               **(delta_saldo(atual["saldo"], ant["saldo"]) if tem_ant else {}),
-              border=True, help="Entradas menos saídas do mês. " + ajuda,
+              border=True, height="stretch", help="Entradas menos saídas do mês. " + ajuda,
               chart_data=[round(v, 2) for v in serie["saldo"]] or None, chart_type="area")
 
 
@@ -3340,11 +3342,11 @@ def pagina_resumo():
     kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3), linhas=not celular)
     if previsao and previsao["sem_historico"]:
         c4.metric("Previsão de gastos", "—", "precisa de um mês anterior", delta_color="off", delta_arrow="off",
-                  border=True, help="Ainda não dá para prever: importe ou anote pelo menos um mês anterior. "
+                  border=True, height="stretch", help="Ainda não dá para prever: importe ou anote pelo menos um mês anterior. "
                                     f"Já gasto neste mês: {brl(previsao['ate_agora'])}.")
     elif previsao and falta:
         c4.metric("Previsão de gastos", brl(previsao["previsto"]), f"faltam {brl(falta['total'])}",
-                  delta_color="off", delta_arrow="off", border=True,
+                  delta_color="off", delta_arrow="off", border=True, height="stretch",
                   help=f"Já gasto: {brl(previsao['ate_agora'])}, mais o que falta pagar: {brl(falta['total'])}. "
                        "Confira a lista em Falta pagar neste mês, logo abaixo. O dia a dia dos dias que faltam não "
                        "entra." + (f" O último gasto que o app conhece é do dia {falta['ultimo']}."
@@ -3372,11 +3374,11 @@ def pagina_resumo():
                   (f"± {margem:.0f}% · " if margem is not None else "")
                   + f"faltam {brl(max(previsao['previsto'] - previsao['ate_agora'], 0))}"
                   + (f" · dados até dia {previsao['dia']}" if atrasado else ""), delta_color="off",
-                  delta_arrow="off", border=True, help=ajuda_prev + " A linha mostra o gasto somado dia a dia.",
+                  delta_arrow="off", border=True, height="stretch", help=ajuda_prev + " A linha mostra o gasto somado dia a dia.",
                   chart_data=None if celular else gasto_acumulado(gastos, ano, mes), chart_type="area")
     elif atual["tem_dados"]:
         fv0 = insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], fixas_cat)
-        c4.metric("Guardado no mês", brl(fv0["poupanca"]), border=True,
+        c4.metric("Guardado no mês", brl(fv0["poupanca"]), border=True, height="stretch",
                   help="Transferências para a poupança neste mês.")
     faixa_saldo(b, lancs, ano, mes)
     if not atual["tem_dados"]:
@@ -3581,6 +3583,8 @@ def gasto_acumulado(gastos, ano, mes):
     for d, v in zip(doms["data"], doms["valor"]):
         if d:
             por_dia[d.day] = por_dia.get(d.day, 0.0) + float(v)
+    if not por_dia:
+        return None
     total, serie = 0.0, []
     for dia in range(1, max(por_dia, default=1) + 1):
         total += por_dia.get(dia, 0.0)

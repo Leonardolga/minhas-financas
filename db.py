@@ -385,6 +385,27 @@ class Banco:
             con.execute("UPDATE config SET valor = ? WHERE chave = 'categorias_fixas'",
                         (json.dumps(nomes, ensure_ascii=False),))
 
+    def _tirar_das_fixas(self, con, nome):
+        linha = con.execute("SELECT valor FROM config WHERE chave = 'categorias_fixas'").fetchone()
+        if linha and nome in json.loads(linha[0]):
+            con.execute("UPDATE config SET valor = ? WHERE chave = 'categorias_fixas'",
+                        (json.dumps([n for n in json.loads(linha[0]) if n != nome], ensure_ascii=False),))
+
+    @staticmethod
+    def _contas_em_aberto(con, categoria):
+        """Nomes das contas a pagar dessa categoria que ainda têm algum mês sem pagar."""
+        pagos = {r[0] for r in con.execute("SELECT chave FROM config WHERE chave GLOB 'pago_*'")}
+        abertas = []
+        for chave, valor in con.execute("SELECT chave, valor FROM config WHERE chave GLOB 'pagar_*'"):
+            conta = json.loads(valor)
+            if conta.get("categoria") != categoria:
+                continue
+            ano, mes = int(conta["vencimento"][:4]), int(conta["vencimento"][5:7])
+            meses = (divmod(ano * 12 + mes - 1 + k, 12) for k in range(conta["vezes"] or 0))
+            if not conta["vezes"] or any(f"pago_{chave[6:]}_{a:04d}-{m + 1:02d}" not in pagos for a, m in meses):
+                abertas.append(conta["nome"])
+        return sorted(abertas)
+
     def _renomear_nas_contas(self, con, antigo, novo):
         """Contas a pagar e o que foi anotado no calendário guardam o nome da categoria."""
         con.execute("UPDATE previstos SET categoria = ? WHERE categoria = ?", (novo, antigo))
@@ -1457,7 +1478,7 @@ class Banco:
 
     def excluir_categoria(self, categoria_id):
         with self._conexao() as con:
-            atual = con.execute("SELECT nome FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
+            atual = con.execute("SELECT nome, tipo FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
             if atual:
                 self._livre_para_mudar(atual[0])
             usados = con.execute(
@@ -1470,10 +1491,21 @@ class Banco:
                     f"Esta categoria tem {usados} lançamento(s). "
                     "Mova-os para outra categoria antes de excluir."
                 )
+            if atual and atual[1] == "saida":
+                contas = self._contas_em_aberto(con, atual[0])
+                if contas:
+                    raise ValueError(
+                        f"Esta categoria é usada em contas a pagar: {', '.join(contas)}. "
+                        "Mude a categoria delas em Contas a pagar antes de excluir."
+                    )
             con.execute("DELETE FROM categorias WHERE id = ?", (categoria_id,))
             if atual:
                 import orcamento  # aqui dentro: orcamento.py importa o db
                 orcamento.apagar(con, atual[0])
+                # conta já encerrada, anotado no calendário e marca de fixa não guardam o nome que sumiu
+                if not con.execute("SELECT 1 FROM categorias WHERE nome = ?", (atual[0],)).fetchone():
+                    self._renomear_nas_contas(con, atual[0], "")
+                    self._tirar_das_fixas(con, atual[0])
 
     # ---------- Lançamentos ----------
     def _validar(self, con, data_, descricao, valor, tipo, categoria_id):

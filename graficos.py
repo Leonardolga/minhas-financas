@@ -452,3 +452,26 @@ def grafico_destinos(d, cor_texto, cor_fundo):
                  alt.Tooltip("pct_txt:N", title="Da sobra")],
     )
     return pizza.properties(height=2 * 130 + 40 + 26 * len(grupos), padding={"top": 8, "bottom": 8})
+
+
+def inteiro(v):
+    """1234,5 -> "1.235", sem centavos, com o sinal de menos de verdade."""
+    return ("−" if round(v) < 0 else "") + f"{abs(round(v)):,}".replace(",", ".")
+
+
+def grafico_simulador(meses, sem, com, escuro=False):
+    """Saldo no fim de cada mês, sem a compra (tracejado cinza) e com ela (azul)."""
+    d = pd.DataFrame([{"mes": m, "Saldo": v, "linha": nome}
+                      for nome, valores in (("sem a compra", sem), ("com a compra", com))
+                      for m, v in zip(meses, valores)])
+    nomes = ["sem a compra", "com a compra"]
+    base = alt.Chart(d).encode(
+        x=alt.X("mes:N", sort=meses, title=None, axis=alt.Axis(labelAngle=0)),
+        y=alt.Y("Saldo:Q", title=None, axis=alt.Axis(format=",.0f")),
+        color=alt.Color("linha:N", title=None, scale=alt.Scale(domain=nomes, range=[CINZA, "#257de0"]),
+                        legend=alt.Legend(orient="top")),
+        tooltip=["mes:N", "linha:N", alt.Tooltip("Saldo:Q", format=",.2f")])
+    linhas = base.mark_line(strokeWidth=3, point=True).encode(
+        strokeDash=alt.StrokeDash("linha:N", legend=None, scale=alt.Scale(domain=nomes, range=[[7, 5], [1, 0]])))
+    zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="#e5534b" if escuro else "#c0392b").encode(y="y:Q")
+    return (zero + linhas).properties(height=260)

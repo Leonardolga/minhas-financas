@@ -561,8 +561,62 @@ def _rotina(lancamentos):
                            for l in lancamentos])
 
 
+MESES_DO_13 = (11, 12)
+
+
+def _sem_13(por_mes):
+    """Os meses que valem para o salário: novembro ou dezembro bem acima dos outros tem o 13º junto."""
+    somas = {m: sum(float(l["valor"]) for l in v) for m, v in por_mes.items()}
+    outros = [somas[m] for m in sorted(somas) if m[1] not in MESES_DO_13]
+    if not outros:
+        return sorted(somas)
+    teto = statistics.median(outros[-3:]) * 1.2
+    # um aumento vale para os dois meses e os seguintes; o 13º só aparece em novembro e dezembro
+    return [m for m in sorted(somas) if m[1] not in MESES_DO_13 or somas[m] <= teto]
+
+
+def parcelas_do_mes(faturas, itens_fatura, ano, mes):
+    """(quanto de parcelas já terminou até (ano, mes), quanto de parcelas ainda cai nele), pela última fatura de
+    cada cartão. None se não há parcela conhecida."""
+    ultimas = {}
+    for f in faturas:
+        chave = (f["banco"], f["cartao"])
+        if chave not in ultimas or str(f["vencimento"]) > str(ultimas[chave]["vencimento"]):
+            ultimas[chave] = f
+    vence = {f["id"]: str(f["vencimento"]) for f in ultimas.values()}
+    antes = restam = 0.0
+    for i in itens_fatura:
+        if i["fatura_id"] not in vence or not i.get("parcela"):
+            continue
+        n, total = (int(x) for x in i["parcela"].split("/"))
+        k = (ano - int(vence[i["fatura_id"]][:4])) * 12 + mes - int(vence[i["fatura_id"]][5:7])
+        if k <= 0:
+            continue
+        antes += float(i["valor"])
+        if n + k <= total:
+            restam += float(i["valor"])
+    return (round(antes - restam, 2), round(restam, 2)) if antes else None
+
+
+def _tirar_parcelas(recorrentes, parcelas):
+    """O pagamento do cartão de costume traz parcelas que já terminaram: tira, sem ficar abaixo das que faltam."""
+    cartao = [r for r in recorrentes if r["tipo"] == "saida" and r["categoria"] == "Cartão de crédito"]
+    if not parcelas or not cartao:
+        return recorrentes
+    queda, restam = parcelas
+    total = sum(r["valor"] for r in cartao)
+    tirar = total - max(total - queda, restam)  # negativo: as parcelas já certas passam do costume
+    novos = {}
+    for r in sorted(cartao, key=lambda r: -r["valor"]):
+        parte = min(tirar, r["valor"])
+        tirar -= parte
+        novos[id(r)] = round(r["valor"] - parte, 2)
+    return [{**r, "valor": novos[id(r)]} if id(r) in novos else r for r in recorrentes
+            if novos.get(id(r), 1) > 0]
+
+
 def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=MESES_BASE, previstos=(),
-             so_recentes=False, mudancas=()):
+             so_recentes=False, mudancas=(), parcelas=None):
     """Projeção de (ano, mes) pelos `n` meses anteriores completos.
 
     - O que se repete (mesmo nome em pelo menos 2 dos meses, uma vez por mês) cai no dia de costume,
@@ -597,7 +651,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         valor = statistics.median(somas)
         if tipo == "entrada" and all(l.get("categoria") == "Salário" for l in itens):
             # salário muda com aumento: valem os 3 meses mais recentes
-            valor = statistics.median(sum(float(l["valor"]) for l in por_mes[m]) for m in sorted(por_mes)[-3:])
+            valor = statistics.median(sum(float(l["valor"]) for l in por_mes[m])
+                                      for m in _sem_13(por_mes)[-3:])
         estavel = all(abs(s - valor) <= valor * ESTAVEL for s in somas)
         dia_meio = min(n_dias, max(1, round(statistics.median(_data(l).day for l in itens))))
         # uma data por mês (a primeira): dia fixo, dia útil ou dia da semana
@@ -618,6 +673,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     agora = {_chave(l) for l in lancamentos if (_data(l).year, _data(l).month) == (hoje.year, hoje.month)
              and l["tipo"] == "saida" and not l.get("interna")}
     rotina = dict(zip(map(id, ls), _rotina(ls)))
+    salario_em_outros_meses = any(l["tipo"] == "entrada" and l.get("categoria") == "Salário"
+                                  and _data(l).month not in MESES_DO_13 for l in ls)
     separados = []
     for (tipo, chave), todos in grupos.items():
         if tipo == "entrada":
@@ -652,6 +709,9 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         marcada = (do_mes or tipo == "entrada") and any(l.get("fixa") == 1 for l in itens)  # a pessoa disse que é fixa: um mês basta
         # entrada que não é salário só conta se vem quase sempre (PIX de alguém 2 vezes em 6 meses não é certo)
         minimo = 3 if tipo == "entrada" and n_meses >= 5 and any(c != "Salário" for c in cats) else 2
+        if tipo == "entrada" and salario_em_outros_meses and set(cats) == {"Salário"} \
+                and all(m in MESES_DO_13 for _, m in por_mes):
+            partes = 0  # parcela do 13º, paga num dia só dela: não vem nos outros meses
         if not chave or (len(por_mes) < minimo and not marcada) or not partes:
             (soltas_entrada if tipo == "entrada" else soltas_saida).extend(itens)
             continue
@@ -713,6 +773,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         por_cat = {c: v * escala for c, v in por_cat.items()} if dia_a_dia else ({"": resto} if resto else {})
         dia_a_dia = resto
     por_dia_var = dia_a_dia / n_dias
+    # depois do "dia a dia": a parcela que terminou não pode voltar como gasto solto
+    recorrentes = _tirar_parcelas(recorrentes, parcelas)
     prev = [{"dia": _data(p).day, "nome": p["descricao"], "categoria": p.get("categoria") or "",
              "valor": round(float(p["valor"]), 2), "tipo": p["tipo"], "grupo": "previsto", "previsto": True,
              "id": p.get("id"),
@@ -757,10 +819,14 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     }
 
 
-def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), faturas=(), mudancas=()):
+def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), faturas=(), mudancas=(),
+               parcelas=None):
     """O que se espera de um mês que ainda não chegou: entradas de costume, contas fixas, boletos, o que a pessoa
     anotou e a fatura do cartão. `faturas`: [{nome, vencimento, valor}] já importadas. None se não há nada."""
-    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, previstos=previstos, so_recentes=True, mudancas=mudancas)
+    if any((f["vencimento"].year, f["vencimento"].month) == (ano, mes) for f in faturas):
+        parcelas = None  # a fatura de verdade já veio
+    p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, previstos=previstos, so_recentes=True,
+                 mudancas=mudancas, parcelas=parcelas)
     lancados = [l for l in lancamentos if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna")]
     ja = {(l["tipo"], _chave(l)) for l in lancados}
     anotados = [x for x in previstos if (_data(x).year, _data(x).month) == (ano, mes) and not x.get("paga")]

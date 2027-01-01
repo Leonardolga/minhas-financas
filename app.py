@@ -52,6 +52,7 @@ import dicas
 import encerrar
 import faturas
 import google_drive
+import simulador
 import sincronia
 import graficos
 import importador
@@ -254,7 +255,7 @@ def barra_celular():
 SECOES = [
     ("🏠 Início", ["resumo"]),
     ("📒 Lançamentos", ["lancamentos", "categorizar", "importar"]),
-    ("🎯 Planejar", ["calendario", "pagar", "orcamento", "metas", "calculadora", "fechamento"]),
+    ("🎯 Planejar", ["calendario", "pagar", "orcamento", "metas", "calculadora", "fechamento", "simulador"]),
     ("📊 Gráficos e avisos", ["painel", "insights"]),
     ("⚙️ Ajustes e ajuda", ["categorias", "contas", "sincronizar", "celular", "backup", "ajuda"]),
 ]
@@ -2622,7 +2623,8 @@ def pagina_calendario():
         while (prox_a, prox_m) < (escolhido_a, escolhido_m):
             meio = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                        previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
-                                       so_recentes=True, mudancas=contas_pagar.mudancas(b))
+                                       so_recentes=True, mudancas=contas_pagar.mudancas(b),
+                                       parcelas=parcelas_do_cartao(b, conta, prox_a, prox_m))
             inicio = meio["saldo_fim"] if meio else inicio
             prox_a, prox_m = insights.somar_meses(prox_a, prox_m, 1)
         nome_prox = f"{MESES[prox_m - 1]}/{prox_a}"
@@ -2673,7 +2675,8 @@ def pagina_calendario():
     with aba_prox:
         p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                 previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
-                                so_recentes=True, mudancas=contas_pagar.mudancas(b))
+                                so_recentes=True, mudancas=contas_pagar.mudancas(b),
+                                parcelas=parcelas_do_cartao(b, conta, prox_a, prox_m))
         if p is None:
             st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
                     "antes dele.", icon="🔮")
@@ -2821,6 +2824,69 @@ def pagina_fechamento():
         for ids, excecao in marcas.items():
             b.marcar_excecao(ids, excecao)
         st.rerun()
+
+
+def pagina_simulador():
+    b = banco()
+    cabecalho("simulador", "Posso comprar?")
+    hoje = date.today()
+    mes_hoje = (hoje.year, hoje.month)
+    st.caption("Simule uma compra parcelada. Nada aqui é gravado nos seus lançamentos.")
+    proximos = [insights.somar_meses(*mes_hoje, k) for k in range(0, 13)]
+    with st.container(border=True):
+        c1, c2, c3, c4 = st.columns(4)
+        valor = c1.number_input("Valor da compra (R$)", min_value=0.0, value=None, step=100.0, format="%.2f",
+                                key="sim_valor", placeholder="3000,00")
+        parcelas = int(c2.number_input("Parcelas", min_value=1, max_value=simulador.MAX_PARCELAS, value=1,
+                                       key="sim_parcelas", help="1 = à vista."))
+        primeira = c3.selectbox("Primeira parcela em", proximos, index=1, key="sim_primeira",
+                                format_func=lambda m: f"{MESES[m[1] - 1]}/{m[0]}",
+                                help="No cartão, é o mês em que vence a fatura com a primeira parcela.")
+        previsao = simulador.base(b, hoje, simulador.meses_da_compra(parcelas, primeira, hoje), conta_filtro())
+        if previsao is None:
+            st.info("Para simular, o app precisa de pelo menos um mês completo de lançamentos.", icon="🔮")
+            return
+        saldo = c4.number_input(
+            f"{'Saldo' if previsao['modo'] == 'conta' else 'Sobra acumulada'} no fim de "
+            f"{MESES[hoje.month - 1].lower()} (R$)", value=float(previsao["saldo"]), step=100.0, format="%.2f",
+            key=f"sim_saldo_{conta_filtro()}_{previsao['saldo']}",
+            help="Como o mês de hoje deve fechar. Se você sabe um valor melhor, troque aqui.")
+    if not valor:
+        st.info("Informe o valor da compra para ver como ficam os próximos meses.", icon="🛒")
+        return
+    r = simulador.aplicar(previsao["liquidos"], saldo, valor, parcelas, primeira, mes_hoje)
+
+    def nome(m):
+        return f"{MESES[m[1] - 1].lower()}/{m[0]}"
+
+    quanto = f"{parcelas} × {brl(r['parcela'])}" if parcelas > 1 else f"{brl(valor)} à vista"
+    sem_negativo = next((x["mes"] for x in r["meses"] if x["sem"] < 0), None)
+    pior = r["pior"]
+    if r["primeiro_negativo"]:
+        frase = (f"**{quanto}:** com essa compra o saldo fica **negativo em {nome(r['primeiro_negativo'])}**. "
+                 f"O pior mês é {nome(pior['mes'])} ({brl(pior['com'])}). "
+                 + (f"Mesmo sem a compra ele já ficaria negativo em {nome(sem_negativo)}." if sem_negativo
+                    else "Sem a compra ele não fica negativo."))
+        st.error(frase.replace("$", "\\$"), icon="⚠️")
+    else:
+        st.success((f"**{quanto}:** o saldo não fica negativo. O mês mais apertado é {nome(pior['mes'])}, "
+                      f"com {brl(pior['com'])}.").replace("$", "\\$"), icon="✅")
+    linhas = r["meses"]
+    if len(linhas) > 12:
+        blocos = [linhas[i:i + 12] for i in range(0, len(linhas), 12)]
+        i = st.segmented_control("Meses", range(len(blocos)), default=0, key="sim_bloco", label_visibility="collapsed",
+                                 format_func=lambda i: f"{nome(blocos[i][0]['mes'])} a {nome(blocos[i][-1]['mes'])}")
+        linhas = blocos[i if i is not None and i < len(blocos) else 0]
+    rotulos = [f"{MESES[x['mes'][1] - 1][:3].lower()}/{x['mes'][0] % 100:02d}" for x in linhas]
+    st.altair_chart(graficos.grafico_simulador(rotulos, [x["sem"] for x in linhas], [x["com"] for x in linhas],
+                                               tema_escuro()), width="stretch")
+    celulas = lambda campo: "".join(
+        f"<td style='color:#e5534b;font-weight:700'>{graficos.inteiro(x[campo])}</td>" if x[campo] < 0
+        else f"<td>{graficos.inteiro(x[campo])}</td>" for x in linhas)
+    st.html("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;text-align:right'>"
+            "<tr><th style='text-align:left'>R$</th>" + "".join(f"<th>{t}</th>" for t in rotulos) + "</tr>"
+            "<tr><td style='text-align:left'>Sem a compra</td>" + celulas("sem") + "</tr>"
+            "<tr><td style='text-align:left'><b>Com a compra</b></td>" + celulas("com") + "</tr></table></div>")
 
 
 def pagina_calculadora():
@@ -3226,6 +3292,13 @@ def faturas_para_previsao(fats, itens):
              sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
 
 
+def parcelas_do_cartao(b, conta, ano, mes):
+    """Parcelas que terminam ou continuam até o mês, para a previsão (com filtro de conta não há cartão)."""
+    fats = [] if conta else b.listar_faturas()
+    itens = b.itens_fatura([f["id"] for f in fats]) if fats else []
+    return calendario.parcelas_do_mes(fats, itens, ano, mes)
+
+
 def inicio_futuro(b, lancs, fats, ano, mes):
     """O Início de um mês que ainda não chegou: o que deve entrar e o que já se sabe que vai sair."""
     conta = conta_filtro()
@@ -3235,7 +3308,7 @@ def inicio_futuro(b, lancs, fats, ano, mes):
     faturas_mes = faturas_para_previsao(fats, itens)
     r = calendario.mes_futuro(lancs, ano, mes, date.today(), b.categorias_fixas(),
                               b.listar_previstos(conta) + contas_no_calendario(b, ano, mes), faturas_mes,
-                              contas_pagar.mudancas(b))
+                              contas_pagar.mudancas(b), parcelas=parcelas_do_cartao(b, conta, ano, mes))
     cabecalho("resumo", f"{MESES[mes - 1]} de {ano} · previsto")
     if r is None:
         st.info("Ainda não dá para prever este mês: importe um extrato ou adicione as contas.", icon="🔮")
@@ -6003,6 +6076,7 @@ PAGINAS = {
                      url_path="pagar"),
     "calendario": st.Page(pagina_calendario, title="Calendário", icon="📅", url_path="calendario"),
     "calculadora": st.Page(pagina_calculadora, title="Calculadora", icon="🧮", url_path="calculadora"),
+    "simulador": st.Page(pagina_simulador, title="Posso comprar?", icon="🛒", url_path="simulador"),
     "fechamento": st.Page(pagina_fechamento, title="Fechamento do mês", icon="🧾", url_path="fechamento"),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),

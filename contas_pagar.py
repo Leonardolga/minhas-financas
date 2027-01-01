@@ -593,7 +593,10 @@ def a_vir(b, ano, mes, hoje, lancamentos, faturas=()):
                 "categoria": categoria, "origem": origem, "ref": ref, "tipo": "saida"}
 
     if (ano, mes) > (hoje.year, hoje.month):
-        r = calendario.mes_futuro(lancamentos, ano, mes, hoje, fixas, todos, faturas, muda)
+        fats = b.listar_faturas()
+        itens = b.itens_fatura([f["id"] for f in fats]) if fats else []
+        r = calendario.mes_futuro(lancamentos, ano, mes, hoje, fixas, todos, faturas, muda,
+                                  parcelas=calendario.parcelas_do_mes(fats, itens, ano, mes))
         return [linha(x["nome"], x["valor"], x["dia"], x["categoria"], x["origem"], x["ref"])
                 for x in (r or {}).get("contas", []) if x["origem"] in ("todo mês", "anotado", "fatura")]
     falta = calendario.falta_pagar(lancamentos, ano, mes, hoje, fixas, todos, b.ajustes_falta(ano, mes), muda)

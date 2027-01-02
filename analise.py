@@ -21,7 +21,7 @@ EMISSORES = {
 }
 
 
-def _emissores_citados(descricao):
+def emissores_citados(descricao):
     desc = "".join(c for c in unicodedata.normalize("NFD", descricao or "") if not unicodedata.combining(c)).upper()
     return {nome for nome, padrao in EMISSORES.items() if re.search(padrao, desc)}
 
@@ -57,7 +57,7 @@ def casar(faturas, pagamentos, folga=20):
         feito[n] = f["id"]
         pago[f["id"]] += float(pagamentos[n][1])
 
-    citados = [_emissores_citados(desc) for _, _, desc in pagamentos]
+    citados = [emissores_citados(desc) for _, _, desc in pagamentos]
     iguais = sorted((bool(citados[n]) and f.get("banco") not in citados[n], dist(f, n), f["id"], n, i)
                     for i, f in enumerate(faturas) for n, (_, valor, _d) in enumerate(pagamentos)
                     if _valor_igual(valor, [f]) and perto(f, n))

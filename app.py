@@ -2491,7 +2491,11 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
             c2.markdown(f"**{brl(-i['valor'])}**")
         else:
             _linha_em_projecao(texto, f"**{brl(-i['valor'])}**", i, dia, f"{chave}_cta_{n}_{i['id']}")
-    esperados = [i for i in esperados if not i.get("conta_pagar")]
+    for i in (i for i in esperados if i.get("fatura")):  # importada: o valor é o da fatura, não há o que mudar aqui
+        c1, c2 = st.columns([5, 4], vertical_alignment="center")
+        c1.markdown(f"💳 **{digitado(i['nome'])}** · vence neste dia")
+        c2.markdown(f"**{brl(-i['valor'])}**")
+    esperados = [i for i in esperados if not i.get("conta_pagar") and not i.get("fatura")]
     for n, i in enumerate(esperados):
         quando = i.get("quando")
         texto = (f"🔁 **{digitado(i['nome'])}** · costuma vir " + (f"neste dia ({quando})" if quando else "neste dia")
@@ -2626,7 +2630,8 @@ def pagina_calendario():
             meio = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                        previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
                                        so_recentes=True, mudancas=contas_pagar.mudancas(b),
-                                       parcelas=parcelas_do_cartao(b, conta, prox_a, prox_m))
+                                       parcelas=parcelas_do_cartao(b, conta, prox_a, prox_m),
+                                       faturas=faturas_importadas(b, conta))
             inicio = meio["saldo_fim"] if meio else inicio
             prox_a, prox_m = insights.somar_meses(prox_a, prox_m, 1)
         nome_prox = f"{MESES[prox_m - 1]}/{prox_a}"
@@ -2678,7 +2683,8 @@ def pagina_calendario():
         p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                 previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
                                 so_recentes=True, mudancas=contas_pagar.mudancas(b),
-                                parcelas=parcelas_do_cartao(b, conta, prox_a, prox_m))
+                                parcelas=parcelas_do_cartao(b, conta, prox_a, prox_m),
+                                faturas=faturas_importadas(b, conta))
         if p is None:
             st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
                     "antes dele.", icon="🔮")
@@ -2691,7 +2697,8 @@ def pagina_calendario():
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Deve entrar", brl(p["entradas"]), border=True)
         c2.metric("🔒 Contas fixas e boletos", brl(p["fixas"] + p["previstos_saidas"]), border=True,
-                  help="O que se repete todo mês, mais os boletos das Contas a pagar e as saídas que você anotou.")
+                  help="O que se repete todo mês, mais os boletos das Contas a pagar, a fatura do cartão já "
+                       "importada e as saídas que você anotou.")
         c3.metric("🔀 Variáveis", brl(p["variaveis"]), border=True,
                   help=f"Contas que se repetem com valor que muda ({brl(p['variaveis_recorrentes'])}) + "
                        f"gastos do dia a dia ({brl(p['dia_a_dia'])}).")
@@ -2732,8 +2739,8 @@ def pagina_calendario():
                    "Nos últimos meses": (f"{brl(r['minimo'])}" if r["minimo"] == r["maximo"]
                                          else f"{brl(r['minimo'])} a {brl(r['maximo'])}")
                    + f" ({r['meses']} de {r['de_meses']} meses)"} for r in p["recorrentes"]]
-        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "conta a pagar" if r.get("conta_pagar") else "você anotou",
-                    "Tipo": GRUPO_CAL["previsto"],
+        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "conta a pagar" if r.get("conta_pagar") else "fatura importada" if r.get("fatura") else "você anotou",
+                    "Tipo": "💳 Fatura" if r.get("fatura") else GRUPO_CAL["previsto"],
                     "Categoria": r["categoria"], "Valor": r["valor"] if r["tipo"] == "entrada" else -r["valor"],
                     "Nos últimos meses": "—"} for r in p["previstos"]]
         linhas.sort(key=lambda l: l["Dia"])
@@ -2856,23 +2863,22 @@ def pagina_simulador():
     if not valor:
         st.info("Informe o valor da compra para ver como ficam os próximos meses.", icon="🛒")
         return
-    r = simulador.aplicar(previsao["liquidos"], saldo, valor, parcelas, primeira, mes_hoje)
+    r = simulador.simular(previsao, valor, parcelas, primeira, mes_hoje, saldo)
 
     def nome(m):
         return f"{MESES[m[1] - 1].lower()}/{m[0]}"
 
     quanto = f"{parcelas} × {brl(r['parcela'])}" if parcelas > 1 else f"{brl(valor)} à vista"
-    sem_negativo = next((x["mes"] for x in r["meses"] if x["sem"] < 0), None)
-    pior = r["pior"]
+    sem_negativo, pior = r["sem_negativo"], r["pior"]
     if r["primeiro_negativo"]:
-        frase = (f"**{quanto}:** com essa compra o saldo fica **negativo em {nome(r['primeiro_negativo'])}**. "
-                 f"O pior mês é {nome(pior['mes'])} ({brl(pior['com'])}). "
+        frase = (f"**{quanto}:** com essa compra o saldo pode ficar **negativo em {nome(r['primeiro_negativo'])}**. "
+                 f"O pior dia é {pior['dia']:%d/%m/%Y} ({brl(pior['menor'])}). "
                  + (f"Mesmo sem a compra ele já ficaria negativo em {nome(sem_negativo)}." if sem_negativo
                     else "Sem a compra ele não fica negativo."))
         st.error(frase.replace("$", "\\$"), icon="⚠️")
     else:
-        st.success((f"**{quanto}:** o saldo não fica negativo. O mês mais apertado é {nome(pior['mes'])}, "
-                      f"com {brl(pior['com'])}.").replace("$", "\\$"), icon="✅")
+        st.success((f"**{quanto}:** o saldo não fica negativo. O dia mais apertado é {pior['dia']:%d/%m/%Y}, "
+                      f"com {brl(pior['menor'])}.").replace("$", "\\$"), icon="✅")
     linhas = r["meses"]
     if len(linhas) > 12:
         blocos = [linhas[i:i + 12] for i in range(0, len(linhas), 12)]
@@ -2888,7 +2894,10 @@ def pagina_simulador():
     st.html("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;text-align:right'>"
             "<tr><th style='text-align:left'>R$</th>" + "".join(f"<th>{t}</th>" for t in rotulos) + "</tr>"
             "<tr><td style='text-align:left'>Sem a compra</td>" + celulas("sem") + "</tr>"
-            "<tr><td style='text-align:left'><b>Com a compra</b></td>" + celulas("com") + "</tr></table></div>")
+            "<tr><td style='text-align:left'><b>Com a compra</b></td>" + celulas("com") + "</tr>"
+            "<tr><td style='text-align:left'>Pior dia, com a compra</td>" + celulas("menor") + "</tr></table></div>")
+    st.caption("As duas primeiras linhas mostram o fim de cada mês. O pior dia conta a parcela como já paga, porque "
+               "o app não sabe em que dia ela vai cair.")
 
 
 def pagina_calculadora():
@@ -3286,12 +3295,11 @@ def janela_novo_futuro(tipo, ano, mes):
             st.rerun()
 
 
-def faturas_para_previsao(fats, itens):
-    # paga num mês anterior, já contou lá: entra zerada (não vira linha, mas segura o pagamento de costume)
-    return [{"nome": f"Fatura {f['banco']} {f['cartao'] or ''}".strip(),
-             "vencimento": date.fromisoformat(str(f["vencimento"])[:10]),
-             "valor": 0.0 if analise.conta_em(f)[:7] != str(f["vencimento"])[:7] else
-             sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
+def faturas_importadas(b, conta):
+    """As faturas importadas, para a projeção usar no lugar do pagamento de costume (com filtro de conta, nenhuma)."""
+    fats = [] if conta else b.listar_faturas()
+    return calendario.faturas_previstas(fats, b.itens_fatura([f["id"] for f in fats]) if fats else [],
+                                        b.listar_lancamentos())
 
 
 def parcelas_do_cartao(b, conta, ano, mes):
@@ -3307,7 +3315,7 @@ def inicio_futuro(b, lancs, fats, ano, mes):
     if conta:
         lancs, fats = [l for l in lancs if l.get("conta_id") == conta], []
     itens = b.itens_fatura([f["id"] for f in fats]) if fats else []
-    faturas_mes = faturas_para_previsao(fats, itens)
+    faturas_mes = calendario.faturas_previstas(fats, itens, lancs)
     r = calendario.mes_futuro(lancs, ano, mes, date.today(), b.categorias_fixas(),
                               b.listar_previstos(conta) + contas_no_calendario(b, ano, mes), faturas_mes,
                               contas_pagar.mudancas(b), parcelas=parcelas_do_cartao(b, conta, ano, mes))
@@ -3420,9 +3428,12 @@ def pagina_resumo():
                   border=True, height="stretch", help="Ainda não dá para prever: importe ou anote pelo menos um mês anterior. "
                                     f"Já gasto neste mês: {brl(previsao['ate_agora'])}.")
     elif previsao and falta:
-        c4.metric("Previsão de gastos", brl(previsao["previsto"]), f"faltam {brl(falta['total'])}",
+        c4.metric("Previsão de gastos", brl(previsao["previsto"]),
+                  f"faltam {brl(previsao['previsto'] - previsao['ate_agora'])}",
                   delta_color="off", delta_arrow="off", border=True, height="stretch",
                   help=f"Já gasto: {brl(previsao['ate_agora'])}, mais o que falta pagar: {brl(falta['total'])}. "
+                       + (f"Menos {brl(previsao['na_fatura'])} do pagamento do cartão, porque as compras da fatura já "
+                          "estão no que foi gasto. " if previsao["na_fatura"] else "") +
                        "Confira a lista em Falta pagar neste mês, logo abaixo. O dia a dia dos dias que faltam não "
                        "entra." + (f" O último gasto que o app conhece é do dia {falta['ultimo']}."
                                    if falta["ultimo"] < date.today().day else ""),
@@ -3564,7 +3575,10 @@ def previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat):
                                    b.listar_previstos(conta_filtro()) + contas_no_calendario(b, ano, mes),
                                    b.ajustes_falta(ano, mes), contas_pagar.mudancas(b))
     if falta:
-        previsao["previsto"] = previsao["ate_agora"] + falta["total"]
+        # a fatura em aberto já está no que foi gasto: o pagamento dela, que está na lista, não soma de novo
+        previsao["na_fatura"] = 0 if conta_filtro() else calendario.cartao_ja_contado(
+            falta["itens"], b.listar_faturas(), lancs, ano, mes)
+        previsao["previsto"] = previsao["ate_agora"] + falta["total"] - previsao["na_fatura"]
         previsao["dia"] = falta["ultimo"]
     return previsao, falta
 
@@ -3967,7 +3981,7 @@ def pagina_pagar():
     if not conta_filtro():
         fats = b.listar_faturas(ano, mes)
         itens_f = b.itens_fatura([f["id"] for f in fats]) if fats and (ano, mes) > (hoje.year, hoje.month) else []
-        vem = contas_pagar.a_vir(b, ano, mes, hoje, b.listar_lancamentos(), faturas_para_previsao(fats, itens_f))
+        vem = contas_pagar.a_vir(b, ano, mes, hoje, b.listar_lancamentos(), calendario.faturas_previstas(fats, itens_f, b.listar_lancamentos()))
     pago = sum(o["paga"]["valor"] for o in lista if o["paga"])
     falta = sum(o["valor"] for o in lista if not o["paga"]) + sum(x["valor"] for x in vem)
     st.caption(f"**{MESES[mes - 1]} de {ano}** · troque o mês na barra lateral")
@@ -5356,12 +5370,23 @@ def ativar_criptografia(nome, senha):
     _limpar_caches()
     st.session_state["chave"] = chave
     st.session_state["codigo_recuperacao"] = codigo
+    backup.trancar_copias(perfis.PASTA_PERFIS, backup.ler_config()["pasta_backup"], nome, chave)
+
+
+def trancar_sobras(nome):
+    """Perfil que já tinha senha: cifra o que versões anteriores deixaram legível (planilhas e cópias do banco)."""
+    p = perfis.Perfil(nome)
+    try:
+        cofre.trancar_sobras(p.pasta, p.banco, st.session_state["chave"])
+    except (ValueError, OSError):  # arquivo aberto em outro programa: tenta de novo na próxima vez
+        pass
 
 
 def entrar(nome, senha):
     p = perfis.Perfil(nome)
     if cofre.tem_cofre(p.pasta):
         st.session_state["chave"] = cofre.abrir_com_senha(p.pasta, senha)
+        trancar_sobras(nome)
     elif perfis.tem_senha(nome):  # senha da versão anterior: confere e já liga a criptografia
         if not perfis.conferir_senha(nome, senha):
             raise cofre.SenhaIncorreta("Senha incorreta.")
@@ -5411,6 +5436,7 @@ def pagina_perfis():
                             chave = cofre.abrir_com_recuperacao(pasta, codigo)
                             cofre.trocar_senha(pasta, chave, nova)
                             st.session_state["chave"] = chave
+                            trancar_sobras(pedindo)
                             escolher_perfil(pedindo)
                             del st.session_state["pedindo_senha"]
                             st.rerun()
@@ -5470,7 +5496,10 @@ def secao_senha(nome):
             chave = cofre.abrir_com_senha(p.pasta, atual) if tem else None
             if remover:
                 with st.spinner("Removendo a criptografia..."):
-                    cofre.decifrar_perfil(p.pasta, p.banco, chave)
+                    fechados = cofre.decifrar_perfil(p.pasta, p.banco, chave)
+                    if fechados:
+                        st.toast(f"{len(fechados)} arquivo(s) de extrato são de uma senha antiga e continuam trancados. "
+                                 "Os lançamentos não mudam.", icon="🔒", duration="long")
                     perfis.definir_senha(nome, None)
                     _limpar_caches()
                     st.session_state.pop("chave", None)
@@ -5735,6 +5764,30 @@ def pagina_categorizar():
             st.rerun()
 
 
+def aviso_copias_legiveis(cfg):
+    """Perfil com senha cujas cópias antigas, de antes dela, ainda dá para ler: um botão cifra todas."""
+    nome, pasta = st.session_state["perfil"], cfg["pasta_backup"]
+    if not chave_atual():
+        return
+    if st.session_state.pop("copias_trancadas", None):
+        st.success("Cópias antigas protegidas com a sua senha.")
+    abertas = backup.copias_legiveis(perfis.PASTA_PERFIS, pasta, nome)
+    if not abertas:
+        return
+    with st.container(border=True):
+        st.warning(f"{len(abertas)} cópia(s) de antes da senha ainda têm os dados de **{digitado(nome)}** legíveis. "
+                   "Proteger não apaga nenhuma: elas passam a pedir a senha deste perfil.")
+        if st.button("🔒 Proteger as cópias antigas", type="primary"):
+            with st.spinner("Criptografando as cópias antigas..."):
+                feitas = backup.trancar_copias(perfis.PASTA_PERFIS, pasta, nome, chave_atual())
+            if feitas == len(abertas):
+                st.session_state["copias_trancadas"] = True
+                st.rerun()
+            st.error("Não consegui proteger: " + ", ".join(
+                f"`{a.name}`" for a in backup.copias_legiveis(perfis.PASTA_PERFIS, pasta, nome))
+                + ". Feche o arquivo se estiver aberto e tente de novo, ou apague essas cópias.")
+
+
 def pagina_backup():
     cabecalho("backup", "Backup e atualizações")
     cfg = backup.ler_config()
@@ -5760,6 +5813,8 @@ def pagina_backup():
     if sem_senha:
         st.info("Perfis sem senha (" + ", ".join(sem_senha) + ") ficam legíveis dentro do backup. "
                 "Se for guardar os backups no OneDrive, Google Drive ou pen drive, crie uma senha para eles antes.")
+
+    aviso_copias_legiveis(cfg)
 
     with st.expander("⚙️ Onde e quantos guardar"):
         with st.form("cfg_backup"):

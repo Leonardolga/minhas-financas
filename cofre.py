@@ -15,7 +15,7 @@ from pathlib import Path
 MAGICA = b"FINCRIPT1"
 SUFIXO = ".cripto"
 ITERACOES = 300_000
-EXTENSOES = (".pdf", ".ofx", ".csv")
+EXTENSOES = (".pdf", ".ofx", ".csv", ".xlsx")
 
 
 class SenhaIncorreta(Exception):
@@ -185,26 +185,65 @@ def cifrar_perfil(pasta_perfil, caminho_banco, chave):
         caminho_banco.unlink()
         for extra in ("-journal", "-wal", "-shm"):
             Path(str(caminho_banco) + extra).unlink(missing_ok=True)
-    for arq in listar(Path(pasta_perfil) / "extratos"):
-        if arq.name.endswith(SUFIXO):
+    trancar_sobras(pasta_perfil, caminho_banco, chave)
+
+
+def legivel(partes, nome_banco=None):
+    """O arquivo (partes do caminho dentro do perfil) tem dados da pessoa e está sem criptografia?
+    São os extratos e as cópias do banco; `nome_banco` fica de fora."""
+    if len(partes) < 2 or partes[-1].endswith(SUFIXO):
+        return False
+    final = Path(partes[-1]).suffix.lower()
+    return partes[0] == "extratos" and final in EXTENSOES or partes[0] == "dados" and final == ".db" \
+        and partes[-1] != nome_banco
+
+
+def trancar_sobras(pasta_perfil, caminho_banco, chave):
+    """Cifra os extratos e as cópias do banco que ficaram legíveis num perfil com senha. Confere cada um antes
+    de apagar o original. Devolve quantos eram."""
+    pasta, n = Path(pasta_perfil), 0
+    for arq in sorted(a for a in pasta.rglob("*") if a.is_file()):
+        if not legivel(arq.relative_to(pasta).parts, Path(caminho_banco).name):
             continue
-        dados = arq.read_bytes()
-        destino = gravar(arq, dados, chave)
-        if decifrar(destino.read_bytes(), chave) != dados:
+        dados, destino, k = arq.read_bytes(), arq, 1
+        while existe_trancado(destino, dados, chave) is False:  # outro arquivo com o mesmo nome: guarda os dois
+            k += 1
+            destino = arq.with_name(f"{arq.stem} ({k}){arq.suffix}")
+        if decifrar(gravar(destino, dados, chave).read_bytes(), chave) != dados:
             raise ValueError(f"Falha ao conferir {arq.name}; o original foi mantido.")
         arq.unlink()
+        n += 1
+    return n
+
+
+def existe_trancado(caminho, dados, chave):
+    """None se não há versão cifrada deste caminho; senão, se ela guarda estes mesmos dados."""
+    cifrado = Path(caminho).with_name(Path(caminho).name + SUFIXO)
+    if not cifrado.exists():
+        return None
+    try:
+        return decifrar(cifrado.read_bytes(), chave) == dados
+    except (SenhaIncorreta, ValueError):
+        return False
 
 
 def decifrar_perfil(pasta_perfil, caminho_banco, chave):
-    """Volta tudo para arquivos normais (ao remover a senha)."""
+    """Volta tudo para arquivos normais (ao remover a senha). Devolve os arquivos que esta chave não abre
+    (de uma senha antiga, ou estragados): eles ficam como estão."""
     cifrado = caminho_banco_cifrado(caminho_banco)
     if cifrado.exists():
         dados = decifrar(cifrado.read_bytes(), chave)
         _conferir_banco(dados)
         gravar(caminho_banco, dados)
         cifrado.unlink()
-    for arq in listar(Path(pasta_perfil) / "extratos"):
-        if arq.name.endswith(SUFIXO):
-            gravar(nome_real(arq), decifrar(arq.read_bytes(), chave))
-            arq.unlink()
+    fechados = []
+    for arq in sorted(Path(pasta_perfil).rglob("*" + SUFIXO)):
+        try:
+            dados = decifrar(arq.read_bytes(), chave)
+        except (SenhaIncorreta, ValueError):
+            fechados.append(arq)
+            continue
+        gravar(nome_real(arq), dados)
+        arq.unlink()
     _arquivo_cofre(pasta_perfil).unlink(missing_ok=True)
+    return fechados

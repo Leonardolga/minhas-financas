@@ -723,7 +723,7 @@ typedef AVir = ({ItemFuturo item, DateTime vencimento});
 /// O que ainda vai sair no mês e não está cadastrado: o que se repete, o que foi anotado no calendário e a fatura
 /// do cartão. No mês de hoje vale a mesma lista do "Falta pagar neste mês"; mês que já passou, nada.
 Future<List<AVir>> aVir(Banco b, int ano, int mes, DateTime hoje, List<Lancamento> lancs,
-    {List<(String, DateTime, double)> faturas = const []}) async {
+    {List<FaturaPrevista> faturas = const []}) async {
   final k = ano * 12 + mes, agora = hoje.year * 12 + hoje.month;
   if (k < agora) return const [];
   final todos = [...await b.previstos(), ...await previstos(b, ano, mes, hoje)];

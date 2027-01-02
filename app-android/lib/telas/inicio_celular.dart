@@ -152,6 +152,7 @@ class InicioExtras extends StatelessWidget {
           else ...[
             linha('Previsto para o mês', brl(prev.previsto), forte: true),
             linha('Já gasto', brl(prev.jaGasto)),
+            if (prev.avisoFatura.isNotEmpty) Text(prev.avisoFatura, style: Theme.of(context).textTheme.bodySmall),
           ],
           if (prev.falta != null) ...[
             const SizedBox(height: 6),

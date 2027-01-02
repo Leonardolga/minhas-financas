@@ -249,15 +249,17 @@ class _TelaCalendarioState extends State<TelaCalendario> {
   Widget _linhaPrevisto(BuildContext context, Previsto p) {
     final cor = p.tipo == 'entrada' ? corEntrada(context) : null;
     // o que já foi pago (falta só no extrato) não muda por aqui
-    final muda = p.esperado && !p.faltaExtrato;
+    final muda = p.esperado && !p.faltaExtrato && !p.fatura;
     return ListTile(
       dense: true,
       contentPadding: EdgeInsets.zero,
-      leading: Text(p.contaPagar ? '🧾' : p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
+      leading: Text(p.fatura ? '💳' : p.contaPagar ? '🧾' : p.esperado ? '🔁' : '🗓️', style: const TextStyle(fontSize: 20)),
       title: Text(p.descricao, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: _detalheEValor(
           context,
-          Text(p.contaPagar
+          Text(p.fatura
+              ? 'Fatura importada · vence neste dia'
+              : p.contaPagar
               ? 'Conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}'
               : p.esperado
                   ? 'Costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'} · ainda não veio'
@@ -775,12 +777,12 @@ class _TelaCalendarioState extends State<TelaCalendario> {
             'paga neste dia, ainda falta no extrato', p.comSinal),
       for (final p in esperados.where((p) => !(p.faltaExtrato && x.pagas.isNotEmpty)))
         linha(
-            '${p.contaPagar ? '🧾' : '🔁'} ${p.descricao}',
-            p.contaPagar ? 'conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}' : 'costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'}'
+            '${p.fatura ? '💳' : p.contaPagar ? '🧾' : '🔁'} ${p.descricao}',
+            p.fatura ? 'fatura importada, vence neste dia' : p.contaPagar ? 'conta a pagar${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}' : 'costuma vir neste dia${p.quando.isEmpty ? '' : ' (${p.quando})'}'
                 '${p.categoria.isEmpty ? '' : ' · ${p.categoria}'} · média',
             p.comSinal,
-            // a que já foi paga (falta só no extrato) não muda por aqui
-            p.faltaExtrato ? const [] : [botao('✏️', 'Mudar o valor ou tirar', () => _mudarValor(context, p, x.dia))]),
+            // a que já foi paga (falta só no extrato) e a fatura importada não mudam por aqui
+            p.faltaExtrato || p.fatura ? const [] : [botao('✏️', 'Mudar o valor ou tirar', () => _mudarValor(context, p, x.dia))]),
     ];
     return Container(
       decoration: bordaQuadro(context),
@@ -950,8 +952,8 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         (
           dia: x.data.day,
           conta: x.descricao,
-          quando: 'você anotou',
-          tipo: '🗓️ Você colocou',
+          quando: x.fatura ? 'fatura importada' : 'você anotou',
+          tipo: x.fatura ? '💳 Fatura' : '🗓️ Você colocou',
           categoria: x.categoria,
           valor: x.comSinal,
           antes: '—'

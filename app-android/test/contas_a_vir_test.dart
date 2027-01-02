@@ -13,7 +13,7 @@ Lancamento l(DateTime d, String desc, double v) =>
 List<Lancamento> historico([int dia = 10]) => [for (final m in [8, 9, 10, 11]) l(DateTime(2026, m, dia), 'Aluguel Exemplo', 1200)];
 
 Future<List<cp.AVir>> aVir(Banco b, int ano, int mes,
-        {List<Lancamento>? lancs, List<(String, DateTime, double)> faturas = const []}) =>
+        {List<Lancamento>? lancs, List<FaturaPrevista> faturas = const []}) =>
     cp.aVir(b, ano, mes, hoje, lancs ?? historico(), faturas: faturas);
 
 void main() {
@@ -21,7 +21,7 @@ void main() {
     final b = await novoBanco();
     await cp.salvar(b, 'Internet', 120, DateTime(2027, 1, 12));
     await b.salvarPrevisto(Previsto(data: DateTime(2027, 1, 3), descricao: 'Presente', valor: 100, tipo: 'saida'));
-    final r = await aVir(b, 2027, 1, faturas: [('Fatura Teste', DateTime(2027, 1, 5), 300.0)]);
+    final r = await aVir(b, 2027, 1, faturas: [FaturaPrevista('Fatura Teste', DateTime(2027, 1, 5), 300)]);
     expect([for (final x in r) (x.item.nome, x.item.valor, x.item.origem)],
         [('Presente', 100.0, 'anotado'), ('Fatura Teste', 300.0, 'fatura'), ('Aluguel Exemplo', 1200.0, 'todo mês')]);
   });

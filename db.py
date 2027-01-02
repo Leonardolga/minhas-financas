@@ -240,13 +240,13 @@ class Banco:
             con.execute(
                 "INSERT OR IGNORE INTO categorias (nome, tipo) VALUES ('Rendimentos', 'entrada')"
             )
-            # corrige importações antigas que trouxeram lançamentos agendados (futuros):
-            # um extrato não tem lançamento realizado depois do dia em que foi importado
-            con.execute(
-                "DELETE FROM lancamentos WHERE origem != 'manual'"
-                " AND chave_importacao IS NOT NULL AND data > date(criado_em, '-3 hours')"
-            )
             if con.execute("PRAGMA user_version").fetchone()[0] < 2:
+                # a 1ª versão importava também os agendados (futuros). Só nela: depois disso, data posterior à
+                # criação é normal (compra anotada que o extrato trouxe dias depois, data corrigida à mão)
+                con.execute(
+                    "DELETE FROM lancamentos WHERE origem != 'manual'"
+                    " AND chave_importacao IS NOT NULL AND data > date(criado_em, '-3 hours')"
+                )
                 self._migrar_v2(con)
                 con.execute("PRAGMA user_version = 2")
             if con.execute("PRAGMA user_version").fetchone()[0] < 3:

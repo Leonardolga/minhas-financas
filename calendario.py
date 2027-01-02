@@ -5,6 +5,7 @@ import statistics
 from collections import Counter
 from datetime import date, timedelta
 
+import analise
 from datas import dia_costume
 from insights import (FOLGA_VALOR, separar_rotina, CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPRE, _chave_recorrente,
                       _meses_antes, nome_exibicao)
@@ -282,6 +283,76 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
     dias = calendar.monthrange(ano, mes)[1]
     return {"itens": itens, "juntadas": juntadas, "total": round(sum(i["valor"] for i in itens if i["marcado"]), 2),
             "dia_a_dia": round(p["dia_a_dia"] * (dias - ultimo) / dias, 2), "ultimo": ultimo}
+
+
+def faturas_previstas(faturas, itens_fatura, lancamentos=()):
+    """As faturas importadas no formato da projeção. "chaves": com que nome os pagamentos deste cartão já vieram."""
+    nomes, chaves = {l["id"]: _chave(l) for l in lancamentos if l.get("id")}, {}
+    for f in faturas:
+        chaves.setdefault((f["banco"], f["cartao"]), set()).update(
+            nomes[i] for i in f.get("pagamentos", ()) if i in nomes)
+    # paga num mês anterior, já contou lá: entra zerada (não vira linha, mas segura o pagamento de costume)
+    return [{"nome": f"Fatura {f['banco']} {f['cartao'] or ''}".strip(), "banco": f["banco"],
+             "vencimento": date.fromisoformat(str(f["vencimento"])[:10]),
+             "chaves": chaves[f["banco"], f["cartao"]],
+             "valor": 0.0 if analise.conta_em(f)[:7] != str(f["vencimento"])[:7] else
+             round(sum(float(i["valor"]) for i in itens_fatura if i["fatura_id"] == f["id"]), 2)} for f in faturas]
+
+
+def casar_cartao(itens, faturas):
+    """{posição do item: posição da fatura}: quais pagamentos de cartão esperados são destas faturas (no formato de
+    faturas_previstas), um para cada. itens: [(chave, nome, valor, dia)]. Na ordem: o nome que já pagou aquele
+    cartão; o valor e o banco citado (analise.casar); e o que sobrar, se não cita outro banco."""
+    feito = {}
+
+    def dar(pares):
+        for *_, n, k in sorted(pares):
+            if n not in feito and k not in feito.values():
+                feito[n] = k
+
+    def longe(n, k):
+        return abs(float(itens[n][2]) - float(faturas[k]["valor"]))
+
+    dar((longe(n, k), n, k) for n, i in enumerate(itens) for k, f in enumerate(faturas)
+        if i[0] and i[0] in f.get("chaves", ()))
+    faltam = [n for n in range(len(itens)) if n not in feito]
+    livres = [{"id": k, "banco": f.get("banco"), "vencimento": f["vencimento"], "total_fatura": f["valor"]}
+              for k, f in enumerate(faturas) if k not in feito.values()]
+    casados = analise.casar(livres, [(itens[n][3], itens[n][2], itens[n][1]) for n in faltam])
+    dar((longe(faltam[i], k), faltam[i], k) for i, k in casados.items())
+    dar((longe(n, k), n, k) for n, i in enumerate(itens) for k, f in enumerate(faturas)
+        if f.get("banco") in (analise.emissores_citados(i[1]) or {f.get("banco")}))
+    return feito
+
+
+def cartao_ja_contado(itens, faturas, lancamentos, ano, mes):
+    """Quanto da lista do que falta (falta_pagar) é pagamento de fatura que já conta nos gastos do mês: as compras
+    dela entram no vencimento, então somar também o pagamento contaria o cartão duas vezes."""
+    abertas = [{**f, "valor": float(f["total_lancamentos"])} for f in faturas
+               if str(f["conta_em"])[:7] == f"{ano:04d}-{mes:02d}" and not f.get("pagamentos")]
+    chaves = {(f["banco"], f["cartao"]): p["chaves"] for f, p in zip(faturas, faturas_previstas(faturas, [], lancamentos))}
+    abertas = [{**f, "chaves": chaves[f["banco"], f["cartao"]],
+                "vencimento": date.fromisoformat(str(f["vencimento"])[:10])} for f in abertas]
+    cartao = [i for i in itens if i["marcado"] and i["categoria"] == "Cartão de crédito"]
+    casados = casar_cartao([(i["chave"].rpartition("|")[0], i["nome"], i["valor"], date(ano, mes, i["dia"]))
+                            for i in cartao], abertas)
+    return round(sum(cartao[n]["valor"] for n in casados), 2)
+
+
+def trocar_por_faturas(recorrentes, previstos, faturas, ano, mes):
+    """No mês da projeção, a fatura importada vale no lugar do pagamento de costume daquele cartão. Devolve
+    (recorrentes que ficam, pagamentos que saíram, faturas que entram)."""
+    do_mes = [f for f in faturas if (f["vencimento"].year, f["vencimento"].month) == (ano, mes)]
+    if not do_mes:
+        return recorrentes, [], []
+    cartao = [r for r in recorrentes if r["tipo"] == "saida" and r["categoria"] == "Cartão de crédito"]
+    casados = casar_cartao([(r["chave"], r["nome"], r["valor"], date(ano, mes, r["dia"])) for r in cartao], do_mes)
+    fora = [cartao[n] for n in casados]
+    # a pessoa já pôs o pagamento desta fatura no mês: vale o dela
+    postos = [x for x in previstos if x["tipo"] == "saida" and x.get("categoria") == "Cartão de crédito"]
+    ja = set(casar_cartao([("", x["descricao"], x["valor"], _data(x)) for x in postos], do_mes).values())
+    return ([r for r in recorrentes if not any(r is x for x in fora)], fora,
+            [f for k, f in enumerate(do_mes) if k not in ja and f["valor"]])
 
 
 def contas_conhecidas(lancamentos):
@@ -677,7 +748,7 @@ def _tirar_parcelas(recorrentes, parcelas):
 
 
 def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_inicio=0.0, n=MESES_BASE, previstos=(),
-             so_recentes=False, mudancas=(), parcelas=None):
+             so_recentes=False, mudancas=(), parcelas=None, faturas=()):
     """Projeção de (ano, mes) pelos `n` meses anteriores completos.
 
     - O que se repete (mesmo nome em pelo menos 2 dos meses, uma vez por mês) cai no dia de costume,
@@ -690,6 +761,7 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     - O que a pessoa pôs no calendário para o mês (previstos) entra no dia escolhido, grupo "previsto".
     - so_recentes: despesa só entra se veio nos 2 últimos meses (vale o mês corrente junto com o anterior);
       as outras que se repetiam vêm em "sugestoes", fora dos totais.
+    - faturas (faturas_previstas): a que vence no mês entra no vencimento, no lugar do pagamento de costume.
     Devolve None se não há nenhum lançamento nos meses de base."""
     base = meses_base(ano, mes, hoje, n)
     ls = [l for l in lancamentos if (_data(l).year, _data(l).month) in base and not l.get("interna")
@@ -810,7 +882,8 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
     sugestoes, repetidas_sug = sem_repetidas(sugestoes, do_mes_contas)
     anotados_mes = [p for p in previstos if (_data(p).year, _data(p).month) == (ano, mes) and not p.get("paga")]
     recorrentes, anotadas, juntadas = sem_anotadas(recorrentes, anotados_mes)
-    ja_contadas = sum(r["valor"] for r in repetidas + repetidas_sug + tiradas + tiradas_sug + anotadas
+    recorrentes, pagas_na_fatura, do_cartao = trocar_por_faturas(recorrentes, anotados_mes, faturas, ano, mes)
+    ja_contadas = sum(r["valor"] for r in repetidas + repetidas_sug + tiradas + tiradas_sug + anotadas + pagas_na_fatura
                       if r["tipo"] == "saida")
 
     # compra grande que não se repete (um conserto, uma entrada de algo) não é "dia a dia": fica de fora
@@ -835,12 +908,16 @@ def projecao(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, saldo_i
         dia_a_dia = resto
     por_dia_var = dia_a_dia / n_dias
     # depois do "dia a dia": a parcela que terminou não pode voltar como gasto solto
-    recorrentes = _tirar_parcelas(recorrentes, parcelas)
+    if not pagas_na_fatura and not do_cartao:  # com a fatura de verdade, as parcelas já estão dentro dela
+        recorrentes = _tirar_parcelas(recorrentes, parcelas)
     prev = [{"dia": _data(p).day, "nome": p["descricao"], "categoria": p.get("categoria") or "",
              "valor": round(float(p["valor"]), 2), "tipo": p["tipo"], "grupo": "previsto", "previsto": True,
              "id": p.get("id"),
              **({"conta_pagar": True, "previsto": False, "esperado": True} if p.get("conta_pagar") else {})}
             for p in previstos if _data(p).year == ano and _data(p).month == mes and not p.get("paga")]
+    prev += [{"dia": f["vencimento"].day, "nome": f["nome"], "categoria": "Cartão de crédito",
+              "valor": round(float(f["valor"]), 2), "tipo": "saida", "grupo": "previsto", "previsto": False,
+              "esperado": True, "fatura": True} for f in do_cartao]
 
     anotados = {p["nome"].casefold() for p in prev}
     sugestoes = sorted((r for r in sugestoes if r["nome"].casefold() not in anotados),
@@ -884,10 +961,8 @@ def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
                parcelas=None):
     """O que se espera de um mês que ainda não chegou: entradas de costume, contas fixas, boletos, o que a pessoa
     anotou e a fatura do cartão. `faturas`: [{nome, vencimento, valor}] já importadas. None se não há nada."""
-    if any((f["vencimento"].year, f["vencimento"].month) == (ano, mes) for f in faturas):
-        parcelas = None  # a fatura de verdade já veio
     p = projecao(lancamentos, ano, mes, hoje, categorias_fixas, previstos=previstos, so_recentes=True,
-                 mudancas=mudancas, parcelas=parcelas)
+                 mudancas=mudancas, parcelas=parcelas, faturas=faturas)
     lancados = [l for l in lancamentos if (_data(l).year, _data(l).month) == (ano, mes) and not l.get("interna")]
     ja = {(l["tipo"], _chave(l)) for l in lancados}
     anotados = [x for x in previstos if (_data(x).year, _data(x).month) == (ano, mes) and not x.get("paga")]
@@ -904,8 +979,6 @@ def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
     for r in (p or {}).get("recorrentes", []):
         if (r["tipo"], r["chave"]) in ja:
             continue
-        if do_mes and r["tipo"] == "saida" and r["categoria"] == "Cartão de crédito":
-            continue  # a fatura de verdade vale no lugar do pagamento de costume
         por(r["tipo"], r["dia"], r["nome"], r["valor"], r["categoria"], "todo mês",
             {"tipo": r["tipo"], "chave": r["chave"], "dia_meio": r["dia_meio"]})
     for x in anotados:
@@ -914,9 +987,7 @@ def mes_futuro(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
             {"conta": x["id"].split(":")[1]} if x.get("conta_pagar") else {"previsto": x.get("id")})
     for l in lancados:  # já está no app com data desse mês
         por(l["tipo"], _data(l).day, nome_exibicao(l["descricao"]), l["valor"], l.get("categoria") or "", "lançado")
-    for f in do_mes:
-        if not f["valor"]:
-            continue  # paga num mês anterior
+    for f in trocar_por_faturas([], anotados, do_mes, ano, mes)[2]:
         por("saida", f["vencimento"].day, f["nome"], f["valor"], "Cartão de crédito", "fatura")
     ordem = lambda x: (x["dia"], -x["valor"])
     entradas.sort(key=ordem)

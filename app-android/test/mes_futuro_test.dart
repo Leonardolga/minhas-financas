@@ -26,7 +26,7 @@ void main() {
     expect(r.totalContas, 500 + 900 + 1010);
     expect(r.sobra, 2500 - r.totalContas);
     r = mesFuturo(ls, 2027, 2, hoje,
-        previstos: [boleto], faturas: [('Fatura Itaú', DateTime(2027, 2, 1), 333.0)])!;
+        previstos: [boleto], faturas: [FaturaPrevista('Fatura Itaú', DateTime(2027, 2, 1), 333)])!;
     expect(r.totalContas, 500 + 900 + 333);
     expect(r.contas.first.origem, 'fatura');
     expect(mesFuturo(const [], 2027, 2, hoje), isNull);

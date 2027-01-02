@@ -19,6 +19,12 @@ class Previsao {
   final bool semHistorico; // sem mês anterior: não dá para prever
   final Falta? falta; // com histórico, a previsão é o já gasto mais o que falta pagar
   const Previsao(this.jaGasto, this.previsto, this.media, [this.falta, this.semHistorico = false]);
+
+  /// Quanto do que falta pagar é fatura cujas compras já estão no que foi gasto (não soma de novo).
+  double get naFatura => falta == null ? 0 : ((jaGasto + falta!.total - previsto) * 100).round() / 100;
+  String get avisoFatura => naFatura > 0
+      ? 'Do que falta, ${brl(naFatura)} é a fatura do cartão, que já está no que foi gasto.'
+      : '';
 }
 
 class Dica {
@@ -90,11 +96,13 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
           previstos: [...await b.previstos(), ...await cp.previstos(b, ano, mes, hoje)], tirados: tirados, valores: valores,
           marcados: marcados, lembra: lembra,
           categoriasFixas: await b.categoriasFixas(), mudancas: await cp.mudancas(b));
+      // a fatura em aberto já está no que foi gasto: o pagamento dela, que está na lista, não soma de novo
+      final resta = falta == null ? 0.0 : falta.total - cartaoJaContado(falta.itens, await b.faturasPrevistas(), ano, mes);
       // sem mês anterior para comparar, esticar os primeiros dias seria chute
       prev = media.isEmpty
-          ? Previsao(gasto, gasto + (falta?.total ?? 0), 0, falta, true)
+          ? Previsao(gasto, gasto + resta, 0, falta, true)
           : falta != null
-              ? Previsao(gasto, gasto + falta.total, mediaTotal, falta)
+              ? Previsao(gasto, gasto + resta, mediaTotal, falta)
               : Previsao(gasto, gasto + ritmo * (dias - dia), mediaTotal);
     }
   }

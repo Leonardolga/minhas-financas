@@ -78,7 +78,8 @@ class Previsto {
   const Previsto({this.id, required this.data, required this.descricao, required this.valor, required this.tipo,
       this.categoria = '', this.contaId, this.esperado = false, this.chaveFalta = '', this.quando = '',
       this.contaPagar = false, this.paga = false, this.substitui = false, this.separado = false,
-      this.faltaExtrato = false, this.diaVencimento, this.atrasadaDesde, this.pagaEm});
+      this.faltaExtrato = false, this.diaVencimento, this.atrasadaDesde, this.pagaEm, this.fatura = false});
+  final bool fatura; // fatura do cartão já importada, no dia em que vence
   final bool faltaExtrato; // conta paga no banco que o extrato ainda não trouxe
   final DateTime? atrasadaDesde; // conta vencida e não paga: o vencimento
   final DateTime? pagaEm; // nas faltaExtrato: o dia em que a pessoa pagou
@@ -114,6 +115,18 @@ class FaturaSalva {
   String get nome => cartao.isEmpty ? banco : '$banco final $cartao';
 }
 
+/// Uma fatura importada como a projeção a recebe. A já paga num mês anterior ao do vencimento contou lá: entra com
+/// valor zero (não vira linha, mas segura o pagamento de costume).
+class FaturaPrevista {
+  final String nome, banco;
+  final DateTime vencimento;
+  final double valor;
+  final bool paga; // o pagamento já está no extrato
+  final List<Lancamento> pagamentos; // os que já pagaram faturas deste mesmo cartão
+  const FaturaPrevista(this.nome, this.vencimento, this.valor,
+      {this.banco = '', this.paga = false, this.pagamentos = const []});
+}
+
 // como cada emissor de cartão aparece na descrição do pagamento, no extrato (igual ao analise.py do computador)
 const _emissores = {
   'Itaú': r'\bITAU|CREDICARD', 'Nubank': r'NUBANK|\bNU PAG', 'Porto': r'PORTOSEG|PORTO SEG|PORTO BANK',
@@ -122,7 +135,7 @@ const _emissores = {
   'Sicredi': r'SICREDI', 'Mercado Pago': r'MERCADO ?PAGO', 'PicPay': r'PICPAY', 'Neon': r'\bNEON\b', 'Pan': r'BANCO PAN\b',
 };
 
-Set<String> _emissoresCitados(String descricao) {
+Set<String> emissoresCitados(String descricao) {
   final desc = normalizar(descricao);
   return {for (final e in _emissores.entries) if (RegExp(e.value).hasMatch(desc)) e.key};
 }
@@ -140,7 +153,7 @@ double _alvo(FaturaSalva f) => f.total > f.gasto ? f.total : f.gasto;
 Map<int, int> casarPagamentos(List<FaturaSalva> faturas, List<(DateTime?, double, String)> pagamentos, {int folga = 20}) {
   final pago = {for (final f in faturas) f.id: 0.0};
   final feito = <int, int>{};
-  final citados = [for (final p in pagamentos) _emissoresCitados(p.$3)];
+  final citados = [for (final p in pagamentos) emissoresCitados(p.$3)];
 
   int dist(FaturaSalva f, int n) {
     final dia = pagamentos[n].$1;
@@ -2183,17 +2196,26 @@ class Banco {
     return r..sort((a, b) => a.$1.vencimento.compareTo(b.$1.vencimento));
   }
 
-  /// As faturas do mês como o mês futuro as recebe (nome, vencimento, valor). A já paga num mês anterior entra
-  /// zerada: não vira linha, mas segura o pagamento de costume.
-  Future<List<(String, DateTime, double)>> faturasPrevistas(int ano, int mes) async {
-    final antes = await pagasAntes(ano, mes);
+  /// As faturas importadas como a projeção as recebe: todas, ou só as que vencem em ([ano], [mes]).
+  Future<List<FaturaPrevista>> faturasPrevistas([int? ano, int? mes]) async {
+    final (todas, pagos, ids) = await _pagamentosNoExtrato();
+    if (todas.isEmpty) return const [];
+    final casados = casarPagamentos(todas, pagos);
+    final datas = _datasDosCasados(casados, pagos);
+    final porId = {for (final l in await lancamentosEntre(DateTime(1900), DateTime(2200))) l.id: l};
+    final doCartao = <(String, String), List<Lancamento>>{};
+    for (final f in todas) {
+      doCartao.putIfAbsent((f.banco, f.cartao), () => []).addAll([
+        for (final MapEntry(key: n, value: id) in casados.entries)
+          if (id == f.id) ?porId[ids[n]]
+      ]);
+    }
     return [
-      for (final f in await faturas(ano: ano, mes: mes))
-        (
-          'Fatura ${f.nome}',
-          f.vencimento,
-          antes.containsKey(f.id) ? 0.0 : (await itensFatura(f.id)).fold<double>(0, (a, i) => a + i.valor)
-        )
+      for (final f in todas)
+        if (ano == null || f.vencimento.year == ano && f.vencimento.month == mes)
+          FaturaPrevista('Fatura ${f.nome}', f.vencimento,
+              contaEm(f.vencimento, datas[f.id]) != f.vencimento ? 0.0 : f.gasto,
+              banco: f.banco, paga: datas.containsKey(f.id), pagamentos: doCartao[(f.banco, f.cartao)]!)
     ];
   }
 

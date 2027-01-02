@@ -192,6 +192,7 @@ class _Categorias extends StatelessWidget {
                         if (nome == null) return;
                         await e.banco.renomearCategoria(cat.id, nome);
                       } else {
+                        if (!await confirmarExclusao(context, 'Excluir a categoria ${cat.nome}?')) return;
                         await e.banco.excluirCategoria(cat.id);
                       }
                       e.mudou();
@@ -309,6 +310,7 @@ class _RegrasState extends State<_Regras> {
                       icon: const Icon(Icons.delete_outline),
                       tooltip: 'Excluir regra',
                       onPressed: () async {
+                        if (!await confirmarExclusao(context, 'Excluir a regra "${r.padrao}"?')) return;
                         await e.banco.excluirRegra(r.id);
                         e.mudou();
                       },

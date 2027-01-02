@@ -55,3 +55,34 @@ def test_parcela_em_qualquer_formato(texto):
 def test_parcela_que_nao_se_entende_fica_de_fora(texto):
     assert calendario.parcelas_do_mes(*_fatura(texto), 2027, 2) is None
     assert insights.parcelas_futuras(*_fatura(texto)) == ([], {})
+
+
+def test_cinco_senhas_erradas_bloqueiam_por_um_tempo(tmp_path):
+    import perfis
+    raiz = tmp_path / "perfis"
+    (raiz / "Bia").mkdir(parents=True)
+    for _ in range(4):
+        perfis.anotar_tentativa("Bia", False, raiz, agora=1000)
+    assert perfis.espera_senha("Bia", raiz, agora=1000) == 0
+    perfis.anotar_tentativa("Bia", False, raiz, agora=1000)
+    assert perfis.espera_senha("Bia", raiz, agora=1000) == 30
+    assert perfis.espera_senha("Bia", raiz, agora=1031) == 0  # o bloqueio passa sozinho
+    perfis.anotar_tentativa("Bia", False, raiz, agora=1031)
+    assert perfis.espera_senha("Bia", raiz, agora=1031) == 60
+    perfis.anotar_tentativa("Bia", True, raiz, agora=1100)
+    perfis.anotar_tentativa("Bia", False, raiz, agora=1100)
+    assert perfis.espera_senha("Bia", raiz, agora=1100) == 0  # acertar zera a contagem
+
+
+def test_senha_nova_tem_6_caracteres_e_a_antiga_curta_continua_entrando(tmp_path):
+    import json
+
+    import perfis
+    raiz = tmp_path / "perfis"
+    (raiz / "Bia").mkdir(parents=True)
+    with pytest.raises(ValueError, match="6"):
+        perfis.definir_senha("Bia", "12345", raiz)
+    sal = b"0" * 16
+    perfis._arquivo_senha("Bia", raiz).write_text(json.dumps(
+        {"sal": sal.hex(), "iteracoes": perfis.ITERACOES, "resumo": perfis._resumo("1234", sal)}))
+    assert perfis.conferir_senha("Bia", "1234", raiz)

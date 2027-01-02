@@ -367,7 +367,9 @@ class _TelaCalendarioState extends State<TelaCalendario> {
       ),
     );
     try {
-      if (r == 'excluir') await e.banco.excluirPrevisto(atual!.id!);
+      if (r == 'excluir' && context.mounted && await confirmarExclusao(context, 'Tirar este previsto do calendário?', botao: 'Tirar')) {
+        await e.banco.excluirPrevisto(atual!.id!);
+      }
       if (r == 'salvar') {
         await e.banco.salvarPrevisto(Previsto(
             id: atual?.id, data: data, descricao: desc.text, valor: lerValor(valor.text) ?? 0, tipo: tipo,
@@ -676,8 +678,10 @@ class _TelaCalendarioState extends State<TelaCalendario> {
           ),
           actions: [
             TextButton(
-                onPressed: () => fazer(
-                    () => cp.tirarDoCalendario(e.banco, item, dia.year, dia.month, todoMes: !umaVez && vale == 1)),
+                onPressed: () async {
+                  if (!await confirmarExclusao(c, 'Tirar da previsão, conforme o "Vale para"?', botao: 'Tirar')) return;
+                  fazer(() => cp.tirarDoCalendario(e.banco, item, dia.year, dia.month, todoMes: !umaVez && vale == 1));
+                },
                 child: const Text('🗑️ Tirar')),
             TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancelar')),
             FilledButton(
@@ -765,6 +769,7 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         linha('🗓️ ${p.descricao}', 'previsto${p.categoria.isEmpty ? '' : ' · ${p.categoria}'}', p.comSinal, [
           botao('✏️', 'Editar este previsto', () => _editarPrevisto(context, p.data, p)),
           botao('🗑️', 'Tirar este previsto do calendário', () async {
+            if (!await confirmarExclusao(context, 'Tirar ${p.descricao} do calendário?', botao: 'Tirar')) return;
             await e.banco.excluirPrevisto(p.id!);
             e.mudou();
           }),

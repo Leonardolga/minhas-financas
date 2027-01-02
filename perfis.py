@@ -68,7 +68,42 @@ def migrar_legado(pasta_app=PASTA_APP, raiz=PASTA_PERFIS, nome=PERFIL_LEGADO):
 # Guarda só um "resumo" (hash PBKDF2 com sal) em perfis/<nome>/senha.json, nunca a senha em si.
 # Protege a entrada pelo app; não criptografa os arquivos de dados.
 ITERACOES = 200_000
-SENHA_MINIMA = 4
+SENHA_MINIMA = 6  # vale para senha nova; as antigas, mais curtas, continuam entrando
+TENTATIVAS = 5  # depois disso, cada erro faz esperar mais 30 segundos
+
+
+def _arquivo_tentativas(nome, raiz):
+    return Perfil(nome, raiz).pasta / "tentativas.json"
+
+
+def _tentativas(nome, raiz):
+    import json
+    try:
+        d = json.loads(_arquivo_tentativas(nome, raiz).read_text())
+        return int(d["erros"]), float(d["ate"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return 0, 0.0
+
+
+def espera_senha(nome, raiz=PASTA_PERFIS, agora=None):
+    """Segundos que faltam para poder tentar a senha de novo."""
+    import math
+    import time
+    ate = _tentativas(nome, raiz)[1]
+    return max(0, math.ceil(ate - (time.time() if agora is None else agora)))
+
+
+def anotar_tentativa(nome, acertou, raiz=PASTA_PERFIS, agora=None):
+    """Guardado no arquivo do perfil: fechar o programa não zera a contagem."""
+    import json
+    import time
+    arq = _arquivo_tentativas(nome, raiz)
+    if acertou:
+        arq.unlink(missing_ok=True)
+        return
+    erros = _tentativas(nome, raiz)[0] + 1
+    espera = 30 * (erros - TENTATIVAS + 1) if erros >= TENTATIVAS else 0
+    arq.write_text(json.dumps({"erros": erros, "ate": (time.time() if agora is None else agora) + espera}))
 
 
 def _arquivo_senha(nome, raiz=PASTA_PERFIS):

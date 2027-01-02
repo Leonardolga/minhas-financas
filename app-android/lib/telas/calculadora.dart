@@ -47,7 +47,9 @@ class TelaCalculadora extends StatelessWidget {
       ),
     );
     try {
-      if (r == 'excluir') await e.banco.excluirItemCalculadora(i!.id!);
+      if (r == 'excluir' && context.mounted && await confirmarExclusao(context, 'Excluir ${i!.nome}?')) {
+        await e.banco.excluirItemCalculadora(i.id!);
+      }
       if (r == 'salvar') {
         await e.banco.salvarItemCalculadora(
             ItemCalculadora(
@@ -229,6 +231,7 @@ class _ComputadorState extends State<_Computador> {
   }
 
   Future<void> _excluir(ItemCalculadora i) async {
+    if (!await confirmarExclusao(context, 'Excluir ${i.nome}?')) return;
     await _b.excluirItemCalculadora(i.id!);
     if (mounted) avisar(context, '${i.nome} excluído.');
     widget.e.mudou();

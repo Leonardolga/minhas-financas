@@ -214,3 +214,17 @@ class _Mes extends StatelessWidget {
   Widget build(BuildContext context) =>
       FittedBox(fit: BoxFit.scaleDown, child: Text(nome.substring(0, 3), maxLines: 1));
 }
+
+/// Toda exclusão pergunta antes.
+Future<bool> confirmarExclusao(BuildContext context, String pergunta, {String botao = 'Excluir'}) async =>
+    await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+              scrollable: true,
+              content: Text(pergunta),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancelar')),
+                FilledButton(onPressed: () => Navigator.pop(c, true), child: Text(botao)),
+              ],
+            )) ==
+    true;

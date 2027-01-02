@@ -1154,7 +1154,15 @@ def lista_categorias(b):
                     mudancas.append(("excluir", c, None))
                 elif (nome or "").strip() and nome.strip() != c["nome"]:
                     mudancas.append(("renomear", c, nome.strip()))
-    if mudancas and st.button(f"Salvar mudanças ({len(mudancas)})", type="primary"):
+    saem = [c["nome"] for acao, c, _ in mudancas if acao == "excluir"]
+    salvar = False
+    if saem:
+        with st.popover(f"Salvar mudanças ({len(mudancas)})"):
+            st.markdown(f"Excluir **{digitado(', '.join(saem))}**? Não dá para desfazer.")
+            salvar = st.button("Excluir e salvar", type="primary", key="cats_confirma")
+    elif mudancas:
+        salvar = st.button(f"Salvar mudanças ({len(mudancas)})", type="primary")
+    if salvar:
         erros = []
         for acao, c, nome in mudancas:
             try:
@@ -1303,10 +1311,13 @@ def secao_regras():
                                  column_config={"Excluir": st.column_config.CheckboxColumn(width="small")})
         marcadas = [r for r, x in zip(mostrar, editado["Excluir"]) if x]
         st.caption(f"{len(mostrar)} de {len(regras)} regras. Marque as que quiser apagar.")
-        if marcadas and st.button(f"🗑️ Excluir {len(marcadas)} regra(s)", type="primary"):
-            for r in marcadas:
-                b.excluir_regra(r["id"])
-            st.rerun()
+        if marcadas:
+            with st.popover(f"🗑️ Excluir {len(marcadas)} regra(s)"):
+                st.markdown(f"Excluir {len(marcadas)} regra(s)? O que já está categorizado não muda.")
+                if st.button("Excluir", type="primary", key=f"regras_exc_{alvo}"):
+                    for r in marcadas:
+                        b.excluir_regra(r["id"])
+                    st.rerun()
     aprendidas = b.listar_regras(automaticas=True)
     if aprendidas:
         with st.expander(f"Escolhas aprendidas nas importações ({len(aprendidas)})"):
@@ -2414,8 +2425,10 @@ def janela_valor_calendario(item, ano, mes):
         if c1.button("Salvar", type="primary", width="stretch", key=f"cv_ok_{k}"):
             contas_pagar.mudar_no_calendario(b, item, ano, mes, date.today(), valor, todo_mes)
             st.rerun()
-        if c2.button("🗑️ Tirar", width="stretch", key=f"cv_nao_{k}",
-                     help="Tira da previsão, conforme o 'Vale para'."):
+        with c2.popover("🗑️ Tirar", width="stretch", help="Tira da previsão, conforme o 'Vale para'."):
+            st.markdown("Tirar da previsão, conforme o **Vale para**?")
+            tirar = st.button("Tirar", key=f"cv_nao_{k}")
+        if tirar:
             contas_pagar.tirar_do_calendario(b, item, ano, mes, date.today(), todo_mes)
             st.rerun()
     except ValueError as e:
@@ -2472,7 +2485,10 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
         c2.markdown(f"**{brl(i['valor'] if i['tipo'] == 'entrada' else -i['valor'])}**")
         with c3.popover("✏️", help="Editar este previsto"):
             _form_previsto(b, f"{chave}_edp_{i['id']}", dia, i)
-        if c4.button("🗑️", key=f"{chave}_del_{i['id']}", help="Tirar este previsto do calendário"):
+        with c4.popover("🗑️", help="Tirar este previsto do calendário"):
+            st.markdown(f"Tirar **{digitado(i['nome'])}** do calendário?")
+            tirar = st.button("Tirar", type="primary", key=f"{chave}_del_{i['id']}")
+        if tirar:
             b.excluir_previsto(i["id"])
             st.rerun()
     for n, a in enumerate(x.get("atrasadas", [])):
@@ -3001,7 +3017,10 @@ def lista_calculadora(b, itens, tipo, grupo=None):
                 f"<span style='white-space:nowrap'>{brl(i['valor'])}</span></div>")
         with c3.popover("✏️ Editar", width="stretch"):
             formulario_calculadora(b, tipo, i, grupo=grupo)
-        if c4.button("🗑️", key=f"calc_exc_{i['id']}", help="Excluir", width="stretch"):
+        with c4.popover("🗑️", help="Excluir", width="stretch"):
+            st.markdown(f"Excluir **{digitado(i['nome'])}**?")
+            excluir = st.button("Excluir", type="primary", key=f"calc_exc_{i['id']}")
+        if excluir:
             b.excluir_item_calculadora(i["id"])
             st.toast(f"{i['nome']} excluído.", icon="🗑️")
             st.rerun()
@@ -3264,8 +3283,11 @@ def janela_item_futuro(x, ano, mes):
             st.error(str(e))
         else:
             st.rerun()
-    if c2.button("🗑️ Tirar", width="stretch", key=f"fut_tirar_{k}",
-                 help="Sai da previsão, conforme o 'Vale para'." if not uma_vez else "Apaga o que foi anotado."):
+    with c2.popover("🗑️ Tirar", width="stretch",
+                    help="Sai da previsão, conforme o 'Vale para'." if not uma_vez else "Apaga o que foi anotado."):
+        st.markdown("Apagar o que foi anotado?" if uma_vez else "Tirar da previsão, conforme o **Vale para**?")
+        tirar = st.button("Tirar", key=f"fut_tirar_{k}")
+    if tirar:
         contas_pagar.tirar_item(b, x, ano, mes, vale == VALE_PARA[1])
         st.rerun()
 
@@ -5415,13 +5437,17 @@ def pagina_perfis():
         if voltar:
             del st.session_state["pedindo_senha"]
             st.rerun()
-        if ok:
+        if ok and perfis.espera_senha(pedindo):
+            st.error(f"Muitas senhas erradas. Espere {perfis.espera_senha(pedindo)} segundos e tente de novo.")
+        elif ok:
             try:
                 entrar(pedindo, senha)
+                perfis.anotar_tentativa(pedindo, True)
                 del st.session_state["pedindo_senha"]
                 st.rerun()
             except cofre.SenhaIncorreta:
                 import time
+                perfis.anotar_tentativa(pedindo, False)
                 time.sleep(1)  # atrasa tentativas seguidas
                 st.error("Senha incorreta.")
         if cofre.tem_cofre(perfis.Perfil(pedindo).pasta):

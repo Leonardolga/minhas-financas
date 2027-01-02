@@ -139,6 +139,8 @@ class _ListaState extends State<_Lista> {
   }
 
   Future<void> _salvar(Estado e, List<Categoria> cats) async {
+    final saem = [for (final c in cats) if (_excluir.contains(c.id)) c.nome];
+    if (saem.isNotEmpty && !await confirmarExclusao(context, 'Excluir ${saem.join(', ')}?')) return;
     final erros = <String>[];
     for (final c in cats) {
       try {
@@ -613,6 +615,7 @@ class _RegrasState extends State<_Regras> {
             if (marcadas.isNotEmpty) ...[
               FilledButton(
                   onPressed: () async {
+                    if (!await confirmarExclusao(context, 'Excluir ${marcadas.length} regra(s)?')) return;
                     for (final r in marcadas) {
                       await e.banco.excluirRegra(r.id);
                     }

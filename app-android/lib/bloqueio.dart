@@ -2,7 +2,8 @@
 import 'dart:convert';
 import 'dart:math';
 
-import 'package:crypto/crypto.dart';
+import 'package:crypto/crypto.dart' show sha256;
+import 'package:cryptography/cryptography.dart' show Pbkdf2, Hmac, SecretKey;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:local_auth/local_auth.dart';
@@ -21,6 +22,35 @@ class Seguranca {
 
   static String _hash(String pin, String sal) => sha256.convert(utf8.encode('$sal:$pin')).toString();
   static String _k(String base, String arquivo) => '${base}_$arquivo';
+
+  /// Guarda lenta, para que descobrir um PIN curto custe tempo. [_hash] é a forma antiga, trocada ao entrar.
+  static Future<String> _lento(String pin, String sal) async {
+    final chave = await Pbkdf2(macAlgorithm: Hmac.sha256(), iterations: 50000, bits: 256)
+        .deriveKey(secretKey: SecretKey(utf8.encode(pin)), nonce: utf8.encode(sal));
+    return 'p1:${base64Url.encode(await chave.extractBytes())}';
+  }
+
+  /// Segundos que faltam para poder tentar o PIN de novo.
+  static Future<int> espera(String arquivo, {DateTime? agora}) async {
+    final ate = int.tryParse(await _cofre.read(key: _k('pin_ate', arquivo)) ?? '') ?? 0;
+    final falta = ate - (agora ?? DateTime.now()).millisecondsSinceEpoch;
+    return falta <= 0 ? 0 : (falta / 1000).ceil();
+  }
+
+  /// Fica guardado no aparelho: fechar o app não zera a contagem.
+  static Future<void> anotarTentativa(String arquivo, bool acertou, {DateTime? agora}) async {
+    if (acertou) {
+      await _cofre.delete(key: _k('pin_erros', arquivo));
+      await _cofre.delete(key: _k('pin_ate', arquivo));
+      return;
+    }
+    final erros = (int.tryParse(await _cofre.read(key: _k('pin_erros', arquivo)) ?? '') ?? 0) + 1;
+    await _cofre.write(key: _k('pin_erros', arquivo), value: '$erros');
+    if (erros >= 5) {
+      final ate = (agora ?? DateTime.now()).add(Duration(seconds: 30 * (erros - 4)));
+      await _cofre.write(key: _k('pin_ate', arquivo), value: '${ate.millisecondsSinceEpoch}');
+    }
+  }
 
   /// PIN antigo (um só para o app) → PIN de cada perfil que já existia.
   static Future<void> migrar(List<String> arquivos) async {
@@ -45,18 +75,22 @@ class Seguranca {
     final r = Random.secure();
     final sal = base64Url.encode(List<int>.generate(16, (_) => r.nextInt(256)));
     await _cofre.write(key: _k('pin_sal', arquivo), value: sal);
-    await _cofre.write(key: _k('pin_hash', arquivo), value: _hash(pin, sal));
+    await _cofre.write(key: _k('pin_hash', arquivo), value: await _lento(pin, sal));
   }
 
   static Future<bool> confere(String pin, String arquivo) async {
     final sal = await _cofre.read(key: _k('pin_sal', arquivo));
     final h = await _cofre.read(key: _k('pin_hash', arquivo));
-    return sal != null && h != null && _hash(pin, sal) == h;
+    if (sal == null || h == null) return false;
+    if (h.startsWith('p1:')) return await _lento(pin, sal) == h;
+    if (_hash(pin, sal) != h) return false;
+    await _cofre.write(key: _k('pin_hash', arquivo), value: await _lento(pin, sal));
+    return true;
   }
 
   /// Apaga o PIN e a digital de um perfil que foi excluído.
   static Future<void> apagar(String arquivo) async {
-    for (final b in ['pin_sal', 'pin_hash', 'digital']) {
+    for (final b in ['pin_sal', 'pin_hash', 'digital', 'pin_erros', 'pin_ate']) {
       await _cofre.delete(key: _k(b, arquivo));
     }
   }
@@ -242,7 +276,11 @@ class _PortaoBloqueioState extends State<PortaoBloqueio> with WidgetsBindingObse
       aoDigital: _tentarDigital,
       aoTrocarPerfil: voltar,
       aoTerminar: (pin) async {
-        if (await Seguranca.confere(pin, perfil.arquivo)) {
+        final falta = await Seguranca.espera(perfil.arquivo);
+        if (falta > 0) return 'Muitos PINs errados. Espere $falta segundos.';
+        final certo = await Seguranca.confere(pin, perfil.arquivo);
+        await Seguranca.anotarTentativa(perfil.arquivo, certo);
+        if (certo) {
           setState(() => _liberadoPara = perfil.arquivo);
           return null;
         }
@@ -269,15 +307,8 @@ class _TelaPinState extends State<TelaPin> {
   String _pin = '';
   String? _primeiro;
   String? _erro;
-  int _erros = 0;
-  DateTime? _bloqueadoAte;
-
   Future<void> _ok() async {
     if (_pin.length < 4) return;
-    if (_bloqueadoAte != null && DateTime.now().isBefore(_bloqueadoAte!)) {
-      setState(() => _erro = 'Espere alguns segundos');
-      return;
-    }
     if (widget.confirmar && _primeiro == null) {
       setState(() {
         _primeiro = _pin;
@@ -297,8 +328,6 @@ class _TelaPinState extends State<TelaPin> {
     final erro = await widget.aoTerminar(_pin);
     if (!mounted) return;
     if (erro != null) {
-      _erros++;
-      if (_erros >= 5) _bloqueadoAte = DateTime.now().add(Duration(seconds: 30 * (_erros - 4)));
       HapticFeedback.heavyImpact();
     }
     setState(() {

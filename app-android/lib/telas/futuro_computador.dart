@@ -6,6 +6,7 @@ import '../contas_pagar.dart' as cp;
 import '../estado.dart';
 import '../formato.dart';
 import '../regras.dart';
+import 'comum.dart';
 
 String _numero(double v) => v.toStringAsFixed(2).replaceAll('.', ',');
 
@@ -89,6 +90,8 @@ Future<void> janelaItemFuturo(BuildContext context, Estado e, ItemFuturo x) asyn
               actions: [
                 TextButton(
                     onPressed: () async {
+                      if (!await confirmarExclusao(c, 'Tirar da previsão, conforme o "Vale para"?', botao: 'Tirar')) return;
+                      if (!c.mounted) return;
                       final r = await _aplicar(c, e, () => cp.tirarItem(e.banco, x, ano, mes, todoMes: vale == 1));
                       if (r != null && c.mounted) mudar(() => erro = r);
                     },

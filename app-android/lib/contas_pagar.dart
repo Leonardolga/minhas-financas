@@ -204,6 +204,9 @@ String _txt(List<dynamic> k) => '${k[0]}|${k[1]}|${(k[2] as num).toStringAsFixed
 /// forma "dinheiro": o gasto é lançado na hora, porque nenhum extrato vai trazê-lo. "banco": só marca.
 Future<void> pagar(Banco b, String id, String mes, DateTime data, double valor, String forma) async {
   final conta = (await listar(b)).firstWhere((c) => c.id == id);
+  if ((await _pagos(b)).containsKey('pago_${id}_$mes')) {
+    throw StateError('Essa conta já está marcada como paga neste mês. Se foi engano, desmarque antes.');
+  }
   List<dynamic>? lanc;
   if (forma == 'dinheiro') {
     final cats = await b.categorias('saida');

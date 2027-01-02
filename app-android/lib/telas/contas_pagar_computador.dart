@@ -239,7 +239,11 @@ Future<void> janelaPaguei(BuildContext context, Estado e, cp.Ocorrencia o, [cp.A
                 if (v <= 0) return;
                 final quando = resposta == 'Hoje' ? hoje : resposta == 'No vencimento' ? o.vencimento : outro!;
                 final id = item == null ? o.conta.id : await cp.assumir(e.banco, item);
-                await cp.pagar(e.banco, id, o.mes, quando, v, dinheiro ? 'dinheiro' : 'banco');
+                try {
+                  await cp.pagar(e.banco, id, o.mes, quando, v, dinheiro ? 'dinheiro' : 'banco');
+                } on StateError catch (erro) {
+                  if (c.mounted) ScaffoldMessenger.of(c).showSnackBar(SnackBar(content: Text(erro.message)));
+                }
                 e.mudou();
                 if (c.mounted) Navigator.pop(c);
               },

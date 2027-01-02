@@ -277,9 +277,9 @@ Future<(List<Compra>, List<(Mes, double)>)> parcelasQueVem(Banco b) async {
   final porMes = <Mes, double>{};
   for (final f in ultimas.values) {
     for (final i in await b.itensFatura(f.id)) {
-      final p = i.parcela.split('/');
-      if (p.length != 2) continue;
-      final faltam = (int.tryParse(p[1]) ?? 0) - (int.tryParse(p[0]) ?? 0);
+      final p = lerParcela(i.parcela);
+      if (p == null) continue;
+      final faltam = p.$2 - p.$1;
       if (faltam <= 0) continue;
       for (var k = 1; k <= faltam; k++) {
         final m = mesesAtras(f.vencimento.year, f.vencimento.month, -k);

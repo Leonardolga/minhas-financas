@@ -3817,8 +3817,12 @@ def janela_paguei(o, item=None):
     if st.button("Marcar como paga", type="primary", width="stretch", disabled=quando is None,
                  help="Diga antes em que dia pagou." if quando is None else None):
         conta_id = contas_pagar.assumir(b, item, *periodo()) if item else o["id"]
-        contas_pagar.pagar(b, conta_id, o["mes"], quando, valor, "dinheiro" if como == "Dinheiro" else "banco")
-        st.rerun()
+        try:
+            contas_pagar.pagar(b, conta_id, o["mes"], quando, valor, "dinheiro" if como == "Dinheiro" else "banco")
+        except ValueError as erro:
+            st.error(str(erro))
+        else:
+            st.rerun()
 
 
 @st.dialog("Parece que você já pagou", width="large")

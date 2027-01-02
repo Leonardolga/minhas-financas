@@ -148,10 +148,21 @@ def pagar(b, conta_id, mes, data_, valor, forma):
     conta = next(c for c in listar(b) if c["id"] == conta_id)
     reg = {"data": data_.isoformat(), "valor": round(float(valor), 2), "forma": forma, "lanc": None, "manual": False}
     if forma == "dinheiro":
-        b.criar_lancamento(data_, conta["nome"], float(valor), "saida", _categoria_saida(b, conta["categoria"]))
         reg["manual"] = True
         reg["lanc"] = [data_.isoformat(), normalizar(conta["nome"]), reg["valor"]]
-    _gravar(b, f"pago_{conta_id}_{mes}", reg)
+    chave = f"pago_{conta_id}_{mes}"
+    # marca primeiro, sem sobrescrever: duas telas abertas não conseguem pagar a mesma conta duas vezes
+    with b._conexao() as con:
+        novo = con.execute("INSERT OR IGNORE INTO config (chave, valor) VALUES (?, ?)",
+                           (chave, json.dumps(reg, ensure_ascii=False, sort_keys=True))).rowcount
+    if not novo:
+        raise ValueError("Essa conta já está marcada como paga neste mês. Se foi engano, desmarque antes.")
+    if forma == "dinheiro":
+        try:
+            b.criar_lancamento(data_, conta["nome"], float(valor), "saida", _categoria_saida(b, conta["categoria"]))
+        except Exception:
+            _apagar(b, chave)
+            raise
 
 
 def _apagar_anotado(b, chave):

@@ -7,6 +7,7 @@ import 'datas.dart';
 import 'formas.dart';
 import 'formato.dart';
 import 'insights.dart';
+export 'insights.dart' show lerParcela;
 
 const _estavel = 0.15; // valor que varia até 15% de um mês para o outro conta como "mesmo valor"
 

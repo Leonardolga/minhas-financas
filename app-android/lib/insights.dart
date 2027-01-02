@@ -530,3 +530,13 @@ Future<({double fixas, double diaADia, double poupanca, List<(String, String, do
   itens.sort((a, b) => b.$3.compareTo(a.$3));
   return (fixas: fixas, diaADia: resto, poupanca: poupanca, itens: itens);
 }
+
+final _parcela = RegExp(r'^\s*(?:parcela\s*)?(\d{1,2})\s*(?:/|-|de)\s*(\d{1,2})\s*$', caseSensitive: false);
+
+/// "03/10", "3 de 10" -> (3, 10). Null se não for uma parcela que faça sentido (insights.ler_parcela).
+(int, int)? lerParcela(String texto) {
+  final m = _parcela.firstMatch(texto);
+  if (m == null) return null;
+  final n = int.parse(m[1]!), total = int.parse(m[2]!);
+  return n >= 1 && n <= total ? (n, total) : null;
+}

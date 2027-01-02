@@ -7,7 +7,7 @@ from datetime import date, timedelta
 
 import analise
 from datas import dia_costume
-from insights import (FOLGA_VALOR, separar_rotina, CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, VARIAVEIS_SEMPRE, _chave_recorrente,
+from insights import (FOLGA_VALOR, separar_rotina, CARTAO, CATEGORIAS_POUPANCA, FIXAS_PADRAO, ler_parcela, VARIAVEIS_SEMPRE, _chave_recorrente,
                       _meses_antes, nome_exibicao)
 
 ESTAVEL = 0.15  # valor que varia até 15% de um mês para o outro conta como "mesmo valor"
@@ -718,9 +718,10 @@ def parcelas_do_mes(faturas, itens_fatura, ano, mes):
     vence = {f["id"]: str(f["vencimento"]) for f in ultimas.values()}
     antes = restam = 0.0
     for i in itens_fatura:
-        if i["fatura_id"] not in vence or not i.get("parcela"):
+        lida = ler_parcela(i.get("parcela"))
+        if i["fatura_id"] not in vence or not lida:
             continue
-        n, total = (int(x) for x in i["parcela"].split("/"))
+        n, total = lida
         k = (ano - int(vence[i["fatura_id"]][:4])) * 12 + mes - int(vence[i["fatura_id"]][5:7])
         if k <= 0:
             continue

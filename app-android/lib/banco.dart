@@ -17,7 +17,7 @@ import 'formas.dart';
 import 'formato.dart';
 import 'repetidos.dart';
 import 'importador.dart';
-import 'insights.dart' show fixasPadrao;
+import 'insights.dart' show fixasPadrao, lerParcela;
 import 'nomes.dart';
 import 'regras.dart';
 import 'sincronia.dart' show consertarGatilhos;
@@ -2289,8 +2289,9 @@ class Banco {
         'f2 WHERE f2.banco = f.banco AND f2.cartao = f.cartao)');
     final r = <(String, String, double, int)>[];
     for (final x in l) {
-      final p = (x['parcela'] as String).split('/');
-      final faltam = int.parse(p[1]) - int.parse(p[0]);
+      final p = lerParcela(x['parcela'] as String);
+      if (p == null) continue;
+      final faltam = p.$2 - p.$1;
       if (faltam > 0) r.add((x['descricao'] as String, x['parcela'] as String, (x['valor'] as num).toDouble(), faltam));
     }
     return r;
@@ -2304,13 +2305,14 @@ class Banco {
         'f2 WHERE f2.banco = f.banco AND f2.cartao = f.cartao)');
     var antes = 0.0, restam = 0.0;
     for (final x in l) {
-      final p = (x['parcela'] as String).split('/');
+      final p = lerParcela(x['parcela'] as String);
+      if (p == null) continue;
       final venc = DateTime.parse(x['vencimento'] as String);
       final k = (ano - venc.year) * 12 + mes - venc.month;
       if (k <= 0) continue;
       final valor = (x['valor'] as num).toDouble();
       antes += valor;
-      if (int.parse(p[0]) + k <= int.parse(p[1])) restam += valor;
+      if (p.$1 + k <= p.$2) restam += valor;
     }
     double r(double v) => (v * 100).round() / 100;
     return antes == 0 ? null : (r(antes - restam), r(restam));

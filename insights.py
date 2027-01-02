@@ -285,6 +285,18 @@ def gastos_fixos(gastos, ano, mes, janela=6, minimo_meses=3, variacao_max=0.15, 
     return sorted(fixos, key=lambda f: f["valor_mes"], reverse=True)
 
 
+_PARCELA = re.compile(r"\s*(?:parcela\s*)?(\d{1,2})\s*(?:/|-|de)\s*(\d{1,2})\s*", re.I)
+
+
+def ler_parcela(texto):
+    """"03/10", "3 de 10" -> (3, 10). None se não for uma parcela que faça sentido."""
+    m = _PARCELA.fullmatch(texto or "")
+    if not m:
+        return None
+    n, total = int(m.group(1)), int(m.group(2))
+    return (n, total) if 1 <= n <= total else None
+
+
 def parcelas_futuras(faturas, itens_fatura):
     """Parcelas que ainda vão cair, a partir da fatura mais recente de cada cartão."""
     ultimas = {}
@@ -295,9 +307,10 @@ def parcelas_futuras(faturas, itens_fatura):
     ids = {f["id"] for f in ultimas.values()}
     compras, por_mes = [], {}
     for i in itens_fatura:
-        if i["fatura_id"] not in ids or not i["parcela"]:
+        lida = ler_parcela(i["parcela"])
+        if i["fatura_id"] not in ids or not lida:
             continue
-        n, total = (int(x) for x in i["parcela"].split("/"))
+        n, total = lida
         faltam = total - n
         if faltam <= 0:
             continue

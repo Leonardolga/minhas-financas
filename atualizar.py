@@ -20,6 +20,8 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+import assinatura
+
 PASTA_APP = Path(__file__).parent
 ARQ_VERSAO = PASTA_APP / "VERSAO"
 ARQ_CONFIG = PASTA_APP / "config.json"
@@ -130,7 +132,26 @@ def _gravar(novos: dict, destino: Path, pasta_guarda: Path):
     return mudados
 
 
-def aplicar_zip(conteudo: bytes, destino: Path, pasta_guarda: Path):
+def exigir_assinados(novos: dict, destino: Path, local: str):
+    """Só deixa passar se, depois de gravar, o programa ficar igual ao que foi assinado (e for mais novo)."""
+    arq = Path(assinatura.ARQUIVO)
+    dados = novos.get(arq) or (Path(destino) / arq).read_bytes()
+    versao, resumos = assinatura.conferir(dados)
+    if not mais_nova(versao, local):
+        raise ValueError("a assinatura é de uma versão antiga")
+    de_fora = [r.as_posix() for r in novos if r != arq and r.as_posix() not in resumos]
+    if de_fora:
+        raise ValueError(f"arquivos sem assinatura: {de_fora[:5]}")
+    for nome, resumo in resumos.items():
+        rel = _caminho_seguro(nome)
+        if not rel:
+            continue
+        conteudo = novos[rel] if rel in novos else (Path(destino) / rel).read_bytes()
+        if hashlib.sha256(conteudo).hexdigest() != resumo:
+            raise ValueError(f"{nome} não é o que foi assinado")
+
+
+def aplicar_zip(conteudo: bytes, destino: Path, pasta_guarda: Path, conferir=None):
     """Copia os arquivos do .zip (formato do GitHub: uma pasta raiz) para destino.
     Guarda em pasta_guarda os arquivos que serão substituídos. Devolve quantos arquivos mudaram."""
     novos = {}
@@ -143,6 +164,8 @@ def aplicar_zip(conteudo: bytes, destino: Path, pasta_guarda: Path):
                 novos[rel] = z.read(info)
     if Path("app.py") not in novos:
         raise ValueError("o pacote baixado não parece ser o programa (sem app.py)")
+    if conferir:
+        conferir(novos)
     return _gravar(novos, destino, pasta_guarda)
 
 
@@ -186,13 +209,16 @@ def atualizar(forcar=False):
         remota = versao_remota(cfg)
         if not mais_nova(remota, local):
             return "em_dia", f"Você já está na versão mais nova ({local})."
+        conferir = lambda novos: exigir_assinados(novos, PASTA_APP, local)  # noqa: E731
         try:
-            n = _gravar(baixar_mudados(cfg, PASTA_APP), PASTA_APP, PASTA_VERSOES / local)
+            novos = baixar_mudados(cfg, PASTA_APP)
+            conferir(novos)
+            n = _gravar(novos, PASTA_APP, PASTA_VERSOES / local)
         except Exception as e:  # plano B: o pacote inteiro
             _log(f"Baixando o pacote inteiro ({e})")
             url = f"https://api.github.com/repos/{cfg['repo']}/zipball/{RAMO}"
             conteudo = _pedir(url, cfg["token"], "application/vnd.github+json")
-            n = aplicar_zip(conteudo, PASTA_APP, PASTA_VERSOES / local)
+            n = aplicar_zip(conteudo, PASTA_APP, PASTA_VERSOES / local, conferir)
         msg = f"Atualizado da versão {local} para {remota} ({n} arquivos)."
         _log(msg)
         return "atualizado", msg

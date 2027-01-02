@@ -57,6 +57,9 @@ call :pegar_uv
 if not exist ferramentas\uv.exe goto bibliotecas_pip
 set "UV_CACHE_DIR=%~dp0ferramentas\cache"
 set "UV_LINK_MODE=copy"
+rem primeiro as versoes testadas (versoes.txt); em outro Python, que nao as tenha, as mais novas
+ferramentas\uv.exe pip install --python .venv\Scripts\python.exe -r requirements.txt -c versoes.txt >> "%LOG%" 2>&1
+if not errorlevel 1 goto bibliotecas_ok
 ferramentas\uv.exe pip install --python .venv\Scripts\python.exe -r requirements.txt >> "%LOG%" 2>&1
 if not errorlevel 1 goto bibliotecas_ok
 echo uv nao conseguiu, tentando com o pip. >> "%LOG%"
@@ -102,7 +105,7 @@ exit /b
 
 :pegar_uv
 if exist ferramentas\uv.exe exit /b 0
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; New-Item -ItemType Directory -Force ferramentas | Out-Null; Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile 'ferramentas\uv.zip'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path 'ferramentas\uv.zip').Path, (Resolve-Path 'ferramentas').Path); Remove-Item 'ferramentas\uv.zip'" >> "%LOG%" 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference = 'SilentlyContinue'; [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; New-Item -ItemType Directory -Force ferramentas | Out-Null; Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip' -OutFile 'ferramentas\uv.zip'; Add-Type -AssemblyName System.IO.Compression.FileSystem; [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path 'ferramentas\uv.zip').Path, (Resolve-Path 'ferramentas').Path); Remove-Item 'ferramentas\uv.zip'" >> "%LOG%" 2>&1
 if not exist ferramentas\uv.exe echo Nao foi possivel baixar o uv. >> "%LOG%"
 exit /b 0
 

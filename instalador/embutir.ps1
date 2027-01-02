@@ -10,7 +10,7 @@ if (-not $env:RUNNER_TEMP) { $tmp = Join-Path $env:TEMP 'embutir' }
 Remove-Item $destino, $tmp -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force $tmp, $destino | Out-Null
 
-Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip' -OutFile "$tmp\uv.zip"
+Invoke-WebRequest 'https://github.com/astral-sh/uv/releases/download/0.14.0/uv-x86_64-pc-windows-msvc.zip' -OutFile "$tmp\uv.zip"
 Expand-Archive "$tmp\uv.zip" "$tmp\uv"
 $uv = "$tmp\uv\uv.exe"
 
@@ -25,7 +25,7 @@ $py = "$destino\python\python.exe"
 Get-ChildItem "$destino\python\Lib" -Filter EXTERNALLY-MANAGED -ErrorAction SilentlyContinue | Remove-Item -Force
 & $py -m ensurepip --upgrade
 if ($LASTEXITCODE) { throw 'ensurepip falhou' }
-& $uv pip install --python $py --system --break-system-packages -r "$raiz\requirements.txt"
+& $uv pip install --python $py --system --break-system-packages -r "$raiz\requirements.txt" -c "$raiz\versoes.txt"
 if ($LASTEXITCODE) { throw 'instalação das bibliotecas falhou' }
 & $py -c "import streamlit, pandas, pdfplumber, cryptography, fpdf; print('ok', streamlit.__version__)"
 if ($LASTEXITCODE) { throw 'bibliotecas não importam' }

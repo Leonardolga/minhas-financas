@@ -14,6 +14,11 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Conferir a assinatura da versão (sem ela, quem já tem o app não atualiza)
+        shell: pwsh
+        run: |
+          pip install -q cryptography
+          python scripts\assinar.py --conferir
       - name: Instalar o Inno Setup
         run: choco install innosetup -y --no-progress
       - name: Montar Python e bibliotecas embutidos

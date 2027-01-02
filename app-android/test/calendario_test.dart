@@ -247,12 +247,12 @@ void main() {
     final anotado = [Previsto(id: 1, data: DateTime(2026, 12, 31), descricao: 'Presente', valor: 80, tipo: 'saida')];
     var f = faltaPagar(ls, 2026, 12, DateTime(2026, 12, 18), previstos: anotado)!;
     expect(f.itens.map((i) => i.nome), containsAll(['PIX para Beltrano Inventado', 'PIX para Sicrana Inventada', 'Presente']));
-    expect(f.total, 480);
+    expect(f.total, 180);
     final presente = f.itens.firstWhere((i) => i.nome == 'Presente').chave;
     final outro = f.itens.firstWhere((i) => i.nome.contains('Beltrano')).chave;
     f = faltaPagar(ls, 2026, 12, DateTime(2026, 12, 18),
         previstos: anotado, tirados: {presente}, valores: {outro: 150})!;
-    expect(f.total, 450);
+    expect(f.total, 150);
     expect(faltaPagar(ls, 2026, 11, DateTime(2026, 12, 18)), isNull);
   });
 

@@ -739,8 +739,10 @@ Future<List<AVir>> aVir(Banco b, int ano, int mes, DateTime hoje, List<Lancament
     ];
   }
   final (tirados, valores) = await b.ajustesFalta(ano, mes);
+  final (marcados, lembra) = await b.marcasFalta(ano, mes);
   final falta = faltaPagar(lancs, ano, mes, hoje,
-      categoriasFixas: fixas, previstos: todos, tirados: tirados, valores: valores, mudancas: muda);
+      categoriasFixas: fixas, previstos: todos, tirados: tirados, valores: valores, marcados: marcados,
+      lembra: lembra, mudancas: muda);
   final saida = <AVir>[];
   for (final i in falta?.itens ?? const <ItemFalta>[]) {
     if (!i.marcado || i.chave.startsWith('previsto|pagar:')) continue;

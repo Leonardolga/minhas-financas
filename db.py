@@ -51,6 +51,9 @@ REGRAS_V1 = {"SALARIO", "RENDIMENTO", "REND PAGO", "TARIFA", "DROGASIL", "DROGA 
              "FARMACIA", "ODONTO", "PSICOLOG", "POSTO", "PARK", "UBER", "99APP", "IFOOD",
              "RESTAURANTE", "SUPERMERCADO", "NETFLIX", "SPOTIFY"}
 
+# a versão do programa quando este arquivo foi lido (o app.py confere com a do disco)
+VERSAO_CARREGADA = Path(__file__).with_name("VERSAO").read_text(encoding="utf-8").strip()
+
 def _regras_pessoais():
     """Regras de quem usa o app (lojas, planos de saúde etc.), guardadas fora do código em
     regras_pessoais.json, para não irem junto quando o programa é compartilhado/atualizado."""
@@ -237,13 +240,13 @@ class Banco:
             con.execute(
                 "INSERT OR IGNORE INTO categorias (nome, tipo) VALUES ('Rendimentos', 'entrada')"
             )
-            # corrige importações antigas que trouxeram lançamentos agendados (futuros):
-            # um extrato não tem lançamento realizado depois do dia em que foi importado
-            con.execute(
-                "DELETE FROM lancamentos WHERE origem != 'manual'"
-                " AND chave_importacao IS NOT NULL AND data > date(criado_em, '-3 hours')"
-            )
             if con.execute("PRAGMA user_version").fetchone()[0] < 2:
+                # a 1ª versão importava também os agendados (futuros). Só nela: depois disso, data posterior à
+                # criação é normal (compra anotada que o extrato trouxe dias depois, data corrigida à mão)
+                con.execute(
+                    "DELETE FROM lancamentos WHERE origem != 'manual'"
+                    " AND chave_importacao IS NOT NULL AND data > date(criado_em, '-3 hours')"
+                )
                 self._migrar_v2(con)
                 con.execute("PRAGMA user_version = 2")
             if con.execute("PRAGMA user_version").fetchone()[0] < 3:
@@ -382,6 +385,27 @@ class Banco:
             con.execute("UPDATE config SET valor = ? WHERE chave = 'categorias_fixas'",
                         (json.dumps(nomes, ensure_ascii=False),))
 
+    def _tirar_das_fixas(self, con, nome):
+        linha = con.execute("SELECT valor FROM config WHERE chave = 'categorias_fixas'").fetchone()
+        if linha and nome in json.loads(linha[0]):
+            con.execute("UPDATE config SET valor = ? WHERE chave = 'categorias_fixas'",
+                        (json.dumps([n for n in json.loads(linha[0]) if n != nome], ensure_ascii=False),))
+
+    @staticmethod
+    def _contas_em_aberto(con, categoria):
+        """Nomes das contas a pagar dessa categoria que ainda têm algum mês sem pagar."""
+        pagos = {r[0] for r in con.execute("SELECT chave FROM config WHERE chave GLOB 'pago_*'")}
+        abertas = []
+        for chave, valor in con.execute("SELECT chave, valor FROM config WHERE chave GLOB 'pagar_*'"):
+            conta = json.loads(valor)
+            if conta.get("categoria") != categoria:
+                continue
+            ano, mes = int(conta["vencimento"][:4]), int(conta["vencimento"][5:7])
+            meses = (divmod(ano * 12 + mes - 1 + k, 12) for k in range(conta["vezes"] or 0))
+            if not conta["vezes"] or any(f"pago_{chave[6:]}_{a:04d}-{m + 1:02d}" not in pagos for a, m in meses):
+                abertas.append(conta["nome"])
+        return sorted(abertas)
+
     def _renomear_nas_contas(self, con, antigo, novo):
         """Contas a pagar e o que foi anotado no calendário guardam o nome da categoria."""
         con.execute("UPDATE previstos SET categoria = ? WHERE categoria = ?", (novo, antigo))
@@ -513,10 +537,24 @@ class Banco:
 
     def ajustes_falta(self, ano, mes):
         """O que a pessoa desmarcou ou corrigiu na lista "Falta pagar" do mês."""
-        return json.loads(self.obter_config(f"falta_{ano}-{mes:02d}") or "{}")
+        a = json.loads(self.obter_config(f"falta_{ano}-{mes:02d}") or "{}")
+        lembra = json.loads(self.obter_config("falta_lembra") or "{}")
+        return {**a, "lembra": lembra} if lembra else a
 
     def definir_ajustes_falta(self, ano, mes, ajustes):
-        self.definir_config(f"falta_{ano}-{mes:02d}", json.dumps(ajustes, ensure_ascii=False))
+        mes_ = {k: v for k, v in ajustes.items() if k != "lembra"}
+        self.definir_config(f"falta_{ano}-{mes:02d}", json.dumps(mes_, ensure_ascii=False))
+
+    def marcar_falta(self, ano, mes, item, marcado):
+        """Marcar ou desmarcar uma linha do que falta. Conta que se repete: o app lembra nos outros meses."""
+        a = self.ajustes_falta(ano, mes)
+        tirados, marcados = set(a.get("tirados", [])), set(a.get("marcados", []))
+        (tirados if marcado else marcados).discard(item["chave"])
+        (marcados if marcado else tirados).add(item["chave"])
+        self.definir_ajustes_falta(ano, mes, {**a, "tirados": sorted(tirados), "marcados": sorted(marcados)})
+        if item.get("conta"):
+            lembra = {**a.get("lembra", {}), item["conta"]: bool(marcado)}
+            self.definir_config("falta_lembra", json.dumps(lembra, ensure_ascii=False))
 
     # ---------- Contas fixas ----------
     def categorias_fixas(self):
@@ -1449,10 +1487,12 @@ class Banco:
             if antigo and antigo[0] != novo_nome:
                 self._renomear_nas_fixas(con, antigo[0], novo_nome)
                 self._renomear_nas_contas(con, antigo[0], novo_nome)
+                import orcamento
+                orcamento.renomear(con, antigo[0], novo_nome)
 
     def excluir_categoria(self, categoria_id):
         with self._conexao() as con:
-            atual = con.execute("SELECT nome FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
+            atual = con.execute("SELECT nome, tipo FROM categorias WHERE id = ?", (categoria_id,)).fetchone()
             if atual:
                 self._livre_para_mudar(atual[0])
             usados = con.execute(
@@ -1465,7 +1505,21 @@ class Banco:
                     f"Esta categoria tem {usados} lançamento(s). "
                     "Mova-os para outra categoria antes de excluir."
                 )
+            if atual and atual[1] == "saida":
+                contas = self._contas_em_aberto(con, atual[0])
+                if contas:
+                    raise ValueError(
+                        f"Esta categoria é usada em contas a pagar: {', '.join(contas)}. "
+                        "Mude a categoria delas em Contas a pagar antes de excluir."
+                    )
             con.execute("DELETE FROM categorias WHERE id = ?", (categoria_id,))
+            if atual:
+                import orcamento  # aqui dentro: orcamento.py importa o db
+                orcamento.apagar(con, atual[0])
+                # conta já encerrada, anotado no calendário e marca de fixa não guardam o nome que sumiu
+                if not con.execute("SELECT 1 FROM categorias WHERE nome = ?", (atual[0],)).fetchone():
+                    self._renomear_nas_contas(con, atual[0], "")
+                    self._tirar_das_fixas(con, atual[0])
 
     # ---------- Lançamentos ----------
     def _validar(self, con, data_, descricao, valor, tipo, categoria_id):
@@ -1980,7 +2034,7 @@ class Banco:
                     conhecidos.setdefault(outra, cid)  # vale o mais recente
         return next((cid for outra, cid in guardados[tipo].items() if nomes.parecidos(chave, outra) == "certo"), None)
 
-    def mudar_iguais(self, descricao, tipo, de_id, para_id, aprender=True):
+    def mudar_iguais(self, descricao, tipo, de_id, para_id, aprender=True, simular=False):
         """A pessoa trocou a categoria de um item: os outros de mesma descrição (números não contam), no
         extrato e nas faturas, vão junto. Só mudam os que estavam na categoria antiga ou em "Outras": o
         que ela classificou de outro jeito é exceção e fica. Devolve o que dá para desfazer."""
@@ -2019,6 +2073,8 @@ class Banco:
                     if (cat in antigas and normalizar(desc) == padrao) or (
                             cat in automaticas and ("fatura_itens", i) in do_grupo):
                         feito["itens"].append((i, cat))
+            if simular:  # só contar quantos iriam junto
+                return feito
             for tabela, chave in (("lancamentos", "lancamentos"), ("fatura_itens", "itens")):
                 con.executemany(f"UPDATE {tabela} SET categoria_id = ? WHERE id = ?",
                                 [(para_id, i) for i, _ in feito[chave]])

@@ -229,6 +229,17 @@ def _nome_claro(nome, outro):
     return bool((_palavras(nome) - _palavras(" ".join(GENERICAS))) & _palavras(outro))
 
 
+def _sem_duvida(conta, lanc):
+    """Para marcar sozinho: o nome de verdade e, se o valor mudou, o nome inteiro da conta (uma palavra solta em
+    comum, como "casa", junta gastos de coisas diferentes)."""
+    nome, outro, valor = conta["nome"], lanc["descricao"], float(conta["valor"])
+    if not _nome_claro(nome, outro):
+        return False
+    if abs(float(lanc["valor"]) - valor) <= max(5.0, valor * 0.03):
+        return True
+    return _palavras(nome) - _palavras(" ".join(GENERICAS)) <= _palavras(outro)
+
+
 def _nao(conta, mes, chave):
     return f"pagnao_{conta}_{mes}_{chave[0]}_{chave[2]:.2f}_{chave[1]}"
 
@@ -287,7 +298,7 @@ def _combinar(b, hoje):
             usadas.add(i)
             gastos.add(j)
             clara = len(contas_de[j]) == 1 and len(pagamentos_de[i]) == 1 and \
-                _nome_claro(abertas[i]["nome"], livres[j][0]["descricao"])
+                _sem_duvida(abertas[i], livres[j][0])
             saida.append((i, {"conta": abertas[i], "mes": abertas[i]["mes"], "lanc": livres[j][0],
                               "opcoes": [abertas[k] for k in opcoes], "clara": clara,
                               "tipo": "mesmo" if abertas[i]["paga"] and abertas[i]["paga"]["manual"] else "essa"}))
@@ -582,7 +593,10 @@ def a_vir(b, ano, mes, hoje, lancamentos, faturas=()):
                 "categoria": categoria, "origem": origem, "ref": ref, "tipo": "saida"}
 
     if (ano, mes) > (hoje.year, hoje.month):
-        r = calendario.mes_futuro(lancamentos, ano, mes, hoje, fixas, todos, faturas, muda)
+        fats = b.listar_faturas()
+        itens = b.itens_fatura([f["id"] for f in fats]) if fats else []
+        r = calendario.mes_futuro(lancamentos, ano, mes, hoje, fixas, todos, faturas, muda,
+                                  parcelas=calendario.parcelas_do_mes(fats, itens, ano, mes))
         return [linha(x["nome"], x["valor"], x["dia"], x["categoria"], x["origem"], x["ref"])
                 for x in (r or {}).get("contas", []) if x["origem"] in ("todo mês", "anotado", "fatura")]
     falta = calendario.falta_pagar(lancamentos, ano, mes, hoje, fixas, todos, b.ajustes_falta(ano, mes), muda)

@@ -59,7 +59,7 @@ const perguntasComputador = [
   ('Categorias', 'A mesma empresa aparece com nomes diferentes. Dá para juntar?',
       'Sim. O app junta sozinho quando o nome só foi cortado, abreviado ou grudado, e pergunta quando há dúvida. Em **🏷️ Categorias › Nomes parecidos** você responde, separa o que juntou errado, junta à mão o que ele não percebeu e troca a categoria do grupo inteiro.'),
   ('Planejar', 'De onde vem a previsão de gastos do mês?',
-      'É o que você já gastou mais a lista **Falta pagar neste mês**, no Início: as contas que se repetem e ainda não apareceram no extrato, o cartão e o que você anotar. Desmarque o que não vai ter, corrija o valor ou inclua o que faltou. O dia a dia dos dias que faltam não entra: aparece à parte, só para você saber.'),
+      'É o que você já gastou mais a lista **Falta pagar neste mês**, no Início: as contas que se repetem e ainda não apareceram no extrato, o cartão e o que você anotar. Vem separado em contas certas (somam), pode acontecer (marque a que vai ter) e parou de vir. Desmarque o que não vai ter, corrija o valor ou inclua o que faltou. O dia a dia dos dias que faltam não entra: aparece à parte, só para você saber.'),
   ('Categorias', 'Como crio uma categoria nova?',
       'Em **🏷️ Categorias**, na primeira aba, digite o nome, escolha se é Saída ou Entrada e clique em **Adicionar**. Nas outras telas, onde se escolhe categoria, use **➕ Criar categoria nova**: dá para escolher o emoji ali mesmo.'),
   ('Categorias', 'Como escolho o emoji de uma categoria?',

@@ -59,12 +59,14 @@ Future<BaseDaSimulacao?> baseDaSimulacao(Banco b, DateTime hoje,
   Future<List<Previsto>> previstos(int a, int m) async =>
       [...anotados, if (contaId == null) ...await cp.previstos(b, a, m, hoje)];
   final (tirados, valores) = await b.ajustesFalta(ano, mes);
-  final esperados = ajustarEsperados(
-      esperadosDoMes(lancs, ano, mes, hoje, categoriasFixas: fixas, mudancas: muda), tirados, valores);
+  final (marcados, lembra) = await b.marcasFalta(ano, mes);
   final doMes = await previstos(ano, mes);
-  final cal = diasDoMes(lancs, ano, mes, contas, hoje: hoje, previstos: [...doMes, ...esperados]);
   final falta = faltaPagar(lancs, ano, mes, hoje,
-      categoriasFixas: fixas, previstos: doMes, tirados: tirados, valores: valores, mudancas: muda);
+      categoriasFixas: fixas, previstos: doMes, tirados: tirados, valores: valores, marcados: marcados,
+      lembra: lembra, mudancas: muda);
+  final esperados = ajustarEsperados(
+      esperadosDoMes(lancs, ano, mes, hoje, categoriasFixas: fixas, mudancas: muda), tirados, valores, falta);
+  final cal = diasDoMes(lancs, ano, mes, contas, hoje: hoje, previstos: [...doMes, ...esperados]);
   final faturas = contaId == null ? await b.faturasPrevistas() : const <FaturaPrevista>[];
   final liquidos = <Liquido>[], menores = <MenorSaldo>[];
   for (var k = 1; k <= n; k++) {

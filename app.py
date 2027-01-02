@@ -13,10 +13,30 @@ import re
 from collections import Counter
 import logging
 import os
+import sys
+import threading
 
 import pandas as pd
 
 import altair as alt
+
+# Atualizou com o app aberto? As telas (este arquivo) são lidas de novo, mas as partes que já estavam na
+# memória continuam antigas e quebravam ("object has no attribute ..."). Só fechando e abrindo resolve.
+
+
+def pedir_para_reabrir():
+    st.warning("🔄 O programa foi atualizado enquanto estava aberto. Feche aqui e abra de novo pelo atalho "
+               "**Minhas Finanças** para usar a versão nova. Seus dados estão salvos.")
+    if st.button("⏻ Fechar o app", type="primary", key="reabrir"):
+        st.success("Fechado. Pode fechar esta aba e abrir de novo pelo atalho.")
+        threading.Timer(1.0, lambda: os._exit(0)).start()
+    st.stop()
+
+
+_na_memoria = sys.modules.get("db")
+if _na_memoria is not None and getattr(_na_memoria, "VERSAO_CARREGADA", None) != \
+        Path(__file__).with_name("VERSAO").read_text(encoding="utf-8").strip():
+    pedir_para_reabrir()
 
 import ajuda
 import analise
@@ -32,10 +52,12 @@ import dicas
 import encerrar
 import faturas
 import google_drive
+import simulador
 import sincronia
 import graficos
 import importador
 import insights
+import orcamento
 import perfis
 import repetidos
 import visual
@@ -85,6 +107,8 @@ def perfil_atual():
 def banco():
     caminho, chave = str(perfil_atual().banco), chave_atual()
     b = _banco(caminho, chave)
+    if type(b) is not Banco:  # o db.py foi relido, mas o banco guardado é o de antes da atualização
+        pedir_para_reabrir()
     _detectar_titular(caminho, chave)
     _detectar_poupanca(caminho, chave)
     return b
@@ -231,7 +255,7 @@ def barra_celular():
 SECOES = [
     ("🏠 Início", ["resumo"]),
     ("📒 Lançamentos", ["lancamentos", "categorizar", "importar"]),
-    ("🎯 Planejar", ["calendario", "pagar", "orcamento", "metas", "calculadora", "fechamento"]),
+    ("🎯 Planejar", ["calendario", "pagar", "orcamento", "metas", "calculadora", "fechamento", "simulador"]),
     ("📊 Gráficos e avisos", ["painel", "insights"]),
     ("⚙️ Ajustes e ajuda", ["categorias", "contas", "sincronizar", "celular", "backup", "ajuda"]),
 ]
@@ -416,11 +440,11 @@ def _chave_periodo():
 
 def periodo():
     """(ano, mês) escolhido na barra lateral, o mesmo para todas as páginas.
-    Começa no mês mais recente que tem lançamentos (ou no mês atual se não houver)."""
+    Começa no mês atual."""
     k = _chave_periodo()
     if k not in st.session_state:
         hoje = date.today()
-        st.session_state[k] = banco().ultimo_mes_com_dados() or (hoje.year, hoje.month)
+        st.session_state[k] = (hoje.year, hoje.month)
     return st.session_state[k]
 
 
@@ -1338,6 +1362,216 @@ def media_mensal_por_categoria(b, meses=3):
     return (sel.groupby("categoria")["valor"].sum() / len(ultimos)).to_dict()
 
 
+def _abrir_categoria_orc(cid):
+    for k in [k for k in st.session_state if k.startswith("orcj_")]:
+        del st.session_state[k]
+    st.session_state["orc_aberta"] = cid
+
+
+def _fechar_categoria_orc():
+    st.session_state.pop("orc_aberta", None)
+
+
+def _ver(tela, **mais):
+    st.session_state.update({"orcj_tela": tela, **{f"orcj_{k}": v for k, v in mais.items()}})
+
+
+def _ordenar_orc(campo):
+    atual, desce = st.session_state.get("orcj_ordem", ("data", False))
+    st.session_state["orcj_ordem"] = (campo, not desce if campo == atual else False)
+    st.session_state["orcj_pag"] = 0
+
+
+AJUDA_CATEGORIA = """
+**O que é esta tela:** tudo o que entrou nesta categoria no mês escolhido, e quanto você quer gastar nela.
+
+- **Orçamento:** digite o valor e clique em **Salvar**. *De … em diante* vale para este mês e os próximos.
+  *Só em …* muda só este mês. Os meses anteriores não mudam. Valor **0** tira o orçamento.
+- **Barra:** quanto já foi gasto. A bolinha verde está tranquila, a amarela está perto do limite e a vermelha passou.
+- **Origem:** *Extrato* veio do banco, *Cartão* é uma compra da fatura, *À mão* foi você que anotou.
+- **Mover:** o gasto está na categoria errada? Escolha a certa. *Todos iguais* leva junto os de mesmo nome,
+  também de outros meses; *Só este* muda apenas esse.
+- **Adicionar gasto:** primeiro procure se ele já está no programa, em outra categoria, e clique em **Trazer**.
+  Só anote um novo se não achar, para não contar duas vezes.
+- **🗑️ Apagar:** aparece só no que foi anotado à mão. O que veio do banco ou do cartão só muda de categoria.
+- **Ordenar e procurar:** clique em Data, Descrição ou Valor para ordenar; use a busca para achar pelo nome.
+- O que você muda aqui vale no programa todo: Início, gráficos, previsão e relatório.
+"""
+
+
+@st.dialog("Orçamento da categoria", width="large", on_dismiss=_fechar_categoria_orc)
+def janela_categoria_orc():
+    b = banco()
+    cid = st.session_state["orc_aberta"]
+    ano, mes = periodo()
+    ref, nome_mes = f"{ano}-{mes:02d}", MESES[mes - 1].lower()
+    cats = {c["id"]: c for c in b.listar_categorias("saida") if not c.get("interna")}
+    if cid not in cats:
+        return _fechar_categoria_orc()
+    nome = cats[cid]["nome"]
+    tela = st.session_state.get("orcj_tela", "lista")
+    c1, c2 = st.columns([4, 1.4], vertical_alignment="center")
+    c1.subheader(f"{visual.rotulo(nome)} · {MESES[mes - 1]} {ano}")
+    with c2.popover("❓ Como usar", width="stretch"):
+        st.markdown(AJUDA_CATEGORIA)
+    if tela != "lista":
+        st.button("← Voltar para a lista", on_click=_ver, args=("lista",), key="orcj_voltar")
+        return {"mover": _mover_orc, "apagar": _apagar_orc, "adicionar": _adicionar_orc}[tela](b, cid, cats, ano, mes)
+    aviso_iguais("orc")
+
+    itens = orcamento.itens(b, cid, ano, mes)
+    limite = orcamento.do_mes(b, ref).get(cid, 0.0)
+    gasto = sum(i["valor"] for i in itens)
+    with st.container(border=True):
+        v1, v2, v3 = st.columns([2, 3, 1], vertical_alignment="bottom")
+        valor = v1.number_input("Orçamento (R$)", min_value=0.0, value=float(limite), step=10.0, key=f"orcj_valor_{cid}_{ref}")
+        so = v2.radio("Vale", [False, True], horizontal=True, key="orcj_so",
+                      format_func=lambda x: f"Só em {nome_mes}" if x else f"De {nome_mes} em diante")
+        if v3.button("Salvar", type="primary", width="stretch", key="orcj_salvar"):
+            orcamento.definir(b, cid, valor, ref, so_este=so)
+            st.rerun()
+        if limite:
+            sobra = limite - gasto
+            cor = "🔴" if sobra < 0 else "🟡" if gasto >= 0.9 * limite else "🟢"
+            st.progress(min(gasto / limite, 1.0), text=f"{cor} {brl(gasto)} de {brl(limite)} · "
+                        + (f"passou {brl(-sobra)}" if sobra < 0 else f"sobram {brl(sobra)}"))
+        else:
+            st.caption(f"{brl(gasto)} gastos em {nome_mes}. Sem orçamento nesta categoria.")
+
+    b1, b2 = st.columns([3, 1.3], vertical_alignment="center")
+    busca = b1.text_input("Procurar", placeholder="🔎 Procurar nesta categoria", label_visibility="collapsed",
+                          key="orcj_busca", on_change=lambda: st.session_state.update(orcj_pag=0))
+    b2.button("➕ Adicionar gasto", type="primary", width="stretch", on_click=_ver, args=("adicionar",), key="orcj_add")
+
+    campo, desce = st.session_state.get("orcj_ordem", ("data", False))
+    vistos = [i for i in itens if visual._sem_acento(busca).lower() in visual._sem_acento(i["descricao"]).lower()]
+    vistos.sort(key=lambda i: i[campo].lower() if campo == "descricao" else i[campo], reverse=desce)
+    if not vistos:
+        st.info("Nada encontrado." if itens else f"Nenhum gasto nesta categoria em {nome_mes}.")
+        return
+    seta = lambda c: (" ↓" if desce else " ↑") if c == campo else ""
+    with st.container(horizontal=True, key="orcj_ordens"):
+        for c, rotulo in (("data", "Data"), ("descricao", "Descrição"), ("valor", "Valor")):
+            st.button(rotulo + seta(c), key=f"orcj_ord_{c}", type="tertiary", on_click=_ordenar_orc, args=(c,))
+    por = 4 if e_celular() else 6
+    paginas = (len(vistos) - 1) // por + 1
+    pag = min(st.session_state.get("orcj_pag", 0), paginas - 1)
+    for i in vistos[pag * por:(pag + 1) * por]:
+        chave = f"{i['fonte']}_{i['id']}"
+        with st.container(border=True):
+            texto = f"**{digitado(i['descricao'])}**  \n{date.fromisoformat(i['data']):%d/%m} · {i['rotulo']}"
+            if e_celular():
+                st.markdown(f"{texto} · **{brl(i['valor'])}**".replace("R$", "R\\$"))
+                botoes = st.container(horizontal=True)
+                mover, apagar = botoes, botoes
+            else:
+                t1, t2, mover, apagar = st.columns([4, 1.4, 1.2, 0.6], vertical_alignment="center")
+                t1.markdown(texto)
+                t2.markdown(f"**{brl(i['valor'])}**".replace("R$", "R\\$"))
+            mover.button("↪ Mover", key=f"orcj_mover_{chave}", on_click=_ver, args=("mover",),
+                         kwargs={"item": i, "para": None})
+            if i["pode_apagar"]:
+                apagar.button("🗑️", key=f"orcj_apagar_{chave}", help="Apagar (anotado à mão)", on_click=_ver,
+                              args=("apagar",), kwargs={"item": i})
+    p1, p2, p3 = st.columns([1, 2, 1], vertical_alignment="center")
+    p1.button("‹ Anterior", disabled=pag == 0, on_click=lambda: st.session_state.update(orcj_pag=pag - 1),
+              width="stretch", key="orcj_ant")
+    p2.caption(f"Página {pag + 1} de {paginas} · {len(vistos)} lançamento(s)")
+    p3.button("Próxima ›", disabled=pag >= paginas - 1, width="stretch", key="orcj_prox",
+              on_click=lambda: st.session_state.update(orcj_pag=pag + 1))
+
+
+def _mover_orc(b, cid, cats, ano, mes):
+    i, para = st.session_state["orcj_item"], st.session_state.get("orcj_para")
+    de = i["categoria_id"]
+    st.markdown(f"**{digitado(i['descricao'])}** · {date.fromisoformat(i['data']):%d/%m} · "
+                + brl(i["valor"]).replace("$", "\\$") + f" · está em **{visual.rotulo(cats[de]['nome'])}**"
+                if de in cats else f"**{digitado(i['descricao'])}**")
+    if not para:
+        para = st.pills("Mover para", [c for c in cats if c != de], key="orcj_destino",
+                        format_func=lambda c: visual.rotulo(cats[c]["nome"]))
+        with st.popover("➕ Criar categoria nova"):
+            novo = st.text_input("Nome", key="orcj_nova", placeholder="Ex.: Viagens").strip()
+            if st.button("Criar e escolher", type="primary", key="orcj_criar") and novo:
+                st.session_state["orcj_para"] = criar_ou_achar_categoria(b, novo, "saida")
+                st.rerun()
+    if not para:
+        return
+    nomes = b.listar_categorias("saida")
+    destino = next(c["nome"] for c in nomes if c["id"] == para)
+    st.markdown(f"Para: **{visual.rotulo(destino)}**")
+    feito = b.mudar_iguais(i["descricao"], "saida", de, para, simular=True)
+    n = len(feito["lancamentos"]) + len(feito["itens"])
+    todos = False
+    if n > 1:
+        todos = st.radio("O que mover?", [True, False], key="orcj_todos",
+                         format_func=lambda t: f"Todos iguais ({n}), também os de outros meses" if t else "Só este")
+    fixas = b.categorias_fixas()
+    origem = cats[de]["nome"] if de in cats else ""
+    if (origem in fixas) != (destino in fixas):
+        st.warning("A previsão dos próximos meses vai mudar, porque uma dessas categorias é conta fixa.", icon="⚠️")
+    if st.button("Mover", type="primary", key="orcj_confirmar"):
+        if i["fonte"] == "cartao":
+            b.mudar_categoria_item_fatura(i["id"], para)
+        else:
+            b.mudar_categoria_lancamentos([i["id"]], para)
+        if todos:
+            mudar_iguais([(i["descricao"], "saida", de, para)])
+        b.aplicar_transferencias_internas()
+        _ver("lista", para=None)
+        st.rerun()
+
+
+def _apagar_orc(b, cid, cats, ano, mes):
+    i = st.session_state["orcj_item"]
+    st.warning(f"Apagar **{digitado(i['descricao'])}**, de {date.fromisoformat(i['data']):%d/%m}, "
+               + brl(i["valor"]).replace("$", "\\$")
+               + "? Ele sai do saldo, do Início e dos gráficos. Não dá para desfazer.", icon="🗑️")
+    if st.button("Sim, apagar", type="primary", key="orcj_sim_apagar"):
+        b.excluir_lancamento(i["id"])
+        _ver("lista")
+        st.rerun()
+
+
+def _adicionar_orc(b, cid, cats, ano, mes):
+    nome_mes = MESES[mes - 1].lower()
+    st.markdown("**1. Já está no programa?** Traga de outra categoria, sem contar em dobro.")
+    busca = st.text_input("Procurar", placeholder=f"🔎 Nome ou valor em {nome_mes}", key="orcj_outros",
+                          label_visibility="collapsed")
+    q = visual._sem_acento(busca).lower()
+    outros = [i for i in orcamento.itens(b, None, ano, mes) if i["categoria_id"] != cid
+              and (q in visual._sem_acento(i["descricao"]).lower() or q in brl(i["valor"]).lower())]
+    if not q:
+        st.caption("Escreva o nome ou o valor para procurar.")
+    for i in (outros[:4] if q else []):
+        with st.container(border=True, horizontal=True, vertical_alignment="center"):
+            st.markdown(f"{date.fromisoformat(i['data']):%d/%m} · **{digitado(i['descricao'])}** · "
+                        + brl(i["valor"]).replace("$", "\\$") + f" · em {visual.rotulo(i['categoria'])}")
+            st.button("Trazer", key=f"orcj_trazer_{i['fonte']}_{i['id']}", type="primary", on_click=_ver,
+                      args=("mover",), kwargs={"item": i, "para": cid})
+    if q and not outros:
+        st.caption("Não achei. Anote abaixo.")
+    elif q and len(outros) > 4:
+        st.caption(f"Mais {len(outros) - 4} parecido(s): escreva mais do nome.")
+    st.markdown("**2. Não achou?** Anote um gasto novo.")
+    hoje = date.today()
+    padrao = hoje if (hoje.year, hoje.month) == (ano, mes) else date(ano, mes, calendar.monthrange(ano, mes)[1])
+    with st.form("orcj_novo", clear_on_submit=False):
+        f1, f2, f3 = st.columns([1.3, 3, 1.2])
+        quando = f1.date_input("Data", value=padrao, format="DD/MM/YYYY")
+        descricao = f2.text_input("Descrição")
+        valor = f3.number_input("Valor (R$)", min_value=0.0, value=None, step=1.0)
+        enviado = st.form_submit_button("Anotar", type="primary")
+    dados = None
+    if enviado:
+        if not descricao.strip() or not valor:
+            return st.warning("Preencha a descrição e o valor.")
+        dados = {"data_": quando, "descricao": descricao, "valor": valor, "tipo": "saida", "categoria_id": cid}
+    if salvar_sem_dobrar(b, "orc", dados):
+        _ver("lista")
+        st.rerun()
+
+
 def pagina_orcamento():
     b = banco()
     cabecalho("orcamento", "Orçamento mensal")
@@ -1347,7 +1581,9 @@ def pagina_orcamento():
         if st.button("Pular por enquanto"):
             b.pular_orcamento()
             st.switch_page(PAGINAS["resumo"])
-    orc = b.obter_orcamento()
+    ano, mes = periodo()
+    ref = f"{ano}-{mes:02d}"
+    orc = orcamento.do_mes(b, ref)
     media = media_mensal_por_categoria(b)
     if not b.ultimo_mes_com_dados():
         st.caption("💡 Ainda não há gastos importados, então a coluna **Média gasta/mês** está zerada. "
@@ -1355,7 +1591,6 @@ def pagina_orcamento():
     cats = [c for c in b.listar_categorias("saida") if not c.get("interna")]
     cats = [c for c in cats if c["nome"] != "Transferência entre contas"]
     cats.sort(key=lambda c: -media.get(c["nome"], 0.0))  # as que mais pesam primeiro
-    ano, mes = periodo()
     lancs_mes = b.lancamentos_com_faturas(ano, mes)  # compras do cartão contam na categoria delas
     gasto_mes = {}
     for l in lancs_mes:
@@ -1374,7 +1609,7 @@ def pagina_orcamento():
             "Orçamento (R$)": pd.Series([orc.get(c["id"], 0.0) for c in lista], dtype="float"),
         })
         return st.data_editor(
-            em_reais(df, ["Média gasta/mês", df.columns[2]]), hide_index=True, width="stretch", key=f"{chave}_{st.session_state['perfil']}",
+            em_reais(df, ["Média gasta/mês", df.columns[2]]), hide_index=True, width="stretch", key=f"{chave}_{st.session_state['perfil']}_{ref}",
             height=35 * (len(df) + 1) + 3 if altura else "auto",
             disabled=[c for c in df.columns if c != "Orçamento (R$)"],
             column_config={
@@ -1383,23 +1618,47 @@ def pagina_orcamento():
                                                          help="Quanto do orçamento já foi gasto neste mês"),
             })
 
-    st.caption("A média considera os últimos 3 meses com lançamentos, só para servir de referência. "
-               "Clique duas vezes na coluna Orçamento para digitar. Deixe 0 nas que não quiser controlar.")
-    editado = tabela(usadas, "orc")
-    edit_vazias = None
-    if vazias:
-        with st.expander(f"Categorias sem gastos ({len(vazias)})"):
-            edit_vazias = tabela(vazias, "orc_vazias")
-    todas = usadas + vazias
-    valores_ed = list(editado["Orçamento (R$)"]) + (list(edit_vazias["Orçamento (R$)"]) if edit_vazias is not None
-                                                     else [0.0] * len(vazias))
-    total = sum(0 if pd.isna(v) else v for v in valores_ed)
-    c1, c2 = st.columns([3, 1], vertical_alignment="center")
-    c1.markdown(f"**Total do orçamento:** {brl(total)} por mês")
-    if c2.button("Salvar orçamento", type="primary", width="stretch"):
-        valores = {c["id"]: (None if pd.isna(v) or v <= 0 else v) for c, v in zip(todas, valores_ed)}
-        n = b.salvar_orcamento(valores)
-        st.success(f"Orçamento salvo ({n} categoria(s) alterada(s))." if n else "Nada mudou.")
+    if aviso := st.session_state.pop("_aviso_orc", None):
+        st.success(aviso)
+    com_valor = [c for c in usadas if orc.get(c["id"]) or gasto_mes.get(c["nome"])]
+    if com_valor:
+        st.caption(f"Clique em **Abrir** para mudar o valor e ver o que entrou na categoria em {MESES[mes - 1].lower()}.")
+    for c in com_valor:
+        limite, gasto = orc.get(c["id"], 0.0), gasto_mes.get(c["nome"], 0.0)
+        with st.container(border=True):
+            c1, c2, c3 = st.columns([3, 5, 1.2], vertical_alignment="center")
+            c1.markdown(f"**{visual.rotulo(c['nome'])}**")
+            if limite:
+                c2.progress(min(gasto / limite, 1.0), text=f"{brl(gasto)} de {brl(limite)} · {uso_orcamento(gasto, limite)}")
+            else:
+                c2.caption(f"{brl(gasto)} gastos · sem orçamento")
+            c3.button("Abrir", key=f"orc_abrir_{c['id']}", width="stretch", on_click=_abrir_categoria_orc,
+                      args=(c["id"],))
+    st.markdown(f"**Total do orçamento:** {brl(sum(orc.values()))} em {MESES[mes - 1].lower()}")
+    if st.session_state.get("orc_aberta"):
+        janela_categoria_orc()
+
+    with st.expander("✏️ Definir várias categorias de uma vez", expanded=not orc):
+        st.caption(f"Os valores salvos aqui valem de {MESES[mes - 1].lower()} em diante. "
+                   "A média considera os últimos 3 meses com lançamentos, só para servir de referência. "
+                   "Clique duas vezes na coluna Orçamento para digitar. Deixe 0 nas que não quiser controlar.")
+        editado = tabela(usadas, "orc")
+        edit_vazias = None
+        if vazias:
+            with st.expander(f"Categorias sem gastos ({len(vazias)})"):
+                edit_vazias = tabela(vazias, "orc_vazias")
+        todas = usadas + vazias
+        valores_ed = list(editado["Orçamento (R$)"]) + (list(edit_vazias["Orçamento (R$)"]) if edit_vazias is not None
+                                                         else [0.0] * len(vazias))
+        total = sum(0 if pd.isna(v) else v for v in valores_ed)
+        c1, c2 = st.columns([3, 1], vertical_alignment="center")
+        c1.markdown(f"**Total do orçamento:** {brl(total)} por mês")
+        if c2.button("Salvar orçamento", type="primary", width="stretch"):
+            valores = {c["id"]: (None if pd.isna(v) or v <= 0 else v) for c, v in zip(todas, valores_ed)}
+            # vale do mês escolhido em diante: os meses anteriores continuam como estavam
+            n = sum(orcamento.definir(b, cid, v, ref) for cid, v in valores.items() if (v or 0) != orc.get(cid, 0))
+            st.session_state["_aviso_orc"] = f"Orçamento salvo ({n} categoria(s))." if n else "Nada mudou."
+            st.rerun()
 
     hist = b.historico_orcamento()
     if hist:
@@ -1884,20 +2143,22 @@ def kpis_do_mes(df, ano, mes, atual, ant, colunas=None, linhas=True):
     """Entradas, saídas e saldo em cartões, com a linha dos últimos 6 meses embaixo de cada número
     (linhas=False: só os números, numa faixa baixa)."""
     serie = analise.serie_mensal(df, ano, mes, 6)
-    tem_ant = ant["tem_dados"]
+    tem_ant = ant["tem_dados"] and atual["tem_dados"]  # mês ainda vazio não "caiu 100%"
     c1, c2, c3 = colunas or st.columns(3)
     ajuda = "A linha mostra os últimos 6 meses." if linhas else "Em relação ao mês anterior."
     if not linhas:
         serie = {k: [] for k in ("entradas", "saidas", "saldo")}
+    elif not atual["tem_dados"]:  # mês ainda vazio fica fora da linha, senão ela despenca para zero
+        serie = {k: serie[k][:-1] for k in ("entradas", "saidas", "saldo")}
     c1.metric("Entradas", brl(atual["entradas"]), delta_kpi(atual["entradas"], ant["entradas"]) if tem_ant else None,
-              border=True, help=ajuda, chart_data=[round(v, 2) for v in serie["entradas"]] or None, chart_type="area")
+              border=True, height="stretch", help=ajuda, chart_data=[round(v, 2) for v in serie["entradas"]] or None, chart_type="area")
     c2.metric("Saídas", brl(atual["saidas"]), delta_kpi(atual["saidas"], ant["saidas"]) if tem_ant else None,
-              delta_color="inverse", border=True, help=ajuda + " Nos meses com fatura importada, contam as compras "
+              delta_color="inverse", border=True, height="stretch", help=ajuda + " Nos meses com fatura importada, contam as compras "
               "do cartão no lugar do pagamento da fatura.",
               chart_data=[round(v, 2) for v in serie["saidas"]] or None, chart_type="area")
     c3.metric("Sobrou no mês" if atual["saldo"] >= 0 else "Faltou no mês", brl(abs(atual["saldo"])),
               **(delta_saldo(atual["saldo"], ant["saldo"]) if tem_ant else {}),
-              border=True, help="Entradas menos saídas do mês. " + ajuda,
+              border=True, height="stretch", help="Entradas menos saídas do mês. " + ajuda,
               chart_data=[round(v, 2) for v in serie["saldo"]] or None, chart_type="area")
 
 
@@ -1910,10 +2171,10 @@ def relatorio_pdf(b, ano, mes, lancs, fats, gastos):
     atual, ant = analise.totais(df, ano, mes), analise.totais(df, a_ant, m_ant)
     cats = analise.despesas_por_categoria(df, ano, mes)
     cats = [(n, float(v)) for n, v in zip(cats["categoria"], cats["atual"]) if v > 0]
-    orc = b.obter_orcamento()
+    orc = orcamento.do_mes(b, f"{ano}-{mes:02d}")
     nomes = {c["id"]: c["nome"] for c in b.listar_categorias("saida")}
     gasto = dict(cats)
-    orcamento = sorted(((nomes[cid], gasto.get(nomes[cid], 0.0), v) for cid, v in orc.items() if cid in nomes and v),
+    linhas_orc = sorted(((nomes[cid], gasto.get(nomes[cid], 0.0), v) for cid, v in orc.items() if cid in nomes and v),
                        key=lambda x: -x[1] / x[2])
     serie = []
     for k in range(5, -1, -1):
@@ -1938,7 +2199,7 @@ def relatorio_pdf(b, ano, mes, lancs, fats, gastos):
         "conta": conta, "atual": atual, "anterior": ant if ant["tem_dados"] else {},
         "fixas": insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], b.categorias_fixas())
         if atual["tem_dados"] else None,
-        "categorias": cats, "orcamento": orcamento, "serie": serie, "avisos": avisos, "metas": metas})
+        "categorias": cats, "orcamento": linhas_orc, "serie": serie, "avisos": avisos, "metas": metas})
 
 
 def aviso_transferencias(b):
@@ -2230,7 +2491,11 @@ def _detalhe_do_dia(b, dias, chave, padrao, hoje, rotulo_saldo=None, so_previsto
             c2.markdown(f"**{brl(-i['valor'])}**")
         else:
             _linha_em_projecao(texto, f"**{brl(-i['valor'])}**", i, dia, f"{chave}_cta_{n}_{i['id']}")
-    esperados = [i for i in esperados if not i.get("conta_pagar")]
+    for i in (i for i in esperados if i.get("fatura")):  # importada: o valor é o da fatura, não há o que mudar aqui
+        c1, c2 = st.columns([5, 4], vertical_alignment="center")
+        c1.markdown(f"💳 **{digitado(i['nome'])}** · vence neste dia")
+        c2.markdown(f"**{brl(-i['valor'])}**")
+    esperados = [i for i in esperados if not i.get("conta_pagar") and not i.get("fatura")]
     for n, i in enumerate(esperados):
         quando = i.get("quando")
         texto = (f"🔁 **{digitado(i['nome'])}** · costuma vir " + (f"neste dia ({quando})" if quando else "neste dia")
@@ -2352,8 +2617,10 @@ def pagina_calendario():
     if futuro:  # o mês que ainda não chegou é mostrado pela projeção, partindo de como o mês de hoje fecha
         ano, mes = hoje.year, hoje.month
     previstos = b.listar_previstos(conta) + contas_no_calendario(b, ano, mes)
+    ajustes, muda = b.ajustes_falta(ano, mes), contas_pagar.mudancas(b)
     esperados = calendario.ajustar_esperados(
-        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas(), mudancas=contas_pagar.mudancas(b)), b.ajustes_falta(ano, mes))
+        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas(), mudancas=muda), ajustes,
+        calendario.falta_pagar(lancs, ano, mes, hoje, b.categorias_fixas(), previstos, ajustes, muda))
     cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
     prox_a, prox_m = insights.somar_meses(ano, mes, 1)
     nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
@@ -2362,7 +2629,9 @@ def pagina_calendario():
         while (prox_a, prox_m) < (escolhido_a, escolhido_m):
             meio = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                        previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
-                                       so_recentes=True, mudancas=contas_pagar.mudancas(b))
+                                       so_recentes=True, mudancas=contas_pagar.mudancas(b),
+                                       parcelas=parcelas_do_cartao(b, conta, prox_a, prox_m),
+                                       faturas=faturas_importadas(b, conta))
             inicio = meio["saldo_fim"] if meio else inicio
             prox_a, prox_m = insights.somar_meses(prox_a, prox_m, 1)
         nome_prox = f"{MESES[prox_m - 1]}/{prox_a}"
@@ -2413,7 +2682,9 @@ def pagina_calendario():
     with aba_prox:
         p = calendario.projecao(lancs, prox_a, prox_m, hoje, b.categorias_fixas(), saldo_inicio=inicio,
                                 previstos=b.listar_previstos(conta) + contas_no_calendario(b, prox_a, prox_m),
-                                so_recentes=True, mudancas=contas_pagar.mudancas(b))
+                                so_recentes=True, mudancas=contas_pagar.mudancas(b),
+                                parcelas=parcelas_do_cartao(b, conta, prox_a, prox_m),
+                                faturas=faturas_importadas(b, conta))
         if p is None:
             st.info("Para projetar o próximo mês, o app precisa de pelo menos um mês completo de lançamentos "
                     "antes dele.", icon="🔮")
@@ -2426,7 +2697,8 @@ def pagina_calendario():
         c1, c2, c3, c4 = st.columns(4)
         c1.metric("Deve entrar", brl(p["entradas"]), border=True)
         c2.metric("🔒 Contas fixas e boletos", brl(p["fixas"] + p["previstos_saidas"]), border=True,
-                  help="O que se repete todo mês, mais os boletos das Contas a pagar e as saídas que você anotou.")
+                  help="O que se repete todo mês, mais os boletos das Contas a pagar, a fatura do cartão já "
+                       "importada e as saídas que você anotou.")
         c3.metric("🔀 Variáveis", brl(p["variaveis"]), border=True,
                   help=f"Contas que se repetem com valor que muda ({brl(p['variaveis_recorrentes'])}) + "
                        f"gastos do dia a dia ({brl(p['dia_a_dia'])}).")
@@ -2467,8 +2739,8 @@ def pagina_calendario():
                    "Nos últimos meses": (f"{brl(r['minimo'])}" if r["minimo"] == r["maximo"]
                                          else f"{brl(r['minimo'])} a {brl(r['maximo'])}")
                    + f" ({r['meses']} de {r['de_meses']} meses)"} for r in p["recorrentes"]]
-        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "conta a pagar" if r.get("conta_pagar") else "você anotou",
-                    "Tipo": GRUPO_CAL["previsto"],
+        linhas += [{"Dia": f"{r['dia']:02d}", "Conta": r["nome"], "Quando": "conta a pagar" if r.get("conta_pagar") else "fatura importada" if r.get("fatura") else "você anotou",
+                    "Tipo": "💳 Fatura" if r.get("fatura") else GRUPO_CAL["previsto"],
                     "Categoria": r["categoria"], "Valor": r["valor"] if r["tipo"] == "entrada" else -r["valor"],
                     "Nos últimos meses": "—"} for r in p["previstos"]]
         linhas.sort(key=lambda l: l["Dia"])
@@ -2561,6 +2833,71 @@ def pagina_fechamento():
         for ids, excecao in marcas.items():
             b.marcar_excecao(ids, excecao)
         st.rerun()
+
+
+def pagina_simulador():
+    b = banco()
+    cabecalho("simulador", "Posso comprar?")
+    hoje = date.today()
+    mes_hoje = (hoje.year, hoje.month)
+    st.caption("Simule uma compra parcelada. Nada aqui é gravado nos seus lançamentos.")
+    proximos = [insights.somar_meses(*mes_hoje, k) for k in range(0, 13)]
+    with st.container(border=True):
+        c1, c2, c3, c4 = st.columns(4)
+        valor = c1.number_input("Valor da compra (R$)", min_value=0.0, value=None, step=100.0, format="%.2f",
+                                key="sim_valor", placeholder="3000,00")
+        parcelas = int(c2.number_input("Parcelas", min_value=1, max_value=simulador.MAX_PARCELAS, value=1,
+                                       key="sim_parcelas", help="1 = à vista."))
+        primeira = c3.selectbox("Primeira parcela em", proximos, index=1, key="sim_primeira",
+                                format_func=lambda m: f"{MESES[m[1] - 1]}/{m[0]}",
+                                help="No cartão, é o mês em que vence a fatura com a primeira parcela.")
+        previsao = simulador.base(b, hoje, simulador.meses_da_compra(parcelas, primeira, hoje), conta_filtro())
+        if previsao is None:
+            st.info("Para simular, o app precisa de pelo menos um mês completo de lançamentos.", icon="🔮")
+            return
+        saldo = c4.number_input(
+            f"{'Saldo' if previsao['modo'] == 'conta' else 'Sobra acumulada'} no fim de "
+            f"{MESES[hoje.month - 1].lower()} (R$)", value=float(previsao["saldo"]), step=100.0, format="%.2f",
+            key=f"sim_saldo_{conta_filtro()}_{previsao['saldo']}",
+            help="Como o mês de hoje deve fechar. Se você sabe um valor melhor, troque aqui.")
+    if not valor:
+        st.info("Informe o valor da compra para ver como ficam os próximos meses.", icon="🛒")
+        return
+    r = simulador.simular(previsao, valor, parcelas, primeira, mes_hoje, saldo)
+
+    def nome(m):
+        return f"{MESES[m[1] - 1].lower()}/{m[0]}"
+
+    quanto = f"{parcelas} × {brl(r['parcela'])}" if parcelas > 1 else f"{brl(valor)} à vista"
+    sem_negativo, pior = r["sem_negativo"], r["pior"]
+    if r["primeiro_negativo"]:
+        frase = (f"**{quanto}:** com essa compra o saldo pode ficar **negativo em {nome(r['primeiro_negativo'])}**. "
+                 f"O pior dia é {pior['dia']:%d/%m/%Y} ({brl(pior['menor'])}). "
+                 + (f"Mesmo sem a compra ele já ficaria negativo em {nome(sem_negativo)}." if sem_negativo
+                    else "Sem a compra ele não fica negativo."))
+        st.error(frase.replace("$", "\\$"), icon="⚠️")
+    else:
+        st.success((f"**{quanto}:** o saldo não fica negativo. O dia mais apertado é {pior['dia']:%d/%m/%Y}, "
+                      f"com {brl(pior['menor'])}.").replace("$", "\\$"), icon="✅")
+    linhas = r["meses"]
+    if len(linhas) > 12:
+        blocos = [linhas[i:i + 12] for i in range(0, len(linhas), 12)]
+        i = st.segmented_control("Meses", range(len(blocos)), default=0, key="sim_bloco", label_visibility="collapsed",
+                                 format_func=lambda i: f"{nome(blocos[i][0]['mes'])} a {nome(blocos[i][-1]['mes'])}")
+        linhas = blocos[i if i is not None and i < len(blocos) else 0]
+    rotulos = [f"{MESES[x['mes'][1] - 1][:3].lower()}/{x['mes'][0] % 100:02d}" for x in linhas]
+    st.altair_chart(graficos.grafico_simulador(rotulos, [x["sem"] for x in linhas], [x["com"] for x in linhas],
+                                               tema_escuro()), width="stretch")
+    celulas = lambda campo: "".join(
+        f"<td style='color:#e5534b;font-weight:700'>{graficos.inteiro(x[campo])}</td>" if x[campo] < 0
+        else f"<td>{graficos.inteiro(x[campo])}</td>" for x in linhas)
+    st.html("<div style='overflow-x:auto'><table style='width:100%;border-collapse:collapse;text-align:right'>"
+            "<tr><th style='text-align:left'>R$</th>" + "".join(f"<th>{t}</th>" for t in rotulos) + "</tr>"
+            "<tr><td style='text-align:left'>Sem a compra</td>" + celulas("sem") + "</tr>"
+            "<tr><td style='text-align:left'><b>Com a compra</b></td>" + celulas("com") + "</tr>"
+            "<tr><td style='text-align:left'>Pior dia, com a compra</td>" + celulas("menor") + "</tr></table></div>")
+    st.caption("As duas primeiras linhas mostram o fim de cada mês. O pior dia conta a parcela como já paga, porque "
+               "o app não sabe em que dia ela vai cair.")
 
 
 def pagina_calculadora():
@@ -2958,12 +3295,18 @@ def janela_novo_futuro(tipo, ano, mes):
             st.rerun()
 
 
-def faturas_para_previsao(fats, itens):
-    # paga num mês anterior, já contou lá: entra zerada (não vira linha, mas segura o pagamento de costume)
-    return [{"nome": f"Fatura {f['banco']} {f['cartao'] or ''}".strip(),
-             "vencimento": date.fromisoformat(str(f["vencimento"])[:10]),
-             "valor": 0.0 if analise.conta_em(f)[:7] != str(f["vencimento"])[:7] else
-             sum(i["valor"] for i in itens if i["fatura_id"] == f["id"])} for f in fats]
+def faturas_importadas(b, conta):
+    """As faturas importadas, para a projeção usar no lugar do pagamento de costume (com filtro de conta, nenhuma)."""
+    fats = [] if conta else b.listar_faturas()
+    return calendario.faturas_previstas(fats, b.itens_fatura([f["id"] for f in fats]) if fats else [],
+                                        b.listar_lancamentos())
+
+
+def parcelas_do_cartao(b, conta, ano, mes):
+    """Parcelas que terminam ou continuam até o mês, para a previsão (com filtro de conta não há cartão)."""
+    fats = [] if conta else b.listar_faturas()
+    itens = b.itens_fatura([f["id"] for f in fats]) if fats else []
+    return calendario.parcelas_do_mes(fats, itens, ano, mes)
 
 
 def inicio_futuro(b, lancs, fats, ano, mes):
@@ -2972,10 +3315,10 @@ def inicio_futuro(b, lancs, fats, ano, mes):
     if conta:
         lancs, fats = [l for l in lancs if l.get("conta_id") == conta], []
     itens = b.itens_fatura([f["id"] for f in fats]) if fats else []
-    faturas_mes = faturas_para_previsao(fats, itens)
+    faturas_mes = calendario.faturas_previstas(fats, itens, lancs)
     r = calendario.mes_futuro(lancs, ano, mes, date.today(), b.categorias_fixas(),
                               b.listar_previstos(conta) + contas_no_calendario(b, ano, mes), faturas_mes,
-                              contas_pagar.mudancas(b))
+                              contas_pagar.mudancas(b), parcelas=parcelas_do_cartao(b, conta, ano, mes))
     cabecalho("resumo", f"{MESES[mes - 1]} de {ano} · previsto")
     if r is None:
         st.info("Ainda não dá para prever este mês: importe um extrato ou adicione as contas.", icon="🔮")
@@ -3082,12 +3425,15 @@ def pagina_resumo():
     kpis_do_mes(df, ano, mes, atual, ant, colunas=(c1, c2, c3), linhas=not celular)
     if previsao and previsao["sem_historico"]:
         c4.metric("Previsão de gastos", "—", "precisa de um mês anterior", delta_color="off", delta_arrow="off",
-                  border=True, help="Ainda não dá para prever: importe ou anote pelo menos um mês anterior. "
+                  border=True, height="stretch", help="Ainda não dá para prever: importe ou anote pelo menos um mês anterior. "
                                     f"Já gasto neste mês: {brl(previsao['ate_agora'])}.")
     elif previsao and falta:
-        c4.metric("Previsão de gastos", brl(previsao["previsto"]), f"faltam {brl(falta['total'])}",
-                  delta_color="off", delta_arrow="off", border=True,
+        c4.metric("Previsão de gastos", brl(previsao["previsto"]),
+                  f"faltam {brl(previsao['previsto'] - previsao['ate_agora'])}",
+                  delta_color="off", delta_arrow="off", border=True, height="stretch",
                   help=f"Já gasto: {brl(previsao['ate_agora'])}, mais o que falta pagar: {brl(falta['total'])}. "
+                       + (f"Menos {brl(previsao['na_fatura'])} do pagamento do cartão, porque as compras da fatura já "
+                          "estão no que foi gasto. " if previsao["na_fatura"] else "") +
                        "Confira a lista em Falta pagar neste mês, logo abaixo. O dia a dia dos dias que faltam não "
                        "entra." + (f" O último gasto que o app conhece é do dia {falta['ultimo']}."
                                    if falta["ultimo"] < date.today().day else ""),
@@ -3114,15 +3460,21 @@ def pagina_resumo():
                   (f"± {margem:.0f}% · " if margem is not None else "")
                   + f"faltam {brl(max(previsao['previsto'] - previsao['ate_agora'], 0))}"
                   + (f" · dados até dia {previsao['dia']}" if atrasado else ""), delta_color="off",
-                  delta_arrow="off", border=True, help=ajuda_prev + " A linha mostra o gasto somado dia a dia.",
+                  delta_arrow="off", border=True, height="stretch", help=ajuda_prev + " A linha mostra o gasto somado dia a dia.",
                   chart_data=None if celular else gasto_acumulado(gastos, ano, mes), chart_type="area")
     elif atual["tem_dados"]:
         fv0 = insights.fixas_variaveis(gastos, ano, mes, atual["entradas"], fixas_cat)
-        c4.metric("Guardado no mês", brl(fv0["poupanca"]), border=True,
+        c4.metric("Guardado no mês", brl(fv0["poupanca"]), border=True, height="stretch",
                   help="Transferências para a poupança neste mês.")
     faixa_saldo(b, lancs, ano, mes)
     if not atual["tem_dados"]:
-        st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano}.")
+        st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano} ainda.")
+        ultimo = b.ultimo_mes_com_dados()
+        if ultimo and ultimo != (ano, mes):
+            st.button(f"Ver {MESES[ultimo[1] - 1].lower()}/{ultimo[0]}, o último mês com lançamentos",
+                      key="ver_ultimo_mes", on_click=definir_periodo, args=ultimo)
+        if falta:
+            secao_falta(b, falta, ano, mes)
         return
 
     if falta:
@@ -3162,7 +3514,7 @@ def pagina_resumo():
     # ---- Orçamento ----
     with col2.container(border=True, height="stretch"):
         titulo_quadro("🎯", "Orçamento")
-        orc = b.obter_orcamento()
+        orc = orcamento.do_mes(b, f"{ano}-{mes:02d}")
         if not orc:
             st.caption("Você ainda não definiu um orçamento.")
             st.page_link(PAGINAS["orcamento"], label="Definir orçamento", icon="🎯")
@@ -3223,7 +3575,10 @@ def previsao_com_lista(b, lancs, gastos, ano, mes, fixas_cat):
                                    b.listar_previstos(conta_filtro()) + contas_no_calendario(b, ano, mes),
                                    b.ajustes_falta(ano, mes), contas_pagar.mudancas(b))
     if falta:
-        previsao["previsto"] = previsao["ate_agora"] + falta["total"]
+        # a fatura em aberto já está no que foi gasto: o pagamento dela, que está na lista, não soma de novo
+        previsao["na_fatura"] = 0 if conta_filtro() else calendario.cartao_ja_contado(
+            falta["itens"], b.listar_faturas(), lancs, ano, mes)
+        previsao["previsto"] = previsao["ate_agora"] + falta["total"] - previsao["na_fatura"]
         previsao["dia"] = falta["ultimo"]
     return previsao, falta
 
@@ -3267,37 +3622,50 @@ def mostrar_juntadas(b, juntadas, chave):
             st.rerun()
 
 
+def tabela_falta(b, itens, ano, mes, grupo):
+    """Um grupo da lista do que falta: marcar, desmarcar e corrigir o valor."""
+    tabela = pd.DataFrame([{"Vai pagar": i["marcado"], "Dia": i["dia"], "Conta": i["nome"], "Valor": i["valor"],
+                            "Por quê": i["detalhe"]} for i in itens])
+    v = st.session_state.get("versao_falta", 0)
+    novo = st.data_editor(
+        tabela, hide_index=True, width="stretch", disabled=["Dia", "Conta", "Por quê"],
+        key=f"falta_{grupo}_{ano}_{mes}_{v}",
+        column_config={"Valor": st.column_config.NumberColumn("Valor (R$)", min_value=0.0, format="%.2f"),
+                       "Dia": st.column_config.NumberColumn(width="small")})
+    mudou = False
+    for i, marcado, valor in zip(itens, novo["Vai pagar"], novo["Valor"]):
+        if bool(marcado) != i["marcado"]:
+            b.marcar_falta(ano, mes, i, bool(marcado))
+            mudou = True
+        if pd.notna(valor) and round(float(valor), 2) != i["valor"]:
+            a = b.ajustes_falta(ano, mes)
+            b.definir_ajustes_falta(ano, mes, {**a, "valores": {**a.get("valores", {}), i["chave"]: round(float(valor), 2)}})
+            mudou = True
+    if mudou:
+        st.session_state["versao_falta"] = v + 1
+        st.rerun()
+
+
 def secao_falta(b, falta, ano, mes):
     """A lista do que falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta."""
     with st.expander(f"🧾 Falta pagar neste mês: {brl(falta['total'])}"):
         st.caption("É o que soma na **Previsão de gastos**. Desmarque o que não vai ter, corrija o valor ou "
                    "inclua o que faltou. Quando a conta aparecer no extrato, ela sai da lista sozinha.")
         mostrar_juntadas(b, falta.get("juntadas", []), "falta")
-        itens = falta["itens"]
-        if itens:
-            tabela = pd.DataFrame([{"Vai pagar": i["marcado"], "Dia": i["dia"], "Conta": i["nome"],
-                                    "Valor": i["valor"]} for i in itens])
-            v = st.session_state.get("versao_falta", 0)
-            novo = st.data_editor(
-                tabela, hide_index=True, width="stretch", disabled=["Dia", "Conta"], key=f"falta_{ano}_{mes}_{v}",
-                column_config={"Valor": st.column_config.NumberColumn("Valor (R$)", min_value=0.0, format="%.2f"),
-                               "Dia": st.column_config.NumberColumn(width="small")})
-            ajustes = b.ajustes_falta(ano, mes)
-            tirados, valores = set(ajustes.get("tirados", [])), dict(ajustes.get("valores", {}))
-            mudou = False
-            for i, marcado, valor in zip(itens, novo["Vai pagar"], novo["Valor"]):
-                if bool(marcado) != i["marcado"]:
-                    tirados.symmetric_difference_update({i["chave"]})
-                    mudou = True
-                if pd.notna(valor) and round(float(valor), 2) != i["valor"]:
-                    valores[i["chave"]] = round(float(valor), 2)
-                    mudou = True
-            if mudou:
-                b.definir_ajustes_falta(ano, mes, {"tirados": sorted(tirados), "valores": valores})
-                st.session_state["versao_falta"] = v + 1
-                st.rerun()
+        grupos = {g: [i for i in falta["itens"] if i["grupo"] == g] for g in calendario.GRUPOS}
+        if grupos["certa"]:
+            st.markdown("**✅ Contas certas**")
+            st.caption("Vêm todo mês ou estão em Contas a pagar.")
+            tabela_falta(b, grupos["certa"], ano, mes, "certa")
         else:
-            st.write("Nada que se repete está faltando.")
+            st.write("Nenhuma conta certa está faltando.")
+        if grupos["pode"]:
+            st.markdown("**❔ Pode acontecer**")
+            st.caption("Não somam no total. Marque a que vai ter neste mês; o app lembra nos próximos.")
+            tabela_falta(b, grupos["pode"], ano, mes, "pode")
+        if grupos["parou"] and st.toggle(f"Parou de vir ({len(grupos['parou'])})", key="falta_parou",
+                                         help="Contas que não aparecem há 2 meses ou mais."):
+            tabela_falta(b, grupos["parou"], ano, mes, "parou")
         incluir_falta(b, falta, ano, mes)
         if falta["dia_a_dia"] >= 1:
             st.caption(f"Fora da previsão: o dia a dia (mercado, lanches…), que nos dias que faltam costuma somar "
@@ -3317,6 +3685,8 @@ def gasto_acumulado(gastos, ano, mes):
     for d, v in zip(doms["data"], doms["valor"]):
         if d:
             por_dia[d.day] = por_dia.get(d.day, 0.0) + float(v)
+    if not por_dia:
+        return None
     total, serie = 0.0, []
     for dia in range(1, max(por_dia, default=1) + 1):
         total += por_dia.get(dia, 0.0)
@@ -3611,7 +3981,7 @@ def pagina_pagar():
     if not conta_filtro():
         fats = b.listar_faturas(ano, mes)
         itens_f = b.itens_fatura([f["id"] for f in fats]) if fats and (ano, mes) > (hoje.year, hoje.month) else []
-        vem = contas_pagar.a_vir(b, ano, mes, hoje, b.listar_lancamentos(), faturas_para_previsao(fats, itens_f))
+        vem = contas_pagar.a_vir(b, ano, mes, hoje, b.listar_lancamentos(), calendario.faturas_previstas(fats, itens_f, b.listar_lancamentos()))
     pago = sum(o["paga"]["valor"] for o in lista if o["paga"])
     falta = sum(o["valor"] for o in lista if not o["paga"]) + sum(x["valor"] for x in vem)
     st.caption(f"**{MESES[mes - 1]} de {ano}** · troque o mês na barra lateral")
@@ -3833,7 +4203,7 @@ def pagina_painel():
                        + (". O tracejado laranja vai até a previsão do fim do mês." if prev else ".")
                        + " Linha azul acima da cinza = gastando mais rápido que o normal.")
         cat = analise.despesas_por_categoria(df, ano, mes)
-        orc = b.obter_orcamento()
+        orc = orcamento.do_mes(b, f"{ano}-{mes:02d}")
         col_rosca, col_orc = st.columns([1, 1], gap="large") if orc else (st.container(), None)
         with col_rosca:
             para_onde_foi(b, df, ano, mes, atual["saidas"])
@@ -5000,12 +5370,23 @@ def ativar_criptografia(nome, senha):
     _limpar_caches()
     st.session_state["chave"] = chave
     st.session_state["codigo_recuperacao"] = codigo
+    backup.trancar_copias(perfis.PASTA_PERFIS, backup.ler_config()["pasta_backup"], nome, chave)
+
+
+def trancar_sobras(nome):
+    """Perfil que já tinha senha: cifra o que versões anteriores deixaram legível (planilhas e cópias do banco)."""
+    p = perfis.Perfil(nome)
+    try:
+        cofre.trancar_sobras(p.pasta, p.banco, st.session_state["chave"])
+    except (ValueError, OSError):  # arquivo aberto em outro programa: tenta de novo na próxima vez
+        pass
 
 
 def entrar(nome, senha):
     p = perfis.Perfil(nome)
     if cofre.tem_cofre(p.pasta):
         st.session_state["chave"] = cofre.abrir_com_senha(p.pasta, senha)
+        trancar_sobras(nome)
     elif perfis.tem_senha(nome):  # senha da versão anterior: confere e já liga a criptografia
         if not perfis.conferir_senha(nome, senha):
             raise cofre.SenhaIncorreta("Senha incorreta.")
@@ -5055,6 +5436,7 @@ def pagina_perfis():
                             chave = cofre.abrir_com_recuperacao(pasta, codigo)
                             cofre.trocar_senha(pasta, chave, nova)
                             st.session_state["chave"] = chave
+                            trancar_sobras(pedindo)
                             escolher_perfil(pedindo)
                             del st.session_state["pedindo_senha"]
                             st.rerun()
@@ -5114,7 +5496,10 @@ def secao_senha(nome):
             chave = cofre.abrir_com_senha(p.pasta, atual) if tem else None
             if remover:
                 with st.spinner("Removendo a criptografia..."):
-                    cofre.decifrar_perfil(p.pasta, p.banco, chave)
+                    fechados = cofre.decifrar_perfil(p.pasta, p.banco, chave)
+                    if fechados:
+                        st.toast(f"{len(fechados)} arquivo(s) de extrato são de uma senha antiga e continuam trancados. "
+                                 "Os lançamentos não mudam.", icon="🔒", duration="long")
                     perfis.definir_senha(nome, None)
                     _limpar_caches()
                     st.session_state.pop("chave", None)
@@ -5379,6 +5764,30 @@ def pagina_categorizar():
             st.rerun()
 
 
+def aviso_copias_legiveis(cfg):
+    """Perfil com senha cujas cópias antigas, de antes dela, ainda dá para ler: um botão cifra todas."""
+    nome, pasta = st.session_state["perfil"], cfg["pasta_backup"]
+    if not chave_atual():
+        return
+    if st.session_state.pop("copias_trancadas", None):
+        st.success("Cópias antigas protegidas com a sua senha.")
+    abertas = backup.copias_legiveis(perfis.PASTA_PERFIS, pasta, nome)
+    if not abertas:
+        return
+    with st.container(border=True):
+        st.warning(f"{len(abertas)} cópia(s) de antes da senha ainda têm os dados de **{digitado(nome)}** legíveis. "
+                   "Proteger não apaga nenhuma: elas passam a pedir a senha deste perfil.")
+        if st.button("🔒 Proteger as cópias antigas", type="primary"):
+            with st.spinner("Criptografando as cópias antigas..."):
+                feitas = backup.trancar_copias(perfis.PASTA_PERFIS, pasta, nome, chave_atual())
+            if feitas == len(abertas):
+                st.session_state["copias_trancadas"] = True
+                st.rerun()
+            st.error("Não consegui proteger: " + ", ".join(
+                f"`{a.name}`" for a in backup.copias_legiveis(perfis.PASTA_PERFIS, pasta, nome))
+                + ". Feche o arquivo se estiver aberto e tente de novo, ou apague essas cópias.")
+
+
 def pagina_backup():
     cabecalho("backup", "Backup e atualizações")
     cfg = backup.ler_config()
@@ -5404,6 +5813,8 @@ def pagina_backup():
     if sem_senha:
         st.info("Perfis sem senha (" + ", ".join(sem_senha) + ") ficam legíveis dentro do backup. "
                 "Se for guardar os backups no OneDrive, Google Drive ou pen drive, crie uma senha para eles antes.")
+
+    aviso_copias_legiveis(cfg)
 
     with st.expander("⚙️ Onde e quantos guardar"):
         with st.form("cfg_backup"):
@@ -5702,7 +6113,7 @@ def _avisos_menu():
     lancs = b.listar_lancamentos(ano, mes)
     n_outras = sum(1 for l in lancs if l["categoria"] in INCERTAS)
     estouro = False
-    orc = b.obter_orcamento()
+    orc = orcamento.do_mes(b, f"{ano}-{mes:02d}")
     if orc and lancs:
         nomes = {c["id"]: c["nome"] for c in b.listar_categorias("saida")}
         gasto = {}
@@ -5735,6 +6146,7 @@ PAGINAS = {
                      url_path="pagar"),
     "calendario": st.Page(pagina_calendario, title="Calendário", icon="📅", url_path="calendario"),
     "calculadora": st.Page(pagina_calculadora, title="Calculadora", icon="🧮", url_path="calculadora"),
+    "simulador": st.Page(pagina_simulador, title="Posso comprar?", icon="🛒", url_path="simulador"),
     "fechamento": st.Page(pagina_fechamento, title="Fechamento do mês", icon="🧾", url_path="fechamento"),
     "categorias": st.Page(pagina_categorias, title="Categorias", icon="🏷️", url_path="categorias"),
     "contas": st.Page(pagina_contas, title="Contas", icon="🏦", url_path="contas"),

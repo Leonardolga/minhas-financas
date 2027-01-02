@@ -1,5 +1,6 @@
 """Backup automático da pasta perfis/ (todos os perfis) em arquivos .zip com data e hora."""
 import json
+import os
 import shutil
 import sqlite3
 import tempfile
@@ -7,6 +8,7 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import cofre
 import sincronia
 
 PASTA_APP = Path(__file__).parent
@@ -115,3 +117,87 @@ def restaurar(arquivo_zip, pasta_perfis):
         (dados / sincronia.MARCA_RESTAURADO).touch()
     shutil.rmtree(temp, ignore_errors=True)
     return guardada
+
+
+# ---------- cópias de antes da senha ----------
+def _guardadas(pasta_perfis):
+    return sorted(Path(pasta_perfis).parent.glob("perfis-antes-da-restauracao-*"))
+
+
+def _abertos_no_zip(z, nome):
+    return [n for n in z.namelist() if Path(n).parts[:2] == ("perfis", nome) and cofre.legivel(Path(n).parts[2:])]
+
+
+def copias_legiveis(pasta_perfis, pasta_backup, nome):
+    """Backups e pastas de antes de uma restauração com dados deste perfil sem criptografia."""
+    achados = []
+    for arq in listar(pasta_backup):
+        try:
+            with zipfile.ZipFile(arq) as z:
+                if _abertos_no_zip(z, nome):
+                    achados.append(arq)
+        except (zipfile.BadZipFile, OSError):
+            continue
+    for pasta in _guardadas(pasta_perfis):
+        perfil = pasta / nome
+        if any(a.is_file() and cofre.legivel(a.relative_to(perfil).parts) for a in perfil.rglob("*")):
+            achados.append(pasta)
+    return achados
+
+
+def _mesma_chave(guardado, atual):
+    """O cofre.json de uma cópia abre com a chave de hoje? (trocar a senha não muda a parte da recuperação)"""
+    try:
+        return json.loads(guardado)["recuperacao"] == json.loads(atual)["recuperacao"]
+    except (ValueError, KeyError):
+        return False
+
+
+def _trancar_zip(arq, nome, chave, cofre_json):
+    """Refaz o .zip com os arquivos deste perfil cifrados e o cofre dele junto; o resto fica igual."""
+    datas, tmp = arq.stat(), arq.with_name(arq.name + ".parcial")
+    ref = f"perfis/{nome}/cofre.json"
+    try:
+        with zipfile.ZipFile(arq) as z, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as novo:
+            nomes = set(z.namelist())
+            if ref in nomes and not _mesma_chave(z.read(ref), cofre_json):
+                return False
+            abertos = set(_abertos_no_zip(z, nome))
+            for info in z.infolist():
+                n, dados = info.filename, z.read(info)
+                if n in abertos:
+                    k, p = 1, Path(n)
+                    while n + cofre.SUFIXO in nomes:
+                        k += 1
+                        n = p.with_name(f"{p.stem} ({k}){p.suffix}").as_posix()
+                    n, dados = n + cofre.SUFIXO, cofre.cifrar(dados, chave)
+                novo.writestr(zipfile.ZipInfo(n, info.date_time), dados, zipfile.ZIP_DEFLATED)
+            if ref not in nomes:
+                novo.writestr(ref, cofre_json)
+        with zipfile.ZipFile(tmp) as z:
+            if z.testzip() is not None or _abertos_no_zip(z, nome):
+                return False
+        os.utime(tmp, (datas.st_atime, datas.st_mtime))  # continua sendo o backup daquele dia
+        os.replace(tmp, arq)
+        return True
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def trancar_copias(pasta_perfis, pasta_backup, nome, chave):
+    """Cifra, nas cópias antigas, o que é deste perfil. Não apaga cópia nenhuma. Devolve quantas trancou."""
+    cofre_json, n = (Path(pasta_perfis) / nome / "cofre.json").read_bytes(), 0
+    for copia in copias_legiveis(pasta_perfis, pasta_backup, nome):
+        try:
+            if copia.is_dir():
+                arq = copia / nome / "cofre.json"
+                if arq.exists() and not _mesma_chave(arq.read_bytes(), cofre_json):
+                    continue
+                arq.write_bytes(cofre_json)
+                cofre.cifrar_perfil(copia / nome, copia / nome / "dados" / "financas.db", chave)
+                n += 1
+            else:
+                n += _trancar_zip(copia, nome, chave, cofre_json)
+        except (ValueError, OSError, zipfile.BadZipFile):
+            continue  # segue listada em copias_legiveis
+    return n

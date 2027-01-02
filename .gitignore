@@ -32,3 +32,4 @@ instalador/embutido/
 !app-android/test/amostras/grandes/
 !app-android/test/amostras/grandes/*
 *.antes-sinc*
+celular-*.pem

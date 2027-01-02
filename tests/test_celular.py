@@ -35,5 +35,5 @@ def test_trocar_codigo_desconecta_celulares():
 
 
 def test_qr_e_endereco():
-    assert celular.qr_svg("http://192.168.0.10:8501").startswith("<?xml") or "<svg" in celular.qr_svg("x")
-    assert celular.endereco("192.168.0.10") == "http://192.168.0.10:8501"
+    assert celular.qr_svg("https://192.168.0.10:8502").startswith("<?xml") or "<svg" in celular.qr_svg("x")
+    assert celular.endereco("192.168.0.10") == "https://192.168.0.10:8502"

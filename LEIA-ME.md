@@ -159,3 +159,4 @@ Para desligar o acesso: `tailscale serve reset`. Nunca use `tailscale funnel`: e
 - **1.77.0:** Contas a pagar mostra também o que se repete, o anotado e a fatura do mês (contas_pagar.a_vir); Paguei ou ✏️ passam a linha para as contas (assumir).
 - **1.78.0:** Fatura paga num mês anterior ao do vencimento conta no mês em que foi paga, não no do vencimento (analise.conta_em).
 - **1.79.0:** Aviso antes de contar em dobro: fatura igual em outro formato (repetidos.mesma_fatura), compra anotada x fatura, anotar o que já veio do extrato ou fatura, anotado x conta que se repete no mês futuro e no Falta pagar.
+- O acesso pelo celular é por HTTPS (porta 8502, tls_celular.py) com certificado feito no próprio PC; o Streamlit fica sempre em 127.0.0.1.

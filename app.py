@@ -53,6 +53,7 @@ import encerrar
 import faturas
 import google_drive
 import simulador
+import tls_celular
 import sincronia
 import graficos
 import importador
@@ -6117,7 +6118,6 @@ def pagina_celular():
     if not e_o_proprio_pc():
         st.info("Estas opções só podem ser mudadas no próprio computador.", icon="💻")
         return
-    rodando_na_rede = st.get_option("server.address") in ("0.0.0.0", "::")
     if not celular.tem_codigo(cfg):
         st.subheader("1. Crie um código de acesso")
         st.write("Quem abrir o app pelo celular vai precisar dele. Use pelo menos "
@@ -6140,21 +6140,16 @@ def pagina_celular():
     if not celular.tem_codigo(cfg):
         return
 
-    st.caption("⚠️ Ligue só na rede da sua casa. A conexão com o celular não é criptografada: em Wi-Fi de hotel, "
-               "trabalho ou lugar público, outra pessoa na mesma rede poderia ler o que passa.")
+    st.caption("🔒 A conexão com o celular é cifrada. Mesmo assim, ligue só na rede da sua casa.")
     ligado = st.toggle("Permitir abrir pelo celular (Wi-Fi de casa)", value=celular.ligado(cfg))
     if ligado != celular.ligado(cfg):
         cfg["celular_ligado"] = ligado
         backup.salvar_config(cfg)
         st.rerun()
-    if ligado != rodando_na_rede:
-        st.warning("**Falta reiniciar o app** para valer. " + (
-            "Depois de reiniciar, o Windows pode perguntar se o Python pode usar a rede: marque **Redes "
-            "privadas** e clique em **Permitir acesso**." if ligado else ""), icon="🔁")
-        if st.button("🔁 Reiniciar o app agora", type="primary"):
-            reiniciar_app()
-        return
     if not ligado:
+        return
+    if erro := ajustar_ponte():
+        st.error(f"Não consegui abrir a porta do celular: {erro}. Feche o app e abra de novo.")
         return
 
     url = celular.endereco()
@@ -6167,11 +6162,13 @@ def pagina_celular():
     with c2:
         st.markdown(f"**No celular, conectado ao mesmo Wi-Fi:**\n\n"
                     f"1. Abra a câmera e aponte para o QR code (ou digite `{url}` no navegador).\n"
-                    "2. Digite o código de acesso.\n"
-                    "3. No menu do navegador, toque em **Adicionar à tela inicial**: vira um ícone e abre sem "
+                    "2. Na primeira vez o celular avisa que a conexão **não é particular**, porque o certificado é "
+                    "feito pelo próprio PC. Toque em **Avançado** e em **Continuar**.\n"
+                    "3. Digite o código de acesso.\n"
+                    "4. No menu do navegador, toque em **Adicionar à tela inicial**: vira um ícone e abre sem "
                     "pedir o código de novo.")
         st.caption("Não abriu? Confira se o celular está no mesmo Wi-Fi e se, no Windows, essa rede está como "
-                   "**Privada** (Configurações › Rede e Internet › Wi-Fi › nome da rede). Se ao reiniciar o "
+                   "**Privada** (Configurações › Rede e Internet › Wi-Fi › nome da rede). Se ao ligar o "
                    "Windows perguntou sobre o firewall e você negou, refaça em Firewall do Windows › Permitir um "
                    "aplicativo › Python.")
     n = len(cfg.get("celular_tokens", []))
@@ -6207,19 +6204,11 @@ def tela_despedida():
     st.stop()
 
 
-def reiniciar_app():
-    import os
-    import subprocess
-    import threading
-    if os.name != "nt":
-        st.info("Feche o app e abra de novo pelo atalho.")
-        return
-    pasta = str(perfis.PASTA_APP)
-    subprocess.Popen('cmd /c timeout /t 3 /nobreak >nul & wscript "' + pasta + '\\abrir.vbs"', cwd=pasta,
-                     creationflags=0x00000008 | 0x08000000)  # DETACHED_PROCESS | CREATE_NO_WINDOW
-    st.success("Reiniciando... esta página volta sozinha em alguns segundos (se não voltar, abra pelo atalho).")
-    threading.Timer(1.0, lambda: os._exit(0)).start()
-    st.stop()
+def ajustar_ponte():
+    """Liga ou desliga a porta cifrada do celular conforme a configuração (vale na hora, sem reiniciar)."""
+    cfg = backup.ler_config()
+    ligado = celular.ligado(cfg) and celular.tem_codigo(cfg)
+    return tls_celular.ajustar(ligado, st.get_option("server.port"), celular.ip_local() if ligado else None)
 
 
 if st.session_state.get("fechando") and e_o_proprio_pc():
@@ -6228,6 +6217,7 @@ if os.name == "nt" or os.environ.get("MF_FECHAR_SOZINHO"):
     # sem nenhuma aba aberta por alguns minutos (e sem acesso pelo celular), o app se desliga sozinho
     encerrar.vigiar(lambda: celular.ligado(backup.ler_config()))
 _migrar_dados_antigos()
+ajustar_ponte()
 porta_celular()
 _backup_automatico()
 _perfil_link = st.query_params.get("perfil")

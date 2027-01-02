@@ -1,7 +1,7 @@
 """Acesso pelo celular na rede Wi-Fi de casa.
 
-Desligado por padrão: o app só aceita o próprio PC (127.0.0.1). Ligado, o atalho (abrir.vbs) sobe o app
-para a rede de casa (0.0.0.0) e quem não é o próprio PC precisa do código de acesso. Depois do código,
+Desligado por padrão. O app em si só aceita o próprio PC (127.0.0.1). Ligado, abre uma porta cifrada (HTTPS)
+para a rede de casa (tls_celular.py), e quem entra por ela precisa do código de acesso. Depois do código,
 o celular recebe um "token" no endereço (?t=...): salvo na tela inicial, abre sem pedir o código de novo.
 Nada passa pela internet. "Desconectar celulares" invalida todos os tokens.
 """
@@ -12,7 +12,8 @@ import secrets
 import socket
 import time
 
-PORTA = 8501
+import tls_celular
+
 MIN_CODIGO = 6
 TENTATIVAS = 5  # erros seguidos antes de bloquear
 BLOQUEIO_S = 300
@@ -99,7 +100,7 @@ def ip_local():
 
 def endereco(ip=None):
     ip = ip or ip_local()
-    return f"http://{ip}:{PORTA}" if ip else None
+    return f"https://{ip}:{tls_celular.PORTA}" if ip else None
 
 
 def qr_svg(texto):

@@ -239,7 +239,7 @@ PAGINAS = {
         "do cartão), ou é gasto do dia a dia.",
     ]),
     "celular": ("Abra o app no celular pelo Wi-Fi de casa. Os dados continuam só neste computador.", [
-        "Crie um código de acesso, ligue a opção e reinicie o app pelo botão.",
+        "Crie um código de acesso e ligue a opção. Na primeira vez o celular pede para confirmar o certificado.",
         "Aponte a câmera do celular para o QR code e digite o código.",
         "No celular, use **Adicionar à tela inicial** para virar um ícone que abre sem pedir o código.",
         "O computador precisa estar ligado e com o app aberto. Fora de casa não funciona.",
@@ -480,9 +480,10 @@ FAQ = [
      "Sobrou dinheiro? Na aba **🎯 Usar a sobra**, cadastre reservas (o que vai guardar) e gastos extras. "
      "O app mostra quanto ainda está livre e avisa se os planos passarem da sobra."),
     ("Uso", "Dá para abrir o app no celular?",
-     "Sim, no Wi-Fi de casa. Em **⚙️ Ajustes e ajuda › 📱 Celular**, crie um código de acesso, ligue a opção e clique em "
-     "**Reiniciar o app**. Se o Windows perguntar sobre o firewall, marque **Redes privadas** e permita. Depois "
-     "aponte a câmera do celular para o QR code, digite o código e use **Adicionar à tela inicial**. O computador "
+     "Sim, no Wi-Fi de casa. Em **⚙️ Ajustes e ajuda › 📱 Celular**, crie um código de acesso e ligue a opção. "
+     "Se o Windows perguntar sobre o firewall, marque **Redes privadas** e permita. Depois aponte a câmera do "
+     "celular para o QR code. A conexão é cifrada: na primeira vez o celular avisa que ela **não é particular** "
+     "(o certificado é feito pelo próprio PC); toque em **Avançado** e **Continuar**. Digite o código e use **Adicionar à tela inicial**. O computador "
      "precisa estar ligado com o app aberto; nada passa pela internet."),
     ("Uso", "Como troco para o tema escuro (ou claro)?",
      "Clique nos **três pontinhos ⋮** no canto de cima, à direita, e escolha **Dark** (escuro), **Light** (claro) "

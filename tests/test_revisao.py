@@ -103,3 +103,33 @@ def test_ensinar_a_entrada_nao_apaga_a_regra_da_compra(b):
     b.aprender_regra("LOJA TESTE", outra)
     assert b.sugerir_categoria("LOJA TESTE", "saida") == outra
     assert b.sugerir_categoria("LOJA TESTE", "entrada") == estorno
+
+
+def _l(dia, desc, valor, tipo="saida", categoria="Compras"):
+    return {"id": None, "data": dia, "descricao": desc, "valor": valor, "tipo": tipo, "categoria": categoria,
+            "interna": 0}
+
+
+def test_estorno_abate_a_compra_em_vez_de_virar_entrada():
+    import analise
+    lancs = [_l("2027-01-03", "LOJA TESTE", 200), _l("2027-01-05", "ESTORNO LOJA TESTE", 200, "entrada", "Outras receitas"),
+             _l("2027-01-06", "MERCADO EXEMPLO", 90), _l("2027-01-09", "REEMBOLSO MERCADO EXEMPLO", 40, "entrada"),
+             _l("2027-01-10", "ESTORNO SEM COMPRA", 15, "entrada"), _l("2027-01-11", "PIX RECEBIDO", 50, "entrada")]
+    r = analise.com_faturas(lancs, [], [])
+    assert [(l["descricao"], l["valor"]) for l in r] == [
+        ("MERCADO EXEMPLO", 50), ("ESTORNO SEM COMPRA", 15), ("PIX RECEBIDO", 50)]
+    assert lancs[2]["valor"] == 90  # o lançamento guardado não muda
+
+
+def test_estorno_de_outro_mes_nao_mexe_no_mes_passado():
+    import analise
+    lancs = [_l("2026-12-28", "LOJA TESTE", 200), _l("2027-01-05", "ESTORNO LOJA TESTE", 200, "entrada")]
+    assert len(analise.com_faturas(lancs, [], [])) == 2
+
+
+def test_resgate_sem_aplicacao_sai_da_poupanca():
+    ls = [_l(date(2027, 1, 2), "GUARDAR", 1000, categoria="Poupança"),
+          _l(date(2027, 1, 9), "RESGATE", 900, "entrada", "Resgate")]
+    assert calendario.guardado(ls, 2027, 1) == {"investido": 0, "poupanca": 100, "total": 100}
+    meta = {"nome": "Viagem", "alvo": 2000, "inicial": 0, "usar_poupanca": 1, "parte": 100, "criada": "2027-01-01"}
+    assert insights.progresso_meta(meta, ls, date(2027, 1, 10))["juntado"] == 100

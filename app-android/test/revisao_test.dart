@@ -47,4 +47,27 @@ void main() {
     expect({for (final r in await b.db.query('regras', where: "padrao LIKE '%LOJA TESTE'")) r['padrao']},
         {'LOJA TESTE', 'entrada|LOJA TESTE'}); // a mesma forma do computador, para sincronizar
   });
+
+  test('estorno abate a compra; resgate sem aplicação sai da poupança', () async {
+    final b = await novoBanco();
+    Future<int> cat(String n, [String t = 'saida']) async => (await b.categorias(t)).firstWhere((c) => c.nome == n).id;
+    Future<void> por(int dia, String desc, double v, int c, [String tipo = 'saida']) =>
+        b.salvarLancamento(Lancamento(data: DateTime(2027, 1, dia), descricao: desc, valor: v, tipo: tipo, categoriaId: c));
+    final compras = await cat('Compras'), receita = await cat('Outras receitas', 'entrada');
+    await por(3, 'LOJA TESTE', 200, compras);
+    await por(5, 'ESTORNO LOJA TESTE', 200, receita, 'entrada');
+    await por(6, 'MERCADO EXEMPLO', 90, compras);
+    await por(9, 'REEMBOLSO MERCADO EXEMPLO', 40, receita, 'entrada');
+    await por(10, 'ESTORNO SEM COMPRA', 15, receita, 'entrada');
+    final r = await b.resumo(2027, 1);
+    expect((r.entradas, r.saidas), (15, 50));
+
+    await por(2, 'GUARDAR', 1000, await cat('Poupança'));
+    await por(9, 'RESGATE', 900, await cat('Resgate', 'entrada'), 'entrada');
+    final g = guardado(await b.lancamentosEntre(DateTime(2027), DateTime(2027, 2)), 2027, 1);
+    expect((g.investido, g.poupanca, g.total), (0, 100, 100));
+    await b.db.insert('metas', {'nome': 'Viagem', 'alvo': 2000, 'guardado': 0, 'usar_poupanca': 1, 'parte': 100,
+        'criada': '2027-01-01'});
+    expect((await b.metas()).single.daPoupanca, 100);
+  });
 }

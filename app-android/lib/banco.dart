@@ -13,6 +13,7 @@ import 'conferencia.dart';
 import 'copia.dart' show exportar, restaurar;
 import 'empresas.dart';
 import 'faturas.dart';
+import 'estornos.dart';
 import 'formas.dart';
 import 'formato.dart';
 import 'repetidos.dart';
@@ -1484,17 +1485,25 @@ class Banco {
       porCat[cat] = (porCat[cat] ?? 0) + v;
     }
 
-    for (final l in lancs) {
+    final contam = [for (final l in lancs) if (l.tipo == 'entrada' || !daFatura.contains(l.id)) l];
+    final estornos = abaterEstornos([
+      for (final l in contam) (data: l.data, descricao: l.descricao, valor: l.valor, tipo: l.tipo),
+      // as compras da fatura contam no mês dela, como os lançamentos deste mês
+      for (final i in itens) (data: DateTime(ano, mes), descricao: i.descricao, valor: i.valor, tipo: 'saida'),
+    ]);
+    for (final (n, l) in contam.indexed) {
+      final valor = estornos[n] ?? l.valor;
       if (l.tipo == 'entrada') {
-        ent += l.valor;
-      } else if (!daFatura.contains(l.id)) {
-        somar(l.categoria, l.valor);
+        ent += valor;
+      } else if (valor != 0) {
+        somar(l.categoria, valor);
       }
     }
     var cartao = 0.0;
-    for (final i in itens) {
-      somar(i.categoria, i.valor);
-      cartao += i.valor;
+    for (final (n, i) in itens.indexed) {
+      final valor = estornos[contam.length + n] ?? i.valor;
+      if (valor != 0) somar(i.categoria, valor);
+      cartao += valor;
     }
     porCat.removeWhere((k, v) => v.abs() < 0.005);
     final ordenado = Map.fromEntries(porCat.entries.toList()..sort((a, b) => b.value.compareTo(a.value)));
@@ -2410,10 +2419,13 @@ class Banco {
       for (final r in await db.query('lancamentos', columns: ['id'], where: "origem IS NULL OR origem = 'manual'"))
         r['id'] as int
     };
+    final lancs = [for (final l in await lancamentos(ano, mes)) if (!l.interna && !pagos.contains(l.id)) l];
+    final estornos = abaterEstornos(
+        [for (final l in lancs) (data: l.data, descricao: l.descricao, valor: l.valor, tipo: l.tipo)]);
     return [
-      for (final l in await lancamentos(ano, mes))
-        if (l.tipo == 'saida' && !l.interna && !pagos.contains(l.id))
-          GastoDoMes(l.id!, false, l.data, l.descricao, l.valor, l.categoriaId, l.categoria,
+      for (final (n, l) in lancs.indexed)
+        if (l.tipo == 'saida' && estornos[n] != 0)
+          GastoDoMes(l.id!, false, l.data, l.descricao, estornos[n] ?? l.valor, l.categoriaId, l.categoria,
               manuais.contains(l.id) ? 'À mão' : 'Extrato'),
       for (final i in await itensFaturasDoMes(ano, mes))
         GastoDoMes(i.id, true, i.data, i.descricao, i.valor, i.categoriaId, i.categoria, 'Cartão'),
@@ -2533,10 +2545,14 @@ class Banco {
       var daPoupanca = 0.0;
       if (usar) {
         final s = await db.rawQuery(
-            "SELECT COALESCE(SUM(l.valor), 0) AS t FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id "
-            "WHERE l.tipo = 'saida' AND c.nome IN ('Poupança', 'Provável poupança') AND l.data >= ?",
+            "SELECT COALESCE(SUM(CASE WHEN l.tipo = 'saida' AND c.nome IN ('Poupança', 'Provável poupança') "
+            "THEN l.valor END), 0) AS guardou, COALESCE(SUM(CASE WHEN c.nome IN ('Aplicação', 'Resgate') "
+            "THEN (CASE WHEN l.tipo = 'entrada' THEN l.valor ELSE -l.valor END) END), 0) AS resgatou "
+            "FROM lancamentos l JOIN categorias c ON c.id = l.categoria_id WHERE l.data >= ?",
             [criada == null ? '0000-00-00' : _iso(criada)]);
-        daPoupanca = ((s.first['t'] as num).toDouble() * parte).roundToDouble() / 100;
+        // o que se resgatou além do que se aplicou saiu da poupança (insights.poupado no computador)
+        final poupado = (s.first['guardou'] as num).toDouble() - max(0.0, (s.first['resgatou'] as num).toDouble());
+        daPoupanca = (max(0.0, poupado) * parte).roundToDouble() / 100;
       }
       r.add(Meta(
           id: m['id'] as int,

@@ -89,11 +89,12 @@ def itens(b, categoria_id, ano, mes):
     lancs = b.listar_lancamentos(ano, mes)
     faturas = b.listar_faturas()
     fora = analise.posicoes_cobertas(lancs, faturas)
+    lancs = analise.abater_estornos([l for n, l in enumerate(lancs) if n not in fora])
     do_mes_ = [f["id"] for f in faturas if f["conta_em"][:7] == f"{ano}-{mes:02d}"]
     todos = [{"fonte": "lanc", "id": l["id"], "data": str(l["data"]), "descricao": l["descricao"], "valor": l["valor"],
               "categoria_id": l["categoria_id"], "categoria": l["categoria"],
               "rotulo": "À mão" if l["origem"] == "manual" else "Extrato", "pode_apagar": l["origem"] == "manual"}
-             for n, l in enumerate(lancs) if n not in fora and l["tipo"] == "saida" and not l["interna"]]
+             for l in lancs if l["tipo"] == "saida" and not l["interna"]]
     todos += [{"fonte": "cartao", "id": i["id"], "data": str(i["data"])[:10], "descricao": i["descricao"], "valor": i["valor"],
                "categoria_id": i["categoria_id"], "categoria": i["categoria"], "rotulo": "Cartão",
                "pode_apagar": False} for i in b.itens_fatura(do_mes_)]

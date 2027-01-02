@@ -5,6 +5,8 @@ from datetime import date
 
 import pandas as pd
 
+from importador import normalizar
+
 MESES_CURTOS = ["jan", "fev", "mar", "abr", "mai", "jun",
                 "jul", "ago", "set", "out", "nov", "dez"]
 
@@ -137,6 +139,36 @@ def posicoes_cobertas(lancamentos, faturas):
     return set(casar_extrato(faturas, lancamentos))
 
 
+_RE_ESTORNO = re.compile(r"ESTORN|REEMBOLS|DEVOLU|DEVOLVID", re.I)
+# palavras que não dizem de quem foi a compra
+_GENERICAS = {"PIX", "COMPRA", "ENVIADO", "RECEBIDO", "TRANSFERENCIA", "DEBITO", "CARTAO", "PAGAMENTO", "PARA"}
+
+
+def _quem(descricao):
+    return {p for p in normalizar(descricao).split()
+            if len(p) >= 4 and p not in _GENERICAS and not _RE_ESTORNO.search(p)}
+
+
+def abater_estornos(lancamentos):
+    """O dinheiro que voltou de uma compra do mesmo mês abate a compra, em vez de contar como entrada (e a compra
+    continuar inteira como saída). Sem uma compra que combine, fica como veio. Não muda a lista recebida."""
+    novos = {}  # posição -> valor que sobrou (0 = sai da lista)
+    for n, e in enumerate(lancamentos):
+        if e["tipo"] != "entrada" or e.get("interna") or not _RE_ESTORNO.search(normalizar(e["descricao"])):
+            continue
+        valor, mes, quem = float(e["valor"]), str(e["data"])[:7], _quem(e["descricao"])
+        candidatas = [(m, c) for m, c in enumerate(lancamentos)
+                      if c["tipo"] == "saida" and not c.get("interna") and str(c["data"])[:7] == mes
+                      and novos.get(m, float(c["valor"])) >= valor - 0.005 and quem & _quem(c["descricao"])]
+        if not candidatas:
+            continue
+        m, c = max(candidatas, key=lambda x: (abs(float(x[1]["valor"]) - valor) < 0.005, str(x[1]["data"])))
+        novos[m] = round(novos.get(m, float(c["valor"])) - valor, 2)
+        novos[n] = 0
+    return [{**l, "valor": novos[n]} if n in novos else l
+            for n, l in enumerate(lancamentos) if novos.get(n) != 0]
+
+
 def com_faturas(lancamentos, faturas, itens_fatura):
     """Lançamentos do jeito que o app inteiro conta os gastos: o pagamento do cartão ("Cartão de crédito") sai e
     entram as compras de dentro da fatura, cada uma na sua categoria, no mês em que a fatura vence (ou no do pagamento, se paga antes: conta_em). Assim Resumo,
@@ -147,7 +179,7 @@ def com_faturas(lancamentos, faturas, itens_fatura):
         saida.append({"data": conta_em(i), "descricao": i["descricao"], "valor": float(i["valor"]),
                       "tipo": "saida", "categoria": i["categoria"], "forma": "Cartão", "pessoa": "",
                       "interna": 0, "origem": "cartão"})
-    return saida
+    return abater_estornos(saida)
 
 
 SEM_FATURA = "Pagamento sem fatura importada"

@@ -619,6 +619,8 @@ def guardado(lancamentos, ano, mes):
             investido -= _sinal(l)
         elif l.get("categoria") in CATEGORIAS_POUPANCA:
             poupanca -= _sinal(l)
+    if investido < 0:  # resgatou mais do que aplicou: o resto saiu da poupança
+        poupanca, investido = max(0.0, poupanca + investido), 0.0
     return {"investido": round(investido, 2), "poupanca": round(poupanca, 2),
             "total": round(investido + poupanca, 2)}
 

@@ -692,16 +692,26 @@ def partes_poupanca(metas, sem_id=None):
                      for m in metas if m.get("usar_poupanca") and (sem_id is None or m.get("id") != sem_id)), 1)
 
 
+def poupado(lancamentos, desde, ate=None):
+    """Quanto foi para a poupança entre `desde` e `ate`, menos o que foi resgatado além do que se aplicou."""
+    poupanca = resgatado = 0.0
+    for l in lancamentos:
+        d = _data(l["data"])
+        if not d or d < desde or (ate and d > ate):
+            continue
+        if l["categoria"] in ("Aplicação", "Resgate"):
+            resgatado += float(l["valor"]) * (1 if l["tipo"] == "entrada" else -1)
+        elif l["tipo"] == "saida" and l["categoria"] in CATEGORIAS_POUPANCA:
+            poupanca += float(l["valor"])
+    return round(max(0.0, poupanca - max(0.0, resgatado)), 2)
+
+
 def progresso_meta(meta, lancamentos, hoje):
     """Quanto já foi juntado, quanto falta e quanto guardar por mês até o prazo."""
     juntado = float(meta.get("inicial") or 0)
     criada = _data(meta.get("criada")) or hoje
     if meta.get("usar_poupanca"):
-        parte = parte_meta(meta)
-        for l in lancamentos:
-            d = _data(l["data"])
-            if d and d >= criada and l["tipo"] == "saida" and l["categoria"] in CATEGORIAS_POUPANCA:
-                juntado += float(l["valor"]) * parte
+        juntado += poupado(lancamentos, criada) * parte_meta(meta)
     alvo = float(meta["alvo"])
     falta = max(alvo - juntado, 0.0)
     prazo = _data(meta.get("prazo"))

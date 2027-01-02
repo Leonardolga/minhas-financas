@@ -111,6 +111,11 @@ SaldoDoMes saldoDoMes(List<Lancamento> lancs, int ano, int mes, [List<Conta> con
       poupanca -= l.comSinal;
     }
   }
+  if (investido < 0) {
+    // resgatou mais do que aplicou: o resto saiu da poupança
+    poupanca = poupanca + investido > 0 ? poupanca + investido : 0;
+    investido = 0;
+  }
   return (investido: _r(investido), poupanca: _r(poupanca), total: _r(investido + poupanca));
 }
 

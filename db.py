@@ -537,10 +537,24 @@ class Banco:
 
     def ajustes_falta(self, ano, mes):
         """O que a pessoa desmarcou ou corrigiu na lista "Falta pagar" do mês."""
-        return json.loads(self.obter_config(f"falta_{ano}-{mes:02d}") or "{}")
+        a = json.loads(self.obter_config(f"falta_{ano}-{mes:02d}") or "{}")
+        lembra = json.loads(self.obter_config("falta_lembra") or "{}")
+        return {**a, "lembra": lembra} if lembra else a
 
     def definir_ajustes_falta(self, ano, mes, ajustes):
-        self.definir_config(f"falta_{ano}-{mes:02d}", json.dumps(ajustes, ensure_ascii=False))
+        mes_ = {k: v for k, v in ajustes.items() if k != "lembra"}
+        self.definir_config(f"falta_{ano}-{mes:02d}", json.dumps(mes_, ensure_ascii=False))
+
+    def marcar_falta(self, ano, mes, item, marcado):
+        """Marcar ou desmarcar uma linha do que falta. Conta que se repete: o app lembra nos outros meses."""
+        a = self.ajustes_falta(ano, mes)
+        tirados, marcados = set(a.get("tirados", [])), set(a.get("marcados", []))
+        (tirados if marcado else marcados).discard(item["chave"])
+        (marcados if marcado else tirados).add(item["chave"])
+        self.definir_ajustes_falta(ano, mes, {**a, "tirados": sorted(tirados), "marcados": sorted(marcados)})
+        if item.get("conta"):
+            lembra = {**a.get("lembra", {}), item["conta"]: bool(marcado)}
+            self.definir_config("falta_lembra", json.dumps(lembra, ensure_ascii=False))
 
     # ---------- Contas fixas ----------
     def categorias_fixas(self):

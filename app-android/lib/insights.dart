@@ -85,8 +85,10 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
       final p = (dia / dias) * (dia / dias) * (dia / dias);
       final ritmo = p * (gasto / dia) + (1 - p) * (mediaTotal / dias);
       final (tirados, valores) = await b.ajustesFalta(ano, mes);
+      final (marcados, lembra) = await b.marcasFalta(ano, mes);
       final falta = faltaPagar(await b.lancamentosEntre(DateTime(1900), DateTime(ano, mes + 1, 1)), ano, mes, hoje,
           previstos: [...await b.previstos(), ...await cp.previstos(b, ano, mes, hoje)], tirados: tirados, valores: valores,
+          marcados: marcados, lembra: lembra,
           categoriasFixas: await b.categoriasFixas(), mudancas: await cp.mudancas(b));
       // sem mês anterior para comparar, esticar os primeiros dias seria chute
       prev = media.isEmpty

@@ -272,12 +272,14 @@ def test_falta_pagar_lista_o_que_falta_e_respeita_os_ajustes():
     nomes = [i["nome"] for i in f["itens"]]
     assert "Aluguel Apto" not in nomes  # já pago
     assert {"PIX para Beltrano Inventado", "PIX para Sicrana Inventada", "Presente"} <= set(nomes)
-    assert f["total"] == 480
+    assert f["total"] == 180  # duas vezes no mês: "pode acontecer", só soma se a pessoa marcar
+    sicrana = next(i for i in f["itens"] if "Sicrana" in i["nome"])
+    assert sicrana["grupo"] == "pode" and sicrana["valor"] == 300
     chave = next(i["chave"] for i in f["itens"] if i["nome"] == "Presente")
     outra = next(i["chave"] for i in f["itens"] if "Beltrano" in i["nome"])
     f = calendario.falta_pagar(ls, 2026, 12, date(2026, 12, 18), previstos=anotado,
                                ajustes={"tirados": [chave], "valores": {outra: 150}})
-    assert f["total"] == 450
+    assert f["total"] == 150
     assert calendario.falta_pagar(ls, 2026, 11, date(2026, 12, 18)) is None
 
 

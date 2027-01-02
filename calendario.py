@@ -10,6 +10,9 @@ from insights import (FOLGA_VALOR, separar_rotina, CARTAO, CATEGORIAS_POUPANCA, 
                       _meses_antes, nome_exibicao)
 
 ESTAVEL = 0.15  # valor que varia até 15% de um mês para o outro conta como "mesmo valor"
+GRUPOS = ["certa", "pode", "parou"]  # os três grupos do que falta pagar
+MESES_NOME = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
+              "outubro", "novembro", "dezembro"]
 
 
 # A projeção olha 6 meses: com o total do mês do meio, errou menos que com 4.
@@ -153,7 +156,7 @@ def sem_anotadas(itens, anotados, dia=lambda r: r["dia"]):
 
 
 def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), ajustes=None, mudancas=()):
-    """O que ainda falta sair no mês corrente, uma conta por linha, para a pessoa conferir: o que se repete e
+    """O que ainda falta sair no mês corrente, em três grupos (GRUPOS; só o que está marcado soma), uma conta por linha, para a pessoa conferir: o que se repete e
     ainda não veio (inclusive o cartão) e o que ela mesma anotou. `ajustes` = {"tirados": [chave],
     "valores": {chave: valor}} guarda o que ela desmarcou ou corrigiu.
     Devolve None se não há histórico para saber o que se repete."""
@@ -163,7 +166,7 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
     if not p or len(p["base"]) < 2:
         return None
     ajustes = ajustes or {}
-    tirados, valores = set(ajustes.get("tirados", ())), ajustes.get("valores", {})
+    valores = ajustes.get("valores", {})
     saidas = [l for l in lancamentos if (_data(l).year, _data(l).month) == (ano, mes) and l["tipo"] == "saida"
               and not l.get("interna") and _data(l).day <= hoje.day]
     ultimo = max((_data(l).day for l in saidas), default=hoje.day)
@@ -171,11 +174,18 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
     for l, extra in zip(lancamentos, _rotina(lancamentos)):
         if (_data(l).year, _data(l).month) == (ano, mes) and l["tipo"] == "saida" and extra is not False:
             feitos[_chave(l)] = feitos.get(_chave(l), 0) + 1
+    from contas_pagar import mesmo_nome
     itens = []
+    base = p["base"]
+    tirados_, marcados = set(ajustes.get("tirados", ())), set(ajustes.get("marcados", ()))
+    lembra = ajustes.get("lembra", {})
 
-    def item(chave, nome, valor, dia, categoria, previsto_id=None):
+    def item(chave, nome, valor, dia, categoria, previsto_id=None, grupo="certa", conta=None, detalhe=""):
+        if conta in lembra and grupo != "parou":  # o que a pessoa marcou ou tirou antes vale nos outros meses
+            grupo, detalhe = ("certa", "você marcou antes") if lembra[conta] else ("pode", "você tirou antes")
         itens.append({"chave": chave, "nome": nome, "valor": round(float(valores.get(chave, valor)), 2),
-                      "dia": dia, "categoria": categoria, "marcado": chave not in tirados,
+                      "dia": dia, "categoria": categoria, "grupo": grupo, "conta": conta, "detalhe": detalhe,
+                      "marcado": chave in marcados or (grupo == "certa" and chave not in tirados_),
                       "previsto_id": previsto_id})
 
     contas_do_mes = [x for x in previstos if x.get("conta_pagar")
@@ -183,36 +193,76 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
     a_mostrar = [x for x in previstos if x["tipo"] == "saida" and (_data(x).year, _data(x).month) == (ano, mes)
                  and _data(x).day >= ultimo - FOLGA]
     esperadas, _, juntadas = sem_anotadas(sem_repetidas(p["recorrentes"], contas_do_mes)[0], a_mostrar)
+
+    # o histórico de cada conta nos meses que a projeção olha (sem os pedidos extras)
+    historia = {}
+    for l, extra in zip(lancamentos, _rotina(lancamentos)):
+        m = (_data(l).year, _data(l).month)
+        if (l["tipo"] == "saida" and not l.get("interna") and extra is not False and l.get("fixa") != EXCECAO
+                and (m in base or m == (ano, mes))):
+            historia.setdefault(_chave(l), {}).setdefault(m, []).append(l)
+
+    def classificar(chave):
+        """(grupo, detalhe, vezes por mês) de uma conta que se repete."""
+        por_mes = historia.get(chave, {})
+        vieram = [m for m in base if m in por_mes]
+        recentes = [m for m in base[-3:] if m in por_mes]
+        vezes = int(statistics.median_high([len(por_mes[m]) for m in (recentes or vieram)] or [1]))
+        if vieram and not any(m in por_mes for m in [*base[-2:], (ano, mes)]):
+            return "parou", f"nada desde {MESES_NOME[vieram[-1][1] - 1]}", vezes
+        ultima = f" · última em {MESES_NOME[vieram[-1][1] - 1]}" if vieram else ""
+        if vezes > 1:
+            return "pode", "várias vezes por mês", vezes
+        if len(recentes) < len(base[-3:]):
+            return "pode", "não é todo mês" + ultima, vezes
+        v = [float(por_mes[m][0]["valor"]) for m in recentes]
+        cat = por_mes[recentes[-1]][0].get("categoria") or ""
+        if cat == CARTAO or cat in categorias_fixas or max(v) - min(v) <= ESTAVEL * statistics.median(v):
+            return "certa", "todo mês", vezes
+        return "pode", "o valor varia" + ultima, vezes
+
+    def varias(chave, nome, dia, categoria):
+        """Várias vezes no mês: uma linha só, com o que ainda costuma faltar."""
+        por_mes = historia.get(chave, {})
+        totais = [sum(float(l["valor"]) for l in por_mes[m]) for m in base if m in por_mes][-3:]
+        if not totais or any(mesmo_nome(c["descricao"], nome) for c in contas_do_mes):
+            return
+        falta = statistics.median(totais) - sum(float(l["valor"]) for l in por_mes.get((ano, mes), []))
+        if falta >= 0.01:
+            item(f"{chave}|g", nome, falta, dia, categoria, grupo="pode", conta=chave,
+                 detalhe="várias vezes por mês · costuma somar")
+
+    fim = calendar.monthrange(ano, mes)[1]
+    agrupadas = set()
     for r in esperadas:
-        if r["tipo"] != "saida" or r["grupo"] == "poupanca":
+        if r["tipo"] != "saida" or r["grupo"] == "poupanca" or r["chave"] in agrupadas:
+            continue
+        minimo_meses = min(3, len(base))
+        grupo, detalhe, vezes = classificar(r["chave"])
+        if vezes > 1 and grupo != "parou":
+            if r["meses"] >= minimo_meses:
+                agrupadas.add(r["chave"])
+                dias_dela = [x["dia"] for x in esperadas if x["chave"] == r["chave"]]
+                varias(r["chave"], r["nome"], max(dias_dela), r["categoria"])
             continue
         if feitos.get(r["chave"], 0) > 0:
             feitos[r["chave"]] -= 1
             continue
-        if r["meses"] >= min(3, len(p["base"])) and r["dia"] >= ultimo - FOLGA:
-            item(f"{r['chave']}|{r['dia_meio']}", r["nome"], r["valor"], r["dia"], r["categoria"])
-    # PIX para a mesma pessoa várias vezes no mês (ex.: cada consulta): se este mês veio menos que de costume
-    base = p["base"]
-    na_lista = {i["chave"].rsplit("|", 1)[0] for i in itens} | {r["chave"] for r in p["recorrentes"]}
-    pix = {}
-    for l in lancamentos:
-        m = (_data(l).year, _data(l).month)
-        if l["tipo"] == "saida" and not l.get("interna") and l.get("pessoa") and (m in base or m == (ano, mes)):
-            pix.setdefault(_chave(l), {}).setdefault(m, []).append(l)
-    fim = calendar.monthrange(ano, mes)[1]
-    for chave, por_mes in pix.items():
-        antes = [por_mes.get(m, []) for m in base]
-        if chave in na_lista or len(base) < 4 or sum(1 for v in antes if v) < len(base) - 1:
+        if r["meses"] >= minimo_meses and r["dia"] >= ultimo - FOLGA:
+            item(f"{r['chave']}|{r['dia_meio']}", r["nome"], r["valor"], r["dia"], r["categoria"],
+                 grupo=grupo, conta=r["chave"], detalhe=detalhe)
+    # PIX para a mesma pessoa várias vezes no mês em dias sem padrão (a projeção não os mostra)
+    na_projecao = {r["chave"] for r in p["recorrentes"]}
+    for chave, por_mes in historia.items():
+        antes = [por_mes[m] for m in base if m in por_mes]
+        if chave in na_projecao or len(base) < 4 or len(antes) < len(base) - 1 or not antes[-1][-1].get("pessoa"):
             continue
         valores_antes = [round(float(l["valor"]), 2) for v in antes for l in v]
-        comum = statistics.mode(valores_antes)
-        if valores_antes.count(comum) < 0.7 * len(valores_antes):
+        if valores_antes.count(statistics.mode(valores_antes)) < 0.7 * len(valores_antes):
             continue
-        faltam = int(statistics.median(len(v) for v in antes if v)) - len(por_mes.get((ano, mes), []))
-        ultimo_pix = max((l for v in antes for l in v), key=_data)
-        for n in range(max(0, faltam)):
-            item(f"{chave}|x{n}", f"PIX para {ultimo_pix['pessoa']}", comum, fim,
-                 ultimo_pix.get("categoria") or "")
+        if statistics.median(len(v) for v in antes) > 1:
+            ultimo_pix = max((l for v in antes for l in v), key=_data)
+            varias(chave, f"PIX para {ultimo_pix['pessoa']}", fim, ultimo_pix.get("categoria") or "")
     usados = set()
     for x in contas_do_mes:  # o que está em Contas a pagar e sem marcar, falta (seja qual for o dia)
         if not x["paga"]:
@@ -228,7 +278,7 @@ def falta_pagar(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, prev
             usados.add(pago)
             continue
         item(f"previsto|{x['id']}", x["descricao"], x["valor"], d.day, x.get("categoria") or "", x["id"])
-    itens.sort(key=lambda i: (i["dia"], -i["valor"]))
+    itens.sort(key=lambda i: (GRUPOS.index(i["grupo"]), i["dia"], -i["valor"]))
     dias = calendar.monthrange(ano, mes)[1]
     return {"itens": itens, "juntadas": juntadas, "total": round(sum(i["valor"] for i in itens if i["marcado"]), 2),
             "dia_a_dia": round(p["dia_a_dia"] * (dias - ultimo) / dias, 2), "ultimo": ultimo}
@@ -307,14 +357,25 @@ def fechamento(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
             "previsto": total_previsto, "real": round(sum(x["real"] for x in linhas) + resto, 2)}
 
 
-def ajustar_esperados(esperados, ajustes):
-    """O que a pessoa desmarcou ou corrigiu na lista do que falta vale também no calendário."""
+def ajustar_esperados(esperados, ajustes, falta=None):
+    """O que está fora da lista do que falta (desmarcado, "pode acontecer" sem marcar, parou de vir) ou foi
+    corrigido nela vale também no calendário."""
     ajustes = ajustes or {}
     tirados, valores = set(ajustes.get("tirados", ())), ajustes.get("valores", {})
-    out = []
+    itens = {i["chave"]: i for i in (falta or {}).get("itens", [])}
+    juntas = {i["conta"]: i for i in itens.values() if i["chave"].endswith("|g")}
+    out, postas = [], set()
     for e in esperados:
         chave = e.get("chave_falta")
-        if chave in tirados:
+        conta = (chave or "").rpartition("|")[0]
+        junta = juntas.get(conta) if e.get("tipo") == "saida" else None
+        if junta:  # várias vezes no mês: vale a linha da lista, uma vez só
+            if junta["marcado"] and conta not in postas:
+                out.append({**e, "valor": junta["valor"], "chave_falta": junta["chave"]})
+                postas.add(conta)
+            continue
+        item = itens.get(chave) if e.get("tipo") == "saida" else None
+        if item and not item["marcado"] or not item and chave in tirados:
             continue
         out.append({**e, "valor": valores[chave]} if chave in valores else e)
     return out

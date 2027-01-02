@@ -630,8 +630,34 @@ class Banco {
     );
   }
 
-  Future<void> definirAjustesFalta(int ano, int mes, Set<String> tirados, Map<String, double> valores) => definirConfig(
-      'falta_$ano-${mes.toString().padLeft(2, '0')}', jsonEncode({'tirados': tirados.toList(), 'valores': valores}));
+  String _chaveFalta(int ano, int mes) => 'falta_$ano-${mes.toString().padLeft(2, '0')}';
+
+  /// Do que falta pagar: o que a pessoa marcou neste mês e o que o app lembra de meses anteriores.
+  Future<(Set<String>, Map<String, bool>)> marcasFalta(int ano, int mes) async {
+    final j = jsonDecode(await config(_chaveFalta(ano, mes)) ?? '{}') as Map;
+    final lembra = jsonDecode(await config('falta_lembra') ?? '{}') as Map;
+    return (
+      {...(j['marcados'] as List? ?? const []).cast<String>()},
+      {for (final e in lembra.entries) e.key as String: e.value == true}
+    );
+  }
+
+  Future<void> definirAjustesFalta(int ano, int mes, Set<String> tirados, Map<String, double> valores,
+      {Set<String>? marcados}) async {
+    marcados ??= (await marcasFalta(ano, mes)).$1;
+    await definirConfig(_chaveFalta(ano, mes),
+        jsonEncode({'tirados': tirados.toList(), 'valores': valores, 'marcados': marcados.toList()}));
+  }
+
+  /// Marcar ou desmarcar uma linha do que falta. Conta que se repete: o app lembra nos outros meses.
+  Future<void> marcarFalta(int ano, int mes, String chave, String? conta, bool marcado) async {
+    final (tirados, valores) = await ajustesFalta(ano, mes);
+    final (marcados, lembra) = await marcasFalta(ano, mes);
+    (marcado ? tirados : marcados).remove(chave);
+    (marcado ? marcados : tirados).add(chave);
+    await definirAjustesFalta(ano, mes, tirados, valores, marcados: marcados);
+    if (conta != null) await definirConfig('falta_lembra', jsonEncode({...lembra, conta: marcado}));
+  }
 
   // ---------------------------------------------------------------- previstos (calendário)
   /// Entradas e saídas que a pessoa pôs no calendário para dias que ainda não chegaram.

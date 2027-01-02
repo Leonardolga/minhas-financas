@@ -68,3 +68,12 @@ def test_versao_mexida_e_recusada(tmp_path, monkeypatch, chave, ataque):
     assert situacao == "erro"
     assert (tmp_path / "app.py").read_bytes() == b"velho"
     assert not (tmp_path / "extra.py").exists()
+
+
+def test_token_antigo_e_apagado(tmp_path, monkeypatch):
+    import json
+    arq = tmp_path / "config.json"
+    arq.write_text(json.dumps({"github_token": "github_pat_exemplo", "manter": 3}))
+    monkeypatch.setattr(A, "ARQ_CONFIG", arq)
+    A.apagar_token()
+    assert json.loads(arq.read_text()) == {"manter": 3}

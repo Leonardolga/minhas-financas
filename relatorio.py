@@ -214,3 +214,34 @@ def gerar(d):
                 pdf.cell(0, 4, _t(texto), new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output())
+
+
+def planilha(lancamentos):
+    """Os lançamentos num .xlsx (saídas negativas)."""
+    import io
+    from datetime import date
+
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Lançamentos"
+    ws.append(["Data", "Descrição", "Categoria", "Tipo", "Valor"])
+    for c in ws[1]:
+        c.font = Font(bold=True)
+    for l in lancamentos:
+        d = l["data"] if isinstance(l["data"], date) else date.fromisoformat(str(l["data"])[:10])
+        saida = l["tipo"] == "saida"
+        ws.append([d, l["descricao"], l["categoria"], "Saída" if saida else "Entrada",
+                   -float(l["valor"]) if saida else float(l["valor"])])
+        linha = ws[ws.max_row]
+        linha[0].number_format = "DD/MM/YYYY"
+        linha[1].data_type = linha[2].data_type = "s"  # texto que começa com "=" não vira fórmula
+        linha[4].number_format = "#,##0.00"
+    for letra, largura in zip("ABCDE", (12, 48, 24, 10, 14)):
+        ws.column_dimensions[letra].width = largura
+    ws.freeze_panes = "A2"
+    saida_ = io.BytesIO()
+    wb.save(saida_)
+    return saida_.getvalue()

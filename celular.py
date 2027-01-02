@@ -107,3 +107,15 @@ def qr_svg(texto):
     buf = io.BytesIO()
     segno.make(texto, error="m").save(buf, kind="svg", scale=6, border=2, dark="#000", light="#fff")
     return buf.getvalue().decode()
+
+
+def e_local(ip, cabecalhos):
+    """Só o navegador do próprio PC entra sem código. O Streamlit dá ip None para 127.0.0.1, mas quem repassa
+    a conexão (Tailscale, túnel) também chega por lá: aí o endereço pedido ou o repasse entregam."""
+    if ip is not None:
+        return False
+    nomes = {k.lower(): v for k, v in cabecalhos.items()}
+    if "x-forwarded-for" in nomes:
+        return False
+    host = nomes.get("host", "localhost").rsplit(":", 1)[0] if "]" not in nomes.get("host", "") else "[::1]"
+    return host in ("localhost", "127.0.0.1", "[::1]", "")

@@ -1107,3 +1107,14 @@ def html_grade(dias, hoje=None, escolhido=None, projetado=False):
   .cal-dia {{min-height:68px; padding:2px 1px; text-align:center;}}
 }}
 </style>{legenda}<div class="cal-grade">{cab}{"".join(celulas)}</div>"""
+
+
+def vai_faltar(cal):
+    """(primeiro dia negativo, pior dia, quanto) daqui para a frente, ou None. Só com o saldo do banco."""
+    if cal["modo"] != "conta":
+        return None
+    ruins = [d for d in cal["dias"] if d["projetado"] and d["saldo"] < 0]
+    if not ruins:
+        return None
+    pior = min(ruins, key=lambda d: d["saldo"])
+    return ruins[0]["dia"], pior["dia"], pior["saldo"]

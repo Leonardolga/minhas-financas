@@ -146,3 +146,54 @@ def test_fechamento_conta_as_contas_cadastradas_e_diz_o_que_ainda_pode_sair(b):
                               contas=cp.do_fechamento(b, 2027, 1))
     assert r["previsto"] == sem["previsto"] + 300
     assert r["falta"] >= 1300
+
+
+def test_valor_ou_data_estranhos_pedem_confirmacao():
+    from datetime import date
+
+    import db
+    hoje = date(2027, 1, 2)
+    assert db.valor_estranho(150.0, date(2027, 1, 5), hoje) is None
+    assert db.valor_estranho(999_999.99, date(2029, 1, 1), hoje) is None
+    assert "valor" in db.valor_estranho(1_000_000.0, hoje, hoje)
+    assert "data" in db.valor_estranho(10.0, date(2199, 1, 1), hoje)
+    assert "data" in db.valor_estranho(10.0, date(1900, 1, 1), hoje)
+
+
+def test_avisa_quando_o_previsto_fica_negativo():
+    from datetime import date
+
+    import calendario
+    dia = lambda n, saldo, projetado: {"dia": date(2027, 1, n), "saldo": saldo, "projetado": projetado}
+    cal = {"modo": "conta", "dias": [dia(1, -5, False), dia(2, 100, False), dia(10, -20, True), dia(15, -80, True),
+                                     dia(20, 500, True)]}
+    assert calendario.vai_faltar(cal) == (date(2027, 1, 10), date(2027, 1, 15), -80)
+    assert calendario.vai_faltar({**cal, "modo": "sobra"}) is None  # sem o saldo do banco não dá para afirmar
+    assert calendario.vai_faltar({"modo": "conta", "dias": [dia(3, 10, True)]}) is None
+
+
+def test_exporta_lancamentos_para_excel():
+    import io
+    from datetime import date
+
+    import openpyxl
+
+    import relatorio
+    dados = relatorio.planilha([
+        {"data": date(2027, 1, 5), "descricao": "=1+1", "categoria": "Mercado", "tipo": "saida", "valor": 12.5},
+        {"data": "2027-01-06", "descricao": "Salário", "categoria": "Salário", "tipo": "entrada", "valor": 100}])
+    linhas = [[c.value for c in l] for l in openpyxl.load_workbook(io.BytesIO(dados)).active.iter_rows()]
+    assert linhas[0] == ["Data", "Descrição", "Categoria", "Tipo", "Valor"]
+    assert linhas[1][1:] == ["=1+1", "Mercado", "Saída", -12.5]
+    assert linhas[2][4] == 100
+
+
+def test_so_o_proprio_computador_entra_sem_codigo():
+    import celular
+    assert celular.e_local(None, {"Host": "localhost:8501"})
+    assert celular.e_local(None, {"Host": "127.0.0.1:8501"})
+    assert celular.e_local(None, {})
+    assert not celular.e_local("192.168.0.9", {"Host": "192.168.0.2:8501"})
+    # o Tailscale repassa por 127.0.0.1, mas diz quem é
+    assert not celular.e_local(None, {"Host": "pc.tail1234.ts.net", "X-Forwarded-For": "100.64.0.1"})
+    assert not celular.e_local(None, {"Host": "pc.tail1234.ts.net"})

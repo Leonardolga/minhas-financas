@@ -59,6 +59,7 @@ import importador
 import insights
 import orcamento
 import perfis
+import relatorio
 import repetidos
 import visual
 from db import Banco, maiuscula
@@ -614,7 +615,7 @@ def formulario_lancamento(prefixo, inicial=None, criar=None):
                               lambda cid, nome, _: st.session_state.update({f"{prefixo}_cat_nova": cid}))
     elif st.button(CRIAR_CATEGORIA, key=f"{prefixo}_criar_cat"):
         criar(tipo)
-    with st.form(f"{prefixo}_form", clear_on_submit=not inicial):
+    with st.form(f"{prefixo}_form"):
         c1, c2 = st.columns(2)
         data_ = c1.date_input("Data", value=inicial.get("data", date.today()),
                               format="DD/MM/YYYY")
@@ -651,6 +652,8 @@ def formulario_lancamento(prefixo, inicial=None, criar=None):
                                    value=inicial.get("pessoa") or "")
         enviado = st.form_submit_button("Salvar", type="primary")
     if enviado:
+        if not confirmado(prefixo, valor, data_):
+            return None
         if not inicial:
             st.session_state.pop(chave_cat, None)  # o formulário volta ao começo
         dados = {"data_": data_, "descricao": descricao, "valor": valor,
@@ -659,6 +662,17 @@ def formulario_lancamento(prefixo, inicial=None, criar=None):
             dados["pessoa"] = pessoa
         return dados
     return None
+
+
+def confirmado(chave, valor, data_):
+    """Valor ou data fora do comum só passam no segundo clique, com os mesmos números."""
+    estranho = db.valor_estranho(valor, data_)
+    if estranho and st.session_state.get(f"_confirmar_{chave}") != (valor, data_):
+        st.session_state[f"_confirmar_{chave}"] = (valor, data_)
+        st.warning(f"⚠️ {estranho} Confira e, se estiver certo, clique de novo para confirmar.")
+        return False
+    st.session_state.pop(f"_confirmar_{chave}", None)
+    return True
 
 
 def pedir_categoria(tipo, ao_criar):
@@ -920,7 +934,11 @@ def pagina_lancamentos():
     sai = sum(l["valor"] for l in contam if l["tipo"] == "saida")
     reais = lambda v: brl(v).replace("$", "\\$")
     with st.container(border=True):
-        c1, c2 = st.columns([3.4, 1.2], vertical_alignment="center")
+        c1, c2, c3 = st.columns([3.4, 1.2, 0.7], vertical_alignment="center")
+        c3.download_button("📤 Excel", relatorio.planilha(lancs), type="tertiary", on_click="ignore",
+                           file_name=f"lancamentos-{ano}{f'-{mes:02d}' if mes else ''}.xlsx",
+                           help="Baixa o que está na lista, já com os filtros.",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         c1.markdown(f"Entradas :blue[**{reais(ent)}**] &nbsp;·&nbsp; Saídas :orange[**{reais(sai)}**] &nbsp;·&nbsp; "
                     f"Saldo **{reais(ent - sai)}** &nbsp;·&nbsp; {len(lancs)} lançamentos")
         if em_outras and c2.button(f"🔸 {len(em_outras)} em Outras · Categorizar", type="tertiary"):
@@ -2635,6 +2653,29 @@ def buscar_saldos_guardados(b):
     b.definir_config("saldos_guardados_lidos", "1")
 
 
+def calendario_do_mes(b, lancs, contas, conta, ano, mes, hoje):
+    """Os dias do mês com o que já aconteceu e o previsto. Devolve (calendário, previstos)."""
+    previstos = b.listar_previstos(conta) + contas_no_calendario(b, ano, mes)
+    ajustes, muda = b.ajustes_falta(ano, mes), contas_pagar.mudancas(b)
+    esperados = calendario.ajustar_esperados(
+        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas(), mudancas=muda), ajustes,
+        calendario.falta_pagar(lancs, ano, mes, hoje, b.categorias_fixas(), previstos, ajustes, muda))
+    cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
+    return cal, previstos
+
+
+def aviso_vai_faltar(b, lancs):
+    """No Início: o saldo previsto fica negativo antes do fim do mês?"""
+    hoje = date.today()
+    cal, _ = calendario_do_mes(b, lancs, b.listar_contas(), None, hoje.year, hoje.month, hoje)
+    falta = calendario.vai_faltar(cal)
+    if falta:
+        primeiro, pior, quanto = falta
+        st.warning(f"Pelo previsto, o saldo fica negativo a partir do dia **{primeiro:%d/%m}** e chega a "
+                   f"**{brl(quanto)}** no dia {pior:%d/%m}. Veja os dias no **📅 Calendário**."
+                   .replace("$", "\\$"), icon="⚠️")
+
+
 def pagina_calendario():
     b = banco()
     cabecalho("calendario", "Calendário")
@@ -2654,12 +2695,7 @@ def pagina_calendario():
     escolhido_a, escolhido_m = ano, mes
     if futuro:  # o mês que ainda não chegou é mostrado pela projeção, partindo de como o mês de hoje fecha
         ano, mes = hoje.year, hoje.month
-    previstos = b.listar_previstos(conta) + contas_no_calendario(b, ano, mes)
-    ajustes, muda = b.ajustes_falta(ano, mes), contas_pagar.mudancas(b)
-    esperados = calendario.ajustar_esperados(
-        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas(), mudancas=muda), ajustes,
-        calendario.falta_pagar(lancs, ano, mes, hoje, b.categorias_fixas(), previstos, ajustes, muda))
-    cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
+    cal, previstos = calendario_do_mes(b, lancs, contas, conta, ano, mes, hoje)
     prox_a, prox_m = insights.somar_meses(ano, mes, 1)
     nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
     inicio = cal["saldo_previsto_fim"]
@@ -3511,6 +3547,7 @@ def pagina_resumo():
                   help="Transferências para a poupança neste mês.")
     faixa_saldo(b, lancs, ano, mes)
     if (ano, mes) == (date.today().year, date.today().month) and not conta_filtro():
+        aviso_vai_faltar(b, lancs)
         quadro_contas_a_vencer(b, limite=3, onde="ini")
     if not atual["tem_dados"]:
         st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano} ainda.")
@@ -4625,22 +4662,32 @@ def importar_faturas():
                     pasta = perfil_atual().extratos
                     for (k, n), cat in respostas.items():
                         b.aprender_regra(lidas[k][2].itens[n].descricao, id_saida[cat])
+                    falharam = []
                     for k, (nome, conteudo, fat) in enumerate(lidas):
                         if k in ignorar:
                             continue
-                        destino = importador.arquivar(nome, conteudo, f"{fat.banco} Cartão {fat.cartao}",
-                                                      fat.vencimento.year, fat.vencimento.month, pasta, chave_atual())
-                        juntar = anotados.get(k, {})
-                        escolhidas = [id_saida.get(respostas.get((k, n))) or juntar.get(n, {}).get("categoria_id")
-                                      for n in range(len(fat.itens))]
-                        b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP), categorias=escolhidas,
-                                        substituir=trocar.get(k, ()))
-                        for m in juntar.values():  # fica só a compra da fatura
-                            b.excluir_lancamento(m["id"])
+                        try:
+                            destino = importador.arquivar(nome, conteudo, f"{fat.banco} Cartão {fat.cartao}",
+                                                          fat.vencimento.year, fat.vencimento.month, pasta, chave_atual())
+                            juntar = anotados.get(k, {})
+                            escolhidas = [id_saida.get(respostas.get((k, n))) or juntar.get(n, {}).get("categoria_id")
+                                          for n in range(len(fat.itens))]
+                            b.salvar_fatura(fat, destino.relative_to(perfis.PASTA_APP), categorias=escolhidas,
+                                            substituir=trocar.get(k, ()))
+                            for m in juntar.values():  # fica só a compra da fatura
+                                b.excluir_lancamento(m["id"])
+                        except Exception as e:
+                            falharam.append(f"{digitado(nome)} ({e})")
+                            ignorar.add(k)
+                    if falharam:
+                        st.error("Não consegui importar: " + "; ".join(falharam) + ". As outras entraram; "
+                                 "escolha de novo só essas.", icon="⚠️")
                     mudar_iguais({(lidas[k][2].itens[n].descricao, "saida",
                                    id_saida["Outras despesas"],
                                    id_saida[cat]) for (k, n), cat in respostas.items()})
                 lidas = [x for k, x in enumerate(lidas) if k not in ignorar]
+                if not lidas:
+                    st.stop()
                 ultima = max(fat.vencimento for _, _, fat in lidas)
                 definir_periodo(ultima.year, ultima.month)
                 st.success(f"**{len(lidas)} fatura(s) importada(s).** Nos totais, cada fatura entra no mês em que vence. "
@@ -6002,16 +6049,6 @@ def secao_atualizacoes():
             st.info(msg)
         else:
             st.error(msg)
-    with st.expander("🔑 Acesso ao repositório (só se ele for privado)"):
-        st.markdown("Se o repositório do GitHub for **privado**, cada computador precisa de um token "
-                    "de leitura. Crie em GitHub > Settings > Developer settings > Fine-grained tokens, "
-                    "escolhendo só este repositório e a permissão **Contents: Read-only**.")
-        with st.form("token_github"):
-            token = st.text_input("Token do GitHub", type="password",
-                                  placeholder="já configurado" if cfg["token"] else "github_pat_...")
-            if st.form_submit_button("Salvar token") and token.strip():
-                atualizar.salvar_token(token)
-                st.success("Token salvo neste computador (em config.json, que nunca vai para o GitHub).")
 
 
 def aviso_recuperacao():
@@ -6028,7 +6065,7 @@ def aviso_recuperacao():
 
 
 def e_o_proprio_pc():
-    return st.context.ip_address is None  # o Streamlit dá None para 127.0.0.1
+    return celular.e_local(st.context.ip_address, dict(st.context.headers))
 
 
 def porta_celular():
@@ -6103,6 +6140,8 @@ def pagina_celular():
     if not celular.tem_codigo(cfg):
         return
 
+    st.caption("⚠️ Ligue só na rede da sua casa. A conexão com o celular não é criptografada: em Wi-Fi de hotel, "
+               "trabalho ou lugar público, outra pessoa na mesma rede poderia ler o que passa.")
     ligado = st.toggle("Permitir abrir pelo celular (Wi-Fi de casa)", value=celular.ligado(cfg))
     if ligado != celular.ligado(cfg):
         cfg["celular_ligado"] = ligado

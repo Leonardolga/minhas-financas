@@ -46,17 +46,18 @@ def ler_config():
         cfg = json.loads(ARQ_CONFIG.read_text(encoding="utf-8"))
     except Exception:
         cfg = {}
-    return {"repo": cfg.get("github_repo") or REPO_PADRAO, "token": (cfg.get("github_token") or "").strip(),
+    return {"repo": cfg.get("github_repo") or REPO_PADRAO, "token": "",
             "ativa": cfg.get("atualizacao_automatica", True)}
 
 
-def salvar_token(token):
+def apagar_token():
+    """O repositório é público: o token que versões antigas guardavam em texto puro não serve mais para nada."""
     try:
         cfg = json.loads(ARQ_CONFIG.read_text(encoding="utf-8"))
+        if cfg.pop("github_token", None) is not None:
+            ARQ_CONFIG.write_text(json.dumps(cfg, indent=1, ensure_ascii=False), encoding="utf-8")
     except Exception:
-        cfg = {}
-    cfg["github_token"] = token.strip()
-    ARQ_CONFIG.write_text(json.dumps(cfg, indent=1, ensure_ascii=False), encoding="utf-8")
+        pass
 
 
 def versao_local():
@@ -201,6 +202,7 @@ def baixar_mudados(cfg, destino: Path):
 
 def atualizar(forcar=False):
     """Devolve (situação, mensagem). situação: 'atualizado', 'em_dia', 'desligado' ou 'erro'."""
+    apagar_token()
     cfg = ler_config()
     if not cfg["ativa"] and not forcar:
         return "desligado", "Atualização automática desligada em config.json."
@@ -224,8 +226,7 @@ def atualizar(forcar=False):
         return "atualizado", msg
     except urllib.error.HTTPError as e:
         if e.code in (401, 403, 404):
-            msg = ("Sem acesso ao repositório do GitHub. Se ele for privado, coloque um token de leitura "
-                   "na página Backup > Atualizações.")
+            msg = "Sem acesso ao repositório do GitHub agora. Tente de novo mais tarde."
         else:
             msg = f"GitHub respondeu erro {e.code}."
     except Exception as e:  # sem internet, tempo esgotado, zip inválido...

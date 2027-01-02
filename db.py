@@ -2186,3 +2186,16 @@ class Banco:
         entradas = sum(l["valor"] for l in lanc if l["tipo"] == "entrada")
         saidas = sum(l["valor"] for l in lanc if l["tipo"] == "saida")
         return {"entradas": entradas, "saidas": saidas, "saldo": entradas - saidas}
+
+
+LIMITE_VALOR = 1_000_000.0
+
+
+def valor_estranho(valor, data_, hoje=None):
+    """Valor ou data que quase sempre são erro de digitação: quem lança precisa confirmar. None se está normal."""
+    hoje = hoje or date.today()
+    if abs(valor) >= LIMITE_VALOR:
+        return "O valor passa de um milhão."
+    if data_.year < 2000 or data_.year > hoje.year + 5:
+        return f"A data é do ano {data_.year}."
+    return None

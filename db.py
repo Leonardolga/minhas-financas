@@ -146,6 +146,23 @@ def sem_tipo(padrao):
     return padrao.split("|", 1)[-1]
 
 
+# dinheiro é guardado em centavos inteiros (coluna <nome>_centavos); <nome> continua legível, em reais
+DINHEIRO = {"lancamentos": ("valor",), "faturas": ("total_fatura", "total_lancamentos"), "fatura_itens": ("valor",),
+            "previstos": ("valor",), "calculadora": ("valor",), "metas": ("alvo", "inicial"), "contas": ("saldo",),
+            "orcamento": ("valor",), "orcamento_historico": ("valor_anterior", "valor_novo")}
+
+
+def centavos(valor):
+    return None if valor is None else int(round(float(valor) * 100))
+
+
+def em_centavos(tabela, colunas):
+    """Troca, no que vai ser gravado, cada valor em reais pela coluna em centavos."""
+    dinheiro = DINHEIRO.get(tabela, ())
+    return {(k + "_centavos" if k in dinheiro else k): (centavos(v) if k in dinheiro else v)
+            for k, v in colunas.items()}
+
+
 class Banco:
     def __init__(self, caminho=DB_PADRAO, chave=None):
         """chave: com ela, o banco fica só cifrado no disco (financas.db.cripto) e é aberto na memória."""
@@ -367,7 +384,54 @@ class Banco:
                 if "fixa" not in [r[1] for r in con.execute("PRAGMA table_info(lancamentos)")]:
                     con.execute("ALTER TABLE lancamentos ADD COLUMN fixa INTEGER")
                 con.execute("PRAGMA user_version = 22")
+            if con.execute("PRAGMA user_version").fetchone()[0] < 23:
+                self._migrar_v23(con)
             self._sincronizar_comunidade(con)
+
+    def _migrar_v23(self, con):
+        """Passa o dinheiro de REAL para centavos inteiros. Antes guarda uma cópia do banco como estava; ou muda
+        tudo ou não muda nada."""
+        con.commit()
+        if any(con.execute(f"SELECT 1 FROM {t} LIMIT 1").fetchone() for t in DINHEIRO):
+            self._copiar_antes(con, "antes-dos-centavos")
+        con.execute("BEGIN IMMEDIATE")
+        # a mudança de formato não é uma alteração da pessoa: a sincronização não pode achar que tudo mudou agora
+        marcas = con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alteracoes'").fetchone()
+        if marcas:
+            con.execute("CREATE TEMP TABLE marcas_antes AS SELECT * FROM alteracoes")
+        for tabela, colunas in DINHEIRO.items():
+            feitas = {r[1] for r in con.execute(f"PRAGMA table_xinfo({tabela})")}
+            for c in colunas:
+                novo = f"{c}_centavos"
+                if novo in feitas:
+                    continue
+                regra = f" CHECK ({novo} > 0)" if tabela == "lancamentos" else \
+                    f" CHECK ({novo} >= 0)" if tabela == "orcamento" else ""
+                con.execute(f"ALTER TABLE {tabela} ADD COLUMN {novo} INTEGER{regra}")
+                valor = f"CAST(ROUND({c} * 100) AS INTEGER)"
+                con.execute(f"UPDATE {tabela} SET {novo} = " +
+                            (f"MAX({valor}, 1)" if tabela == "lancamentos" else valor))
+                con.execute(f"ALTER TABLE {tabela} DROP COLUMN {c}")
+                con.execute(f"ALTER TABLE {tabela} ADD COLUMN {c} REAL GENERATED ALWAYS AS ({novo} / 100.0) VIRTUAL")
+        if marcas:
+            con.execute("DELETE FROM alteracoes")
+            con.execute("INSERT INTO alteracoes SELECT * FROM marcas_antes")
+            con.execute("DROP TABLE marcas_antes")
+        con.execute("PRAGMA user_version = 23")
+        con.commit()
+
+    def _copiar_antes(self, con, nome):
+        """Cópia do banco ao lado dele, cifrada se o perfil tem senha."""
+        destino = self.caminho.with_name(f"{self.caminho.stem}-{nome}.db")
+        if self.chave:
+            import cofre
+            cofre.gravar(destino, con.serialize(), self.chave)
+        else:
+            copia = sqlite3.connect(destino)
+            try:
+                con.backup(copia)
+            finally:
+                copia.close()
 
     def _migrar_v17(self, con):
         """Nomes de categoria começam com letra maiúscula ('cabeleireiro' → 'Cabeleireiro')."""
@@ -446,8 +510,8 @@ class Banco:
             raise ValueError("Dê um nome para a meta.")
         if not alvo or alvo <= 0:
             raise ValueError("O valor da meta precisa ser maior que zero.")
-        valores = (nome, round(float(alvo), 2), prazo.isoformat() if prazo else None,
-                   round(float(inicial or 0), 2), 1 if usar_poupanca else 0,
+        valores = (nome, centavos(alvo), prazo.isoformat() if prazo else None,
+                   centavos(inicial or 0), 1 if usar_poupanca else 0,
                    max(0.0, min(100.0, round(float(100 if parte is None else parte), 1))))
         from importador import normalizar_texto
         with self._conexao() as con:
@@ -458,10 +522,10 @@ class Banco:
                 if outra != meta_id and normalizar_texto(dele) == normalizar_texto(nome):
                     raise ValueError(f"A meta '{dele}' já existe. Escolha outro nome.")
             if meta_id:
-                con.execute("UPDATE metas SET nome=?, alvo=?, prazo=?, inicial=?, usar_poupanca=?, parte=? WHERE id=?",
+                con.execute("UPDATE metas SET nome=?, alvo_centavos=?, prazo=?, inicial_centavos=?, usar_poupanca=?, parte=? WHERE id=?",
                             valores + (meta_id,))
                 return meta_id
-            return con.execute("INSERT INTO metas (nome, alvo, prazo, inicial, usar_poupanca, parte, criada)"
+            return con.execute("INSERT INTO metas (nome, alvo_centavos, prazo, inicial_centavos, usar_poupanca, parte, criada)"
                                " VALUES (?, ?, ?, ?, ?, ?, ?)", valores + (date.today().isoformat(),)).lastrowid
 
     def excluir_meta(self, meta_id):
@@ -491,13 +555,13 @@ class Banco:
             grupo = grupo if grupo in self.GRUPOS_DESTINO else self.GRUPOS_DESTINO[0]
         else:
             grupo = None
-        valores = (tipo, nome, round(float(valor), 2), int(dia) if dia else None, grupo)
+        valores = (tipo, nome, centavos(valor), int(dia) if dia else None, grupo)
         with self._conexao() as con:
             if item_id:
-                con.execute("UPDATE calculadora SET tipo=?, nome=?, valor=?, dia=?, grupo=? WHERE id=?",
+                con.execute("UPDATE calculadora SET tipo=?, nome=?, valor_centavos=?, dia=?, grupo=? WHERE id=?",
                             valores + (item_id,))
                 return item_id
-            return con.execute("INSERT INTO calculadora (tipo, nome, valor, dia, grupo, criado)"
+            return con.execute("INSERT INTO calculadora (tipo, nome, valor_centavos, dia, grupo, criado)"
                                " VALUES (?, ?, ?, ?, ?, ?)",
                                valores + (date.today().isoformat(),)).lastrowid
 
@@ -523,13 +587,13 @@ class Banco:
             raise ValueError("O valor precisa ser maior que zero.")
         if tipo not in TIPOS:
             raise ValueError("Tipo inválido.")
-        valores = (data_.isoformat(), descricao, round(float(valor), 2), tipo, categoria or "", conta_id)
+        valores = (data_.isoformat(), descricao, centavos(valor), tipo, categoria or "", conta_id)
         with self._conexao() as con:
             if previsto_id:
-                con.execute("UPDATE previstos SET data=?, descricao=?, valor=?, tipo=?, categoria=?, conta_id=?"
+                con.execute("UPDATE previstos SET data=?, descricao=?, valor_centavos=?, tipo=?, categoria=?, conta_id=?"
                             " WHERE id=?", valores + (previsto_id,))
                 return previsto_id
-            return con.execute("INSERT INTO previstos (data, descricao, valor, tipo, categoria, conta_id)"
+            return con.execute("INSERT INTO previstos (data, descricao, valor_centavos, tipo, categoria, conta_id)"
                                " VALUES (?, ?, ?, ?, ?, ?)", valores).lastrowid
 
     def excluir_previsto(self, previsto_id):
@@ -632,17 +696,17 @@ class Banco:
             if numero:
                 con.execute("UPDATE contas SET numero = ? WHERE id = ? AND numero = ''", (numero.strip(), conta_id))
             if saldo is not None and saldo_data:
-                con.execute("UPDATE contas SET saldo = ?, saldo_data = ? WHERE id = ?"
+                con.execute("UPDATE contas SET saldo_centavos = ?, saldo_data = ? WHERE id = ?"
                             " AND (saldo_data IS NULL OR saldo_data <= ?)",
-                            (round(saldo, 2), saldo_data, conta_id, saldo_data))
+                            (centavos(saldo), saldo_data, conta_id, saldo_data))
 
     def definir_saldo_conta(self, conta_id, saldo, saldo_data):
         """Saldo informado à mão (ex.: o que aparece hoje no app do banco). Vale mesmo se for mais antigo
         que o do último extrato: a pessoa está corrigindo."""
         self._guardar_saldo(conta_id, saldo, saldo_data)
         with self._conexao() as con:
-            con.execute("UPDATE contas SET saldo = ?, saldo_data = ? WHERE id = ?",
-                        (round(float(saldo), 2), saldo_data, conta_id))
+            con.execute("UPDATE contas SET saldo_centavos = ?, saldo_data = ? WHERE id = ?",
+                        (centavos(saldo), saldo_data, conta_id))
 
     def _guardar_saldo(self, conta_id, saldo, saldo_data):
         """Histórico dos saldos de cada conta, para conferir se os lançamentos fecham com o banco."""
@@ -845,11 +909,12 @@ class Banco:
                     con.execute("DELETE FROM orcamento WHERE categoria_id = ?", (cid,))
                 else:
                     con.execute(
-                        "INSERT INTO orcamento (categoria_id, valor) VALUES (?, ?)"
-                        " ON CONFLICT(categoria_id) DO UPDATE SET valor = excluded.valor", (cid, novo))
+                        "INSERT INTO orcamento (categoria_id, valor_centavos) VALUES (?, ?)"
+                        " ON CONFLICT(categoria_id) DO UPDATE SET valor_centavos = excluded.valor_centavos",
+                        (cid, centavos(novo)))
                 con.execute(
-                    "INSERT INTO orcamento_historico (categoria_id, valor_anterior, valor_novo) VALUES (?, ?, ?)",
-                    (cid, antes, novo))
+                    "INSERT INTO orcamento_historico (categoria_id, valor_anterior_centavos, valor_novo_centavos)"
+                    " VALUES (?, ?, ?)", (cid, centavos(antes), centavos(novo)))
                 mudou += 1
             con.execute(
                 "INSERT INTO config (chave, valor) VALUES ('orcamento_visto', '1')"
@@ -1188,10 +1253,11 @@ class Banco:
                     anteriores.setdefault((d, round(v, 2)), cid)  # outro arquivo escreve o nome de outro jeito
                 con.execute("DELETE FROM faturas WHERE id = ?", (velha,))
             cur = con.execute(
-                "INSERT INTO faturas (banco, cartao, vencimento, emissao, total_fatura, total_lancamentos, arquivo)"
+                "INSERT INTO faturas (banco, cartao, vencimento, emissao, total_fatura_centavos,"
+                " total_lancamentos_centavos, arquivo)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (fatura.banco, fatura.cartao, fatura.vencimento.isoformat(), fatura.emissao.isoformat(),
-                 fatura.total_fatura, fatura.total_lancamentos, str(arquivo) if arquivo else None),
+                 centavos(fatura.total_fatura), centavos(fatura.total_lancamentos), str(arquivo) if arquivo else None),
             )
             fid = cur.lastrowid
             for n, item in enumerate(fatura.itens):
@@ -1203,9 +1269,10 @@ class Banco:
                 if cid is None:
                     cid = self._sugerir(con, item.descricao, "saida", ignorar_internos=True)
                 con.execute(
-                    "INSERT INTO fatura_itens (fatura_id, data, descricao, parcela, valor, internacional, categoria_id)"
+                    "INSERT INTO fatura_itens (fatura_id, data, descricao, parcela, valor_centavos, internacional,"
+                    " categoria_id)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (fid, item.data.isoformat(), item.descricao, item.parcela, item.valor,
+                    (fid, item.data.isoformat(), item.descricao, item.parcela, centavos(item.valor),
                      int(item.internacional), cid),
                 )
             return fid, bool(trocadas)
@@ -1215,7 +1282,7 @@ class Banco:
         with self._conexao() as con:
             linhas = con.execute(
                 "SELECT f.id, f.banco, f.cartao, f.vencimento, f.total_lancamentos AS total,"
-                " ROUND(COALESCE(SUM(i.valor), 0), 2) AS soma FROM faturas f"
+                " COALESCE(SUM(i.valor_centavos), 0) / 100.0 AS soma FROM faturas f"
                 " LEFT JOIN fatura_itens i ON i.fatura_id = f.id GROUP BY f.id ORDER BY f.vencimento").fetchall()
         return [dict(r) for r in linhas
                 if abs(r["total"] - r["soma"]) > 0.01 and (ids is None or r["id"] in ids)]
@@ -1552,9 +1619,9 @@ class Banco:
             from importador import classificar_forma
             forma, pessoa = classificar_forma(descricao)
             cur = con.execute(
-                "INSERT INTO lancamentos (data, descricao, valor, tipo, categoria_id, origem, forma, pessoa, conta_id)"
+                "INSERT INTO lancamentos (data, descricao, valor_centavos, tipo, categoria_id, origem, forma, pessoa, conta_id)"
                 " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (data_.isoformat(), descricao.strip(), round(valor, 2), tipo, categoria_id, origem,
+                (data_.isoformat(), descricao.strip(), centavos(valor), tipo, categoria_id, origem,
                  forma, pessoa, conta_id),
             )
             if fixa is not None:
@@ -1623,9 +1690,9 @@ class Banco:
                 pessoa = it.get("pessoa", pessoa) or None
                 cur = con.execute(
                     "INSERT OR IGNORE INTO lancamentos"
-                    " (data, descricao, valor, tipo, categoria_id, origem, chave_importacao, forma, pessoa, conta_id)"
+                    " (data, descricao, valor_centavos, tipo, categoria_id, origem, chave_importacao, forma, pessoa, conta_id)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (it["data_"].isoformat(), it["descricao"].strip(), round(it["valor"], 2),
+                    (it["data_"].isoformat(), it["descricao"].strip(), centavos(it["valor"]),
                      it["tipo"], it["categoria_id"], origem, it["chave"], forma, pessoa, conta_id),
                 )
                 novos += cur.rowcount
@@ -1804,9 +1871,9 @@ class Banco:
             if conta_id is not False:  # False = não mexe; None = sem conta
                 con.execute("UPDATE lancamentos SET conta_id = ? WHERE id = ?", (conta_id, lancamento_id))
             con.execute(
-                "UPDATE lancamentos SET data=?, descricao=?, valor=?, tipo=?, categoria_id=?"
+                "UPDATE lancamentos SET data=?, descricao=?, valor_centavos=?, tipo=?, categoria_id=?"
                 " WHERE id=?",
-                (data_.isoformat(), descricao.strip(), round(valor, 2), tipo, categoria_id, lancamento_id),
+                (data_.isoformat(), descricao.strip(), centavos(valor), tipo, categoria_id, lancamento_id),
             )
             if fixa != "manter":
                 con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (fixa, lancamento_id))

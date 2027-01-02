@@ -14,6 +14,7 @@ from pathlib import Path
 
 import levar_celular
 import repetidos
+from db import centavos, em_centavos
 from importador import chave_importacao, normalizar
 
 VERSAO_ARQUIVO = 100  # alto de propósito: o "Restaurar" do celular recusa este arquivo
@@ -386,6 +387,7 @@ def _aplicar(con, antes, linhas, depois):
         return con.execute("SELECT id FROM contas WHERE nome = ?", (nome,)).fetchone()[0]
 
     def gravar(tabela, sql, c, colunas):
+        colunas = em_centavos(sql, colunas)
         linha = linhas[tabela].get(c)
         if linha is None:
             cur = con.execute(f"INSERT INTO {sql} ({', '.join(colunas)}) VALUES ({', '.join('?' * len(colunas))})",
@@ -408,8 +410,8 @@ def _aplicar(con, antes, linhas, depois):
                     (v["interna"], v["icone"] or None, cid))
     for c, v in mudados("contas"):
         cid = conta(json.loads(c)[0])
-        con.execute("UPDATE contas SET banco = ?, numero = ?, saldo = ?, saldo_data = ? WHERE id = ?",
-                    (v["banco"], v["numero"], v["saldo"], v["saldo_data"], cid))
+        con.execute("UPDATE contas SET banco = ?, numero = ?, saldo_centavos = ?, saldo_data = ? WHERE id = ?",
+                    (v["banco"], v["numero"], centavos(v["saldo"]), v["saldo_data"], cid))
     for c, v in mudados("regras"):
         gravar("regras", "regras", c, {"padrao": json.loads(c)[0], "categoria_id": cat(v["categoria"]),
                                        "automatica": v["automatica"]})
@@ -438,7 +440,7 @@ def _aplicar(con, antes, linhas, depois):
     # fatura nova: o que veio é o boleto (zero se paga antes); o gasto é a soma das compras
     for c, _ in mudados("faturas"):
         if c not in antes["faturas"]:
-            con.execute("UPDATE faturas SET total_lancamentos = (SELECT ROUND(COALESCE(SUM(valor), 0), 2)"
+            con.execute("UPDATE faturas SET total_lancamentos_centavos = (SELECT COALESCE(SUM(valor_centavos), 0)"
                         " FROM fatura_itens WHERE fatura_id = faturas.id) WHERE id = ?", (linhas["faturas"][c],))
 
     for c, v in novos:
@@ -468,8 +470,8 @@ def _aplicar(con, antes, linhas, depois):
                                              "tipo": v["tipo"], "categoria": v["categoria"],
                                              "conta_id": conta(v["conta"])})
     for c, v in mudados("orcamento"):
-        con.execute("INSERT OR REPLACE INTO orcamento (categoria_id, valor) VALUES (?, ?)",
-                    (cat(json.loads(c)), v["valor"]))
+        con.execute("INSERT OR REPLACE INTO orcamento (categoria_id, valor_centavos) VALUES (?, ?)",
+                    (cat(json.loads(c)), centavos(v["valor"])))
     for c, v in mudados("metas"):
         gravar("metas", "metas", c, dict(v))
     for c, v in mudados("calculadora"):

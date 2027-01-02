@@ -246,7 +246,7 @@ def _com_saldo(b, saldo=1600.0):
                    (12, "MERCADO INVENTADO", 800, "saida", "Mercado")])
     with b._conexao() as con:
         con.execute("UPDATE lancamentos SET conta_id = ?", (conta,))
-        con.execute("UPDATE contas SET saldo = ?, saldo_data = '2027-01-10' WHERE id = ?", (saldo, conta))
+        con.execute("UPDATE contas SET saldo_centavos = CAST(ROUND(? * 100) AS INTEGER), saldo_data = '2027-01-10' WHERE id = ?", (saldo, conta))
 
 
 def _simular(b, valor, parcelas, primeira, hoje=HOJE):

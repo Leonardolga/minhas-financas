@@ -5,6 +5,7 @@ numa chave da config, pelo NOME da categoria, para sincronizar entre aparelhos:
     orcmes_AAAA-MM_d_Nome = valor "deste mês em diante"   |   orcmes_AAAA-MM_s_Nome = valor "só neste mês"
 """
 import analise
+from db import centavos
 
 PREFIXO = "orcmes_"
 
@@ -52,8 +53,8 @@ def definir(b, categoria_id, valor, mes, so_este=False):
     with b._conexao() as con:
         if primeiro and not so_este:  # o primeiro valor da categoria serve para todos os meses
             if valor:
-                con.execute("INSERT OR REPLACE INTO orcamento (categoria_id, valor) VALUES (?, ?)",
-                            (categoria_id, valor))
+                con.execute("INSERT OR REPLACE INTO orcamento (categoria_id, valor_centavos) VALUES (?, ?)",
+                            (categoria_id, centavos(valor)))
         else:
             if not so_este:
                 for m, t in mud:
@@ -61,8 +62,8 @@ def definir(b, categoria_id, valor, mes, so_este=False):
                         con.execute("DELETE FROM config WHERE chave = ?", (_chave(m, t == "s", nome),))
             con.execute("INSERT OR REPLACE INTO config (chave, valor) VALUES (?, ?)",
                         (_chave(mes, so_este, nome), str(valor)))
-        con.execute("INSERT INTO orcamento_historico (categoria_id, valor_anterior, valor_novo) VALUES (?, ?, ?)",
-                    (categoria_id, antes or None, valor or None))
+        con.execute("INSERT INTO orcamento_historico (categoria_id, valor_anterior_centavos, valor_novo_centavos)"
+                    " VALUES (?, ?, ?)", (categoria_id, centavos(antes or None), centavos(valor or None)))
         con.execute("INSERT OR REPLACE INTO config (chave, valor) VALUES ('orcamento_visto', '1')")
     return True
 

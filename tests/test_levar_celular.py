@@ -14,8 +14,8 @@ def test_arquivo_para_celular(tmp_path):
     cats = {c["nome"]: c["id"] for c in b.listar_categorias("saida")}
     b.criar_lancamento(date(2026, 12, 1), "PIX ENVIADO MARIA", 50, "saida", cats["Mercado"])
     with b._conexao() as con:
-        con.execute("INSERT INTO metas (nome, alvo, inicial, usar_poupanca, criada) VALUES ('Viagem', 1000, 100, 0, '2026-01-01')")
-        con.execute("INSERT INTO calculadora (tipo, nome, valor, criado) VALUES ('destino', 'Reserva', 200, '2026-12-01')")
+        con.execute("INSERT INTO metas (nome, alvo_centavos, inicial_centavos, usar_poupanca, criada) VALUES ('Viagem', 100000, 10000, 0, '2026-01-01')")
+        con.execute("INSERT INTO calculadora (tipo, nome, valor_centavos, criado) VALUES ('destino', 'Reserva', 20000, '2026-12-01')")
         arq = levar_celular.gerar(con, "segredo1")
     assert arq[:5] == b"MFBK1"
     d = levar_celular.decifrar(arq, "segredo1")

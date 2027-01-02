@@ -22,7 +22,7 @@ def _sinc(b, arquivo):
 
 
 def _lanc(b, dia, desc, valor):
-    _sql(b, "INSERT INTO lancamentos (data, descricao, valor, tipo, categoria_id) VALUES (?, ?, ?, 'saida', ?)",
+    _sql(b, "INSERT INTO lancamentos (data, descricao, valor_centavos, tipo, categoria_id) VALUES (?, ?, CAST(ROUND(? * 100) AS INTEGER), 'saida', ?)",
          f"2026-05-{dia:02d}", desc, valor, _cat(b, "Lazer"))
 
 
@@ -273,8 +273,8 @@ def test_a_mesma_compra_escrita_de_dois_jeitos_nao_vira_duas(tmp_path):
     pc, cel = Banco(tmp_path / "pc.db"), Banco(tmp_path / "cel.db")
 
     def importado(b, desc, chave, dia=9, valor=20):
-        _sql(b, "INSERT INTO lancamentos (data, descricao, valor, tipo, categoria_id, origem, chave_importacao)"
-                " VALUES (?, ?, ?, 'saida', ?, 'Itaú', ?)", f"2026-05-{dia:02d}", desc, valor, _cat(b, "Lazer"), chave)
+        _sql(b, "INSERT INTO lancamentos (data, descricao, valor_centavos, tipo, categoria_id, origem, chave_importacao)"
+                " VALUES (?, ?, CAST(ROUND(? * 100) AS INTEGER), 'saida', ?, 'Itaú', ?)", f"2026-05-{dia:02d}", desc, valor, _cat(b, "Lazer"), chave)
 
     importado(pc, "COMPRA DEBITO ELCSS GARAGE PARK 0905", "a")
     importado(pc, "PADARIA SOL", "b")

@@ -101,5 +101,5 @@ def test_metas_repetidas_de_antes_continuam_editaveis(tmp_path):
     b = db.Banco(tmp_path / "m.db")
     b.salvar_meta("Viagem", 100)
     with b._conexao() as con:
-        con.execute("INSERT INTO metas (nome, alvo, inicial, criada) VALUES ('Viagem', 10, 0, '2026-12-01')")
+        con.execute("INSERT INTO metas (nome, alvo_centavos, inicial_centavos, criada) VALUES ('Viagem', 1000, 0, '2026-12-01')")
     b.salvar_meta("Viagem", 300, meta_id=b.listar_metas()[0]["id"])

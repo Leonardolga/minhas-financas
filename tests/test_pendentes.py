@@ -4,7 +4,7 @@ from db import Banco
 def _lanc(b, dia, desc, valor, cat="Outras despesas"):
     with b._conexao() as con:
         cid = con.execute("SELECT id FROM categorias WHERE nome = ? AND tipo = 'saida'", (cat,)).fetchone()[0]
-        con.execute("INSERT INTO lancamentos (data, descricao, valor, tipo, categoria_id) VALUES (?, ?, ?, 'saida', ?)",
+        con.execute("INSERT INTO lancamentos (data, descricao, valor_centavos, tipo, categoria_id) VALUES (?, ?, CAST(ROUND(? * 100) AS INTEGER), 'saida', ?)",
                     (f"2026-05-{dia:02d}", desc, valor, cid))
 
 

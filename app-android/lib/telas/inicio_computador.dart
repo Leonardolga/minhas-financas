@@ -24,6 +24,7 @@ import 'dobro.dart';
 
 class DadosInicio {
   late int repetidos;
+  String? vaiFaltar;
   int jaPagou = 0; // pagamentos do extrato que combinam com contas a pagar
   int marcadas = 0, semExtrato = 0; // o que o extrato marcou e o que foi marcado e não aparece nele
   late SaldoDoMes saldo;
@@ -57,6 +58,9 @@ Future<DadosInicio> carregarInicio(Estado e) async {
   d.orcamento = await b.orcamento(e.ano, e.mes);
   d.cobrancas = await cobrancasParaConferir(b, e.ano, e.mes);
   d.contas = await cp.avisos(b, DateTime.now());
+  if (e.contaId == null && (e.ano, e.mes) == (DateTime.now().year, DateTime.now().month)) {
+    d.vaiFaltar = await avisoVaiFaltar(b);
+  }
   final tudo = await b.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: e.contaId);
   var contasBanco = await b.contas();
   if (e.contaId != null) contasBanco = contasBanco.where((c) => c.id == e.contaId).toList();
@@ -435,6 +439,7 @@ class InicioComputador extends StatelessWidget {
     final avisosDoTopo = <Widget>[
       if (d.marcadas + d.semExtrato > 0)
         AvisoTopo(textoPagamentos(d.marcadas, d.semExtrato), 'Ver', () => janelaPagamentos(context, e), baixo: curta),
+      if (d.vaiFaltar != null) aviso('⚠️ ${d.vaiFaltar}', 'Ver no calendário', 'calendario'),
       if (d.jaPagou > 0) AvisoTopo(combinam, 'Conferir', () => janelaJaPagou(context, e), baixo: curta),
       if (d.repetidos > 0)
         AvisoTopo('🧹 ${qtd(d.repetidos, 'lançamento')} ${d.repetidos == 1 ? 'parece repetido' : 'parecem repetidos'}.',
@@ -452,6 +457,7 @@ class InicioComputador extends StatelessWidget {
             AvisoTopo(
                 '⚠️ ${avisosDoTopo.length} coisas para conferir: ${[
                   if (d.marcadas + d.semExtrato > 0) 'pagamentos',
+                  if (d.vaiFaltar != null) 'saldo previsto negativo',
                   if (d.jaPagou > 0) 'contas a pagar',
                   if (d.repetidos > 0) 'repetidos',
                   if (d.semCategoria > 0) 'sem categoria',

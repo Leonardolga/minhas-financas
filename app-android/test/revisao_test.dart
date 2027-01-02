@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:minhas_financas/banco.dart';
 import 'package:minhas_financas/calendario.dart';
 import 'package:minhas_financas/contas_pagar.dart' as cp;
+import 'package:minhas_financas/formato.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 Future<Banco> novoBanco() async {
@@ -84,5 +85,21 @@ void main() {
     ], {'Internet/Celular'});
     expect([for (final x in contas) x.item.nome], ['Internet', 'Fatura', 'Presente']);
     expect([for (final x in costume) x.item.nome], ['Padaria']);
+  });
+
+  test('valor ou data estranhos pedem confirmação', () {
+    final hoje = DateTime(2027, 1, 2);
+    expect(valorEstranho(150, DateTime(2027, 1, 5), hoje), isNull);
+    expect(valorEstranho(1000000, hoje, hoje), contains('valor'));
+    expect(valorEstranho(10, DateTime(2099), hoje), contains('data'));
+  });
+
+  test('avisa quando o previsto fica negativo', () {
+    DiaCalendario dia(int n, double saldo, bool projetado) =>
+        DiaCalendario(DateTime(2027, 1, n), 0, 0, saldo, projetado: projetado);
+    MesCalendario mes(bool daConta, List<DiaCalendario> d) => MesCalendario(d, daConta, 0, 0, 0, 0, null, 0);
+    final dias = [dia(1, -5, false), dia(10, -20, true), dia(15, -80, true), dia(20, 500, true)];
+    expect(vaiFaltar(mes(true, dias)), (DateTime(2027, 1, 10), DateTime(2027, 1, 15), -80.0));
+    expect(vaiFaltar(mes(false, dias)), isNull);
   });
 }

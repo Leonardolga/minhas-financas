@@ -42,6 +42,14 @@ double? lerValor(String txt) {
   return double.tryParse(t);
 }
 
+/// Valor ou data que quase sempre são erro de digitação: quem lança precisa confirmar. null se está normal.
+String? valorEstranho(double valor, DateTime data, [DateTime? hoje]) {
+  hoje ??= DateTime.now();
+  if (valor.abs() >= 1000000) return 'O valor passa de um milhão.';
+  if (data.year < 2000 || data.year > hoje.year + 5) return 'A data é do ano ${data.year}.';
+  return null;
+}
+
 String dataCurta(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}/${d.month.toString().padLeft(2, '0')}';
 

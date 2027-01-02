@@ -1243,6 +1243,25 @@ MesFuturo? mesFuturo(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   return MesFuturo(entradas, contas, p?.diaADia ?? 0, p?.juntadas ?? const []);
 }
 
+/// (primeiro dia negativo, pior dia, quanto) daqui para a frente, ou null. Só com o saldo do banco.
+(DateTime, DateTime, double)? vaiFaltar(MesCalendario cal) {
+  if (!cal.saldoDaConta) return null;
+  final ruins = [for (final d in cal.dias) if (d.projetado && (d.saldo ?? 0) < 0) d];
+  if (ruins.isEmpty) return null;
+  final pior = ruins.reduce((a, b) => b.saldo! < a.saldo! ? b : a);
+  return (ruins.first.dia, pior.dia, pior.saldo!);
+}
+
+/// O mesmo aviso do programa do computador, para o Início.
+Future<String?> avisoVaiFaltar(Banco b, {DateTime? hoje}) async {
+  final h = hoje ?? DateTime.now();
+  final falta = vaiFaltar((await calendarioDoMes(b, h.year, h.month, hoje: h)).$1);
+  if (falta == null) return null;
+  final (primeiro, pior, quanto) = falta;
+  return 'Pelo previsto, o saldo fica negativo a partir de ${dataCurta(primeiro)} e chega a ${brl(quanto)} '
+      'em ${dataCurta(pior)}.';
+}
+
 Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {int? contaId, DateTime? hoje}) async {
   final h = hoje ?? DateTime.now();
   var contas = await b.contas();

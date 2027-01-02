@@ -134,6 +134,20 @@ class _TelaEditarState extends State<TelaEditar> {
     if (widget.emJanela && _lerData(_dataTxt.text) == null) {
       return setState(() => _erro = 'Digite a data assim: 25/12/2026');
     }
+    final estranho = valorEstranho(v, _data);
+    if (estranho != null) {
+      final ok = await showDialog<bool>(
+          context: context,
+          builder: (c) => AlertDialog(
+                title: const Text('Confere?'),
+                content: Text('$estranho Salvar assim mesmo?'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Voltar')),
+                  FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Salvar assim')),
+                ],
+              ));
+      if (ok != true || !mounted) return;
+    }
     if (widget.lancamento == null && !await confirmarSeNovo(context, widget.banco, _data, v, _tipo)) return;
     if (!mounted) return;
     try {

@@ -1,6 +1,7 @@
 import 'package:fl_chart/fl_chart.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../calendario.dart' show avisoVaiFaltar;
 import '../cores.dart';
 
 import '../banco.dart';
@@ -177,6 +178,9 @@ class _Avisos extends StatelessWidget {
           e.banco.lancamentos(e.ano, e.mes, contaId: e.contaId),
           e.banco.reconhecerEmpresas(),
           e.banco.nomesParecidos(),
+          e.contaId == null && (e.ano, e.mes) == (DateTime.now().year, DateTime.now().month)
+              ? avisoVaiFaltar(e.banco)
+              : Future<String?>.value(),
         ]),
         builder: (c, s) {
           if (!s.hasData) return const SizedBox.shrink();
@@ -191,7 +195,11 @@ class _Avisos extends StatelessWidget {
               Navigator.of(context).push(MaterialPageRoute(builder: (_) => EstadoScope(estado: e, child: t)));
           final reconhecidos = (s.data![5] as List).length;
           final nomesEmDuvida = (s.data![6] as (Map<String, String>, List<(String, String)>, Map<String, int>)).$2.length;
+          final falta = s.data![7] as String?;
           final linhas = <Widget>[
+            if (falta != null)
+              _LinhaAviso(Icons.trending_down, corAlerta(context), 'Vai faltar dinheiro', falta,
+                  () => e.aba.value = 2),
             if (reconhecidos > 0)
               _LinhaAviso(
                 Icons.storefront_outlined,

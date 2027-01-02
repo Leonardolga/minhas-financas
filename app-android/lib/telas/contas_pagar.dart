@@ -22,7 +22,7 @@ class TelaContasPagar extends StatelessWidget {
       builder: (context, s) {
         if (s.hasError) return Center(child: Text('${s.error}'));
         if (!s.hasData) return const Center(child: CircularProgressIndicator());
-        final (:linhas, :temContas, :pago, :falta, :atrasadas) = s.data!;
+        final (:linhas, :temContas, :pago, :falta, :atrasadas, :costumam, :costumamTotal) = s.data!;
         final t = Theme.of(context).textTheme;
         Widget numero(String rotulo, String valor, [Color? cor]) => Expanded(
               child: Column(children: [
@@ -51,6 +51,7 @@ class TelaContasPagar extends StatelessWidget {
               ]),
             ),
           ),
+          if (costumam > 0) chaveCostume(e, costumam, costumamTotal),
           if (linhas.isEmpty)
             Padding(
               padding: const EdgeInsets.all(16),

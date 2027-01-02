@@ -70,4 +70,19 @@ void main() {
         'criada': '2027-01-01'});
     expect((await b.metas()).single.daPoupanca, 100);
   });
+
+  test('o que costuma acontecer fica à parte do que há para pagar', () {
+    cp.AVir v(String nome, String categoria, String origem) => (
+          item: (dia: 5, nome: nome, valor: 10.0, categoria: categoria, origem: origem, tipo: 'saida', ref: null),
+          vencimento: DateTime(2027, 1, 5)
+        );
+    final (contas, costume) = cp.separarCostume([
+      v('Internet', 'Internet/Celular', 'todo mês'),
+      v('Fatura', 'Cartão de crédito', 'todo mês'),
+      v('Padaria', 'Alimentação', 'todo mês'),
+      v('Presente', 'Alimentação', 'anotado'),
+    ], {'Internet/Celular'});
+    expect([for (final x in contas) x.item.nome], ['Internet', 'Fatura', 'Presente']);
+    expect([for (final x in costume) x.item.nome], ['Padaria']);
+  });
 }

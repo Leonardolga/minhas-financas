@@ -391,7 +391,7 @@ class _TelaLancamentosState extends State<TelaLancamentos> {
     }
     itens.add(const SizedBox(height: 96));
     // monta só as linhas que aparecem na tela
-    return ListView.builder(itemCount: itens.length, itemBuilder: (_, i) => itens[i]);
+    return ListView.builder(padding: const EdgeInsets.only(bottom: 96), itemCount: itens.length, itemBuilder: (_, i) => itens[i]);
   }
 }
 

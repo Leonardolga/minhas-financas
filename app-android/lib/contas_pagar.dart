@@ -779,6 +779,13 @@ Future<List<AVir>> aVir(Banco b, int ano, int mes, DateTime hoje, List<Lancament
   return saida;
 }
 
+/// O que se repete mas não é conta (padaria, mercado...) fica à parte e não soma no que há para pagar.
+(List<AVir>, List<AVir>) separarCostume(List<AVir> vem, Set<String> fixas) {
+  bool costuma(AVir x) =>
+      x.item.origem == 'todo mês' && x.item.categoria != 'Cartão de crédito' && !fixas.contains(x.item.categoria);
+  return ([for (final x in vem) if (!costuma(x)) x], [for (final x in vem) if (costuma(x)) x]);
+}
+
 /// Passa uma linha de [aVir] para as contas cadastradas (para marcar como paga). Devolve o id da conta.
 Future<String> assumir(Banco b, AVir x) async {
   final item = x.item, ref = item.ref;

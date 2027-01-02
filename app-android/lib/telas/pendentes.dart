@@ -243,7 +243,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                     const Expanded(
                         child: Vazio('🎉', 'Tudo categorizado', 'Nenhum lançamento está sem categoria.'))
                   else ...[
-                    Text('Faltam ${qtd(falta, 'lançamento')} em ${qtd(_grupos!.length, 'grupo')}'),
+                    Text('${falta == 1 ? 'Falta' : 'Faltam'} ${qtd(falta, 'lançamento')} em ${qtd(_grupos!.length, 'grupo')}'),
                     const SizedBox(height: 8),
                     LinearProgressIndicator(
                         value: _total == 0 ? 1 : (1 - falta / _total).clamp(0.0, 1.0).toDouble(),
@@ -404,7 +404,7 @@ class _TelaPendentesState extends State<TelaPendentes> {
                 if (g == null)
                   const Vazio('🎉', 'Tudo categorizado', 'Nenhum lançamento está sem categoria.')
                 else ...[
-                  Text('Faltam ${qtd(_grupos!.fold(0, (a, x) => a + x.vezes), 'lançamento')} em '
+                  Text('${_grupos!.fold(0, (a, x) => a + x.vezes) == 1 ? 'Falta' : 'Faltam'} ${qtd(_grupos!.fold(0, (a, x) => a + x.vezes), 'lançamento')} em '
                       '${qtd(_grupos!.length, 'grupo')}', style: tema.bodySmall),
                   const SizedBox(height: 8),
                   Text(g.nome, style: tema.titleLarge),

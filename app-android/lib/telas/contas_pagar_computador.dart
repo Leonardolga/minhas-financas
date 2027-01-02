@@ -499,6 +499,18 @@ List<Widget> _linhaAVir(BuildContext context, Estado e, cp.AVir v) {
   ];
 }
 
+/// A chave "Mostrar também os gastos que costumam acontecer", igual no computador e no celular.
+bool mostrarCostume = false;
+
+Widget chaveCostume(Estado e, int quantos, double total) => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text('Mostrar também os gastos que costumam acontecer ($quantos, ${brl(total)})'),
+    value: mostrarCostume,
+    onChanged: (v) {
+      mostrarCostume = v;
+      e.mudou();
+    });
+
 /// As contas do mês e o que vai vir, pela data (as atrasadas primeiro), com os totais. Serve ao computador e ao celular.
 Future<
     ({
@@ -506,18 +518,21 @@ Future<
       bool temContas,
       double pago,
       double falta,
-      int atrasadas
+      int atrasadas,
+      int costumam,
+      double costumamTotal
     })> carregarContas(Estado e) async {
   final hoje = DateTime.now();
   // o que se repete, o anotado e a fatura aparecem junto, sem precisar cadastrar
-  final vem = e.contaId != null
+  final tudo = e.contaId != null
       ? const <cp.AVir>[]
       : await cp.aVir(e.banco, e.ano, e.mes, hoje, await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200)),
           faturas: await e.banco.faturasPrevistas(e.ano, e.mes));
+  final (vem, costume) = cp.separarCostume(tudo, await e.banco.categoriasFixas());
   final lista = await cp.doMes(e.banco, e.ano, e.mes, hoje);
   final linhas = <({cp.Ocorrencia? o, cp.AVir? v, DateTime venc})>[
     for (final o in lista) (o: o, v: null, venc: o.vencimento),
-    for (final v in vem) (o: null, v: v, venc: v.vencimento),
+    for (final v in [...vem, if (mostrarCostume) ...costume]) (o: null, v: v, venc: v.vencimento),
   ]..sort((a, b) {
       final x = a.o?.situacao == 'atrasada' ? 0 : 1, y = b.o?.situacao == 'atrasada' ? 0 : 1;
       return x != y ? x - y : a.venc.compareTo(b.venc);
@@ -528,6 +543,8 @@ Future<
     pago: lista.fold(0.0, (a, o) => a + (o.paga?.valor ?? 0)),
     falta: lista.fold(0.0, (a, o) => a + (o.paga == null ? o.conta.valor : 0)) + vem.fold(0.0, (a, v) => a + v.item.valor),
     atrasadas: lista.where((o) => o.situacao == 'atrasada').length,
+    costumam: costume.length,
+    costumamTotal: costume.fold<double>(0, (a, v) => a + v.item.valor),
   );
 }
 
@@ -551,7 +568,7 @@ class ContasPagarComputador extends StatelessWidget {
         builder: (context, s) {
           if (s.hasError) return Center(child: Text('${s.error}'));
           if (!s.hasData) return const Center(child: CircularProgressIndicator());
-          final (:linhas, :temContas, :pago, :falta, :atrasadas) = s.data!;
+          final (:linhas, :temContas, :pago, :falta, :atrasadas, :costumam, :costumamTotal) = s.data!;
           return Padding(
             padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
             child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -576,6 +593,7 @@ class ContasPagarComputador extends StatelessWidget {
                     icon: const Icon(Icons.add),
                     label: const Text('Nova conta a pagar')),
               ),
+              if (costumam > 0) chaveCostume(e, costumam, costumamTotal),
               const SizedBox(height: 10),
               Expanded(
                 child: linhas.isEmpty

@@ -141,6 +141,11 @@ def _chave_separado(previsto):
             f"{previsto['descricao']}")
 
 
+def sem_tipo(padrao):
+    """"entrada|LOJA" -> "LOJA" (ver Banco._aprender)."""
+    return padrao.split("|", 1)[-1]
+
+
 class Banco:
     def __init__(self, caminho=DB_PADRAO, chave=None):
         """chave: com ela, o banco fica só cifrado no disco (financas.db.cripto) e é aberto na memória."""
@@ -1085,6 +1090,7 @@ class Banco:
                 " ORDER BY c.nome, r.padrao").fetchall()
         saida = []
         for padrao, cat, tipo, icone in linhas:
+            padrao = sem_tipo(padrao)
             forma, pessoa = classificar_forma(padrao)
             if (padrao in ja_no_app or cat in excluir_cat or len(padrao.strip("* ")) < 3
                     or forma in ("PIX", "Transferência") or pessoa
@@ -1385,10 +1391,11 @@ class Banco:
     # ---------- Regras ----------
     def listar_regras(self, automaticas=False):
         with self._conexao() as con:
-            return [dict(r) for r in con.execute(
+            linhas = [{**dict(r), "padrao": sem_tipo(r["padrao"])} for r in con.execute(
                 "SELECT r.id, r.padrao, c.nome AS categoria, c.tipo FROM regras r"
-                " JOIN categorias c ON c.id = r.categoria_id WHERE (r.automatica = 1) = ? ORDER BY r.padrao",
+                " JOIN categorias c ON c.id = r.categoria_id WHERE (r.automatica = 1) = ?",
                 (1 if automaticas else 0,))]
+        return sorted(linhas, key=lambda r: r["padrao"])
 
     def criar_regra(self, padrao, categoria_id):
         from importador import normalizar_texto
@@ -1405,7 +1412,7 @@ class Banco:
             )
             fixas = [padrao]
             for rid, p in con.execute("SELECT id, padrao FROM regras WHERE automatica = 1").fetchall():
-                if any(regra_casa(f, p) for f in fixas):
+                if any(regra_casa(f, sem_tipo(p)) for f in fixas):
                     con.execute("DELETE FROM regras WHERE id = ?", (rid,))
 
     def excluir_regra(self, regra_id):
@@ -1627,12 +1634,7 @@ class Banco:
                                       (it["categoria_id"],)).fetchone()[0]
                 if padrao and not interna and pessoa != POUPANCA and self._sugerir(con, it["descricao"], it["tipo"], pelo_nome=False) != it["categoria_id"]:
                     # aprende só quando a escolha difere do que as regras já sugerem
-                    con.execute(
-                        "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 1)"
-                        " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id"
-                        " WHERE regras.automatica = 1",
-                        (padrao, it["categoria_id"]),
-                    )
+                    self._aprender(con, padrao, it["categoria_id"])
         return novos
 
     def marcar_poupanca(self, chaves):
@@ -1655,6 +1657,21 @@ class Banco:
             )
             return cur.rowcount
 
+    @staticmethod
+    def _aprender(con, padrao, categoria_id):
+        """Regra aprendida. Se a mesma descrição já tem regra do outro tipo (a compra e o estorno dela), a nova
+        é guardada como "tipo|descrição", para uma não apagar a outra."""
+        tipo = con.execute("SELECT tipo FROM categorias WHERE id = ?", (categoria_id,)).fetchone()[0]
+        outra = con.execute("SELECT c.tipo FROM regras r JOIN categorias c ON c.id = r.categoria_id"
+                            " WHERE r.padrao = ?", (padrao,)).fetchone()
+        if outra and outra[0] != tipo:
+            padrao = f"{tipo}|{padrao}"
+        con.execute(
+            "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 1)"
+            " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id"
+            " WHERE regras.automatica = 1",
+            (padrao, categoria_id))
+
     def aprender_regra(self, descricao, categoria_id):
         """Guarda a resposta da pessoa: da próxima vez, descrições iguais já vêm nesta categoria."""
         from importador import normalizar
@@ -1662,11 +1679,7 @@ class Banco:
         if not padrao:
             return
         with self._conexao() as con:
-            con.execute(
-                "INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, 1)"
-                " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id"
-                " WHERE regras.automatica = 1",
-                (padrao, categoria_id))
+            self._aprender(con, padrao, categoria_id)
 
     def sugerir_categoria(self, descricao, tipo):
         with self._conexao() as con:
@@ -1754,7 +1767,8 @@ class Banco:
             " ORDER BY LENGTH(r.padrao) DESC",
             (tipo,),
         ).fetchall()
-        for padrao, cid, automatica in regras:
+        for padrao, cid, automatica in sorted(regras, key=lambda r: -len(sem_tipo(r[0]))):
+            padrao = sem_tipo(padrao)
             if (padrao in desc) if automatica == 1 else regra_casa(padrao, desc):
                 return cid
         from importador import categoria_pelo_texto
@@ -1954,8 +1968,9 @@ class Banco:
                         feito["fixas"].append((i, antes))
                         con.execute("UPDATE lancamentos SET fixa = ? WHERE id = ?", (marca, i))
             for padrao in {normalizar(d) for d in grupo["descricoes"]} - {""}:
-                antes = con.execute("SELECT categoria_id, automatica FROM regras WHERE padrao = ?", (padrao,)).fetchone()
-                feito["regras"].append((padrao, tuple(antes) if antes else None))
+                for p in (padrao, f"saida|{padrao}", f"entrada|{padrao}"):
+                    antes = con.execute("SELECT categoria_id, automatica FROM regras WHERE padrao = ?", (p,)).fetchone()
+                    feito["regras"].append((p, tuple(antes) if antes else None))
         for d in grupo["descricoes"]:
             self.aprender_regra(d, categoria_id)
         return feito
@@ -1970,7 +1985,9 @@ class Banco:
                 if antes is None:
                     con.execute("DELETE FROM regras WHERE padrao = ?", (padrao,))
                 else:
-                    con.execute("UPDATE regras SET categoria_id = ?, automatica = ? WHERE padrao = ?", (*antes, padrao))
+                    con.execute("INSERT INTO regras (padrao, categoria_id, automatica) VALUES (?, ?, ?)"
+                                " ON CONFLICT(padrao) DO UPDATE SET categoria_id = excluded.categoria_id,"
+                                " automatica = excluded.automatica", (padrao, *antes))
 
     def juntar_nomes(self, a, b):
         self.definir_config("nomes_juntos", json.dumps(self._lista_config("nomes_juntos") + [[a, b]]))

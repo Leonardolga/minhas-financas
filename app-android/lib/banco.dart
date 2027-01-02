@@ -55,6 +55,9 @@ class Lancamento {
 /// Ficou em "Outras despesas" ou "Outras receitas": a pessoa ainda precisa escolher a categoria.
 bool semCategoria(Lancamento l) => l.categoria.startsWith('Outras');
 
+/// "entrada|LOJA" -> "LOJA" (ver aprenderRegra).
+String _semTipo(String padrao) => padrao.substring(padrao.indexOf('|') + 1);
+
 class Regra {
   final int id;
   final String padrao;
@@ -874,7 +877,9 @@ class Banco {
     }
     for (final d in g.descricoes) {
       final padrao = normalizar(d.replaceAll(RegExp(r'\d+'), ' '));
-      feito.regras[padrao] ??= [...await db.query('regras', where: 'padrao = ?', whereArgs: [padrao])];
+      for (final p in [padrao, 'saida|$padrao', 'entrada|$padrao']) {
+        feito.regras[p] ??= [...await db.query('regras', where: 'padrao = ?', whereArgs: [p])];
+      }
       await aprenderRegra(d, categoria);
     }
     return feito;
@@ -1137,7 +1142,7 @@ class Banco {
         'JOIN categorias c ON c.id = r.categoria_id ORDER BY r.padrao');
     return [
       for (final l in linhas)
-        Regra(l['id'] as int, l['padrao'] as String, l['categoria_id'] as int, l['nome'] as String,
+        Regra(l['id'] as int, _semTipo(l['padrao'] as String), l['categoria_id'] as int, l['nome'] as String,
             l['automatica'] as int? ?? 0)
     ];
   }
@@ -1148,7 +1153,7 @@ class Banco {
     // a regra escrita pela pessoa troca a antiga do mesmo texto e as aprendidas que ela cobre, como no computador
     await db.delete('regras', where: 'padrao = ?', whereArgs: [p]);
     for (final r in await db.query('regras', where: 'automatica = 1')) {
-      if (regraCasa(p, r['padrao'] as String)) await db.delete('regras', where: 'id = ?', whereArgs: [r['id']]);
+      if (regraCasa(p, _semTipo(r['padrao'] as String))) await db.delete('regras', where: 'id = ?', whereArgs: [r['id']]);
     }
     await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId, 'automatica': 0});
   }
@@ -1235,11 +1240,12 @@ class Banco {
     Map<String, Object?>? melhor;
     var tamanho = -1;
     for (final l in linhas) {
-      final p = (l['padrao'] as String).replaceAll('*', '');
+      final padrao = _semTipo(l['padrao'] as String);
+      final p = padrao.replaceAll('*', '');
       if (p.length <= tamanho) continue;
       final casa = l['automatica'] == 1
           ? semNumeros.contains(p)
-          : regraCasa(l['padrao'] as String, normalizar(descricao));
+          : regraCasa(padrao, normalizar(descricao));
       if (casa) {
         melhor = l;
         tamanho = p.length;
@@ -1253,9 +1259,11 @@ class Banco {
     final p = normalizar(descricao.replaceAll(RegExp(r'\d+'), ' '));
     if (p.length < 2) return;
     final tipo = (await db.query('categorias', where: 'id = ?', whereArgs: [categoriaId])).first['tipo'];
-    await db.rawDelete('DELETE FROM regras WHERE padrao = ? AND categoria_id IN '
-        '(SELECT id FROM categorias WHERE tipo = ?)', [p, tipo]);
-    await db.insert('regras', {'padrao': p, 'categoria_id': categoriaId, 'automatica': 1});
+    // a compra e o estorno têm a mesma descrição: a do outro tipo fica, e a nova vai como "tipo|descrição"
+    await db.rawDelete('DELETE FROM regras WHERE padrao IN (?, ?) AND categoria_id IN '
+        '(SELECT id FROM categorias WHERE tipo = ?)', [p, '$tipo|$p', tipo]);
+    final outra = await db.query('regras', where: 'padrao = ?', whereArgs: [p]);
+    await db.insert('regras', {'padrao': outra.isEmpty ? p : '$tipo|$p', 'categoria_id': categoriaId, 'automatica': 1});
   }
 
   // ---------------------------------------------------------------- lançamentos que se repetem
@@ -1318,7 +1326,8 @@ class Banco {
     }
     if (aprender) {
       feito.padrao = normalizar(descricao.replaceAll(RegExp(r'\d+'), ' '));
-      feito.regras = [for (final r in await db.query('regras', where: 'padrao = ?', whereArgs: [feito.padrao])) {...r}];
+      final formas = [feito.padrao, 'saida|${feito.padrao}', 'entrada|${feito.padrao}'];
+      feito.regras = [for (final r in await db.query('regras', where: 'padrao IN (?, ?, ?)', whereArgs: formas)) {...r}];
       await aprenderRegra(descricao, para);
     }
     if (feito.total > 0) iguaisFeitos.add(feito);
@@ -1334,7 +1343,7 @@ class Banco {
         }
       }
       if (f.padrao != null) {
-        await db.delete('regras', where: 'padrao = ?', whereArgs: [f.padrao]);
+        await db.delete('regras', where: 'padrao IN (?, ?, ?)', whereArgs: [f.padrao, 'saida|${f.padrao}', 'entrada|${f.padrao}']);
         for (final r in f.regras) {
           await db.insert('regras', r);
         }

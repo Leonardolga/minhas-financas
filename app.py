@@ -6144,10 +6144,10 @@ def _avisos_menu():
     n_outras = sum(1 for l in lancs if l["categoria"] in INCERTAS)
     estouro = False
     orc = orcamento.do_mes(b, f"{ano}-{mes:02d}")
-    if orc and lancs:
+    if orc:
         nomes = {c["id"]: c["nome"] for c in b.listar_categorias("saida")}
         gasto = {}
-        for l in lancs:
+        for l in b.lancamentos_com_faturas(ano, mes):  # como a tela Orçamento: conta as compras do cartão
             if l["tipo"] == "saida" and not l["interna"]:
                 gasto[l["categoria"]] = gasto.get(l["categoria"], 0) + l["valor"]
         estouro = any(gasto.get(nomes.get(cid), 0) > v for cid, v in orc.items())

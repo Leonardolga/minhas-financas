@@ -33,4 +33,18 @@ void main() {
       expect(lerParcela(t), isNull, reason: t);
     }
   });
+
+  test('ensinar a entrada não apaga a regra da compra', () async {
+    final b = await novoBanco();
+    Future<int> cat(String n, String t) async => (await b.categorias(t)).firstWhere((c) => c.nome == n).id;
+    final compra = await cat('Lazer', 'saida'), estorno = await cat('Outras receitas', 'entrada');
+    await b.aprenderRegra('LOJA TESTE', compra);
+    await b.aprenderRegra('LOJA TESTE', estorno);
+    expect(await b.sugerirCategoria('LOJA TESTE', 'saida'), compra);
+    expect(await b.sugerirCategoria('LOJA TESTE', 'entrada'), estorno);
+    final regras = [for (final r in await b.regras()) if (r.automatica == 1 && r.padrao.contains('LOJA')) r.padrao];
+    expect(regras, ['LOJA TESTE', 'LOJA TESTE']);
+    expect({for (final r in await b.db.query('regras', where: "padrao LIKE '%LOJA TESTE'")) r['padrao']},
+        {'LOJA TESTE', 'entrada|LOJA TESTE'}); // a mesma forma do computador, para sincronizar
+  });
 }

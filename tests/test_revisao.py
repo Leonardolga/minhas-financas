@@ -86,3 +86,20 @@ def test_senha_nova_tem_6_caracteres_e_a_antiga_curta_continua_entrando(tmp_path
     perfis._arquivo_senha("Bia", raiz).write_text(json.dumps(
         {"sal": sal.hex(), "iteracoes": perfis.ITERACOES, "resumo": perfis._resumo("1234", sal)}))
     assert perfis.conferir_senha("Bia", "1234", raiz)
+
+
+def _cat(b, nome, tipo="saida"):
+    return next(c["id"] for c in b.listar_categorias(tipo) if c["nome"] == nome)
+
+
+def test_ensinar_a_entrada_nao_apaga_a_regra_da_compra(b):
+    compra, estorno = _cat(b, "Lazer"), _cat(b, "Outras receitas", "entrada")
+    b.aprender_regra("LOJA TESTE", compra)
+    b.aprender_regra("LOJA TESTE", estorno)
+    assert b.sugerir_categoria("LOJA TESTE", "saida") == compra
+    assert b.sugerir_categoria("LOJA TESTE", "entrada") == estorno
+    assert {r["padrao"] for r in b.listar_regras(automaticas=True)} == {"LOJA TESTE"}
+    outra = _cat(b, "Pet")
+    b.aprender_regra("LOJA TESTE", outra)
+    assert b.sugerir_categoria("LOJA TESTE", "saida") == outra
+    assert b.sugerir_categoria("LOJA TESTE", "entrada") == estorno

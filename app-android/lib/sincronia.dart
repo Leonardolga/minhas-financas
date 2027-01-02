@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
+import 'banco.dart' show centavos, emCentavos;
 import 'copia.dart';
 import 'formato.dart';
 import 'importador.dart';
@@ -420,6 +421,7 @@ Future<void> _aplicar(DatabaseExecutor db, _Local antes, Doc depois) async {
   }
 
   Future<void> gravar(String t, String sql, String c, Map<String, Object?> colunas) async {
+    colunas = emCentavos(sql, colunas);
     final linha = linhas[t]![c];
     if (linha == null) {
       linhas[t]![c] = await db.insert(sql, colunas);
@@ -446,7 +448,7 @@ Future<void> _aplicar(DatabaseExecutor db, _Local antes, Doc depois) async {
   for (final (c, v) in mudados('contas')) {
     final id = await conta(chave(c)[0]);
     await db.update('contas',
-        {'banco': v['banco'], 'numero': v['numero'], 'saldo': v['saldo'], 'saldo_data': v['saldo_data']},
+        {'banco': v['banco'], 'numero': v['numero'], 'saldo_centavos': centavos(v['saldo']), 'saldo_data': v['saldo_data']},
         where: 'id = ?', whereArgs: [id]);
   }
   for (final (c, v) in mudados('regras')) {
@@ -535,7 +537,7 @@ Future<void> _aplicar(DatabaseExecutor db, _Local antes, Doc depois) async {
     });
   }
   for (final (c, v) in mudados('orcamento')) {
-    await db.insert('orcamento', {'categoria_id': await cat(chave(c)), 'valor': v['valor']},
+    await db.insert('orcamento', {'categoria_id': await cat(chave(c)), 'valor_centavos': centavos(v['valor'])},
         conflictAlgorithm: ConflictAlgorithm.replace);
   }
   for (final (c, v) in mudados('metas')) {

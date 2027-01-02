@@ -67,8 +67,8 @@ void main() {
     await por(9, 'RESGATE', 900, await cat('Resgate', 'entrada'), 'entrada');
     final g = guardado(await b.lancamentosEntre(DateTime(2027), DateTime(2027, 2)), 2027, 1);
     expect((g.investido, g.poupanca, g.total), (0, 100, 100));
-    await b.db.insert('metas', {'nome': 'Viagem', 'alvo': 2000, 'guardado': 0, 'usar_poupanca': 1, 'parte': 100,
-        'criada': '2027-01-01'});
+    await b.db.insert('metas', emCentavos('metas', {'nome': 'Viagem', 'alvo': 2000, 'guardado': 0, 'usar_poupanca': 1, 'parte': 100,
+        'criada': '2027-01-01'}));
     expect((await b.metas()).single.daPoupanca, 100);
   });
 

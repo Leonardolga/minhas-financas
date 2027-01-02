@@ -153,7 +153,7 @@ void main() {
     final m = (await b.metas()).single;
     await b.salvarMeta(Meta(id: m.id, nome: 'Viagem', alvo: 200, guardado: 0));
     // duas com o mesmo nome criadas antes desta regra continuam podendo ser mexidas
-    await b.db.insert('metas', {'nome': 'Viagem', 'alvo': 10, 'guardado': 0, 'criada': '2026-12-01'});
+    await b.db.insert('metas', emCentavos('metas', {'nome': 'Viagem', 'alvo': 10, 'guardado': 0, 'criada': '2026-12-01'}));
     await b.salvarMeta(Meta(id: m.id, nome: 'Viagem', alvo: 300, guardado: 0));
   });
 

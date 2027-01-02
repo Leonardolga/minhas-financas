@@ -54,7 +54,7 @@ void main() {
 
     final a = await aparelho(), c = await aparelho();
     Future<int> quantos(SincroniaAutomatica s) async => (await s.estado.banco.db.query('metas')).length;
-    await a.estado.banco.db.insert('metas', {'nome': 'Viagem inventada', 'alvo': 100});
+    await a.estado.banco.db.insert('metas', emCentavos('metas', {'nome': 'Viagem inventada', 'alvo': 100}));
     drive.falhar = true;
     await a.agora();
     expect(a.erro, 'sem internet');

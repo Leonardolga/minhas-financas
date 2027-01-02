@@ -7,6 +7,7 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
+import 'banco.dart' show emCentavos;
 import 'formas.dart';
 
 const _magico = 'MFBK1';
@@ -31,7 +32,11 @@ Future<SecretKey> _chave(String senha, List<int> sal) => Pbkdf2(
 Future<Map<String, dynamic>> exportar(Database db, {int versao = 3}) async {
   final dados = <String, dynamic>{'versao': versao, 'criada': DateTime.now().toIso8601String()};
   for (final t in tabelasCopia) {
-    dados[t] = await db.query(t);
+    // a cópia continua em reais, como sempre foi: os centavos são só o jeito de guardar no aparelho
+    dados[t] = [
+      for (final l in await db.query(t))
+        {for (final e in l.entries) if (!e.key.endsWith('_centavos')) e.key: e.value}
+    ];
   }
   return dados;
 }
@@ -47,7 +52,7 @@ Future<void> restaurar(Database db, Map<String, dynamic> dados) async {
     for (final t in tabelasCopia) {
       final colunas = {for (final c in await tx.rawQuery('PRAGMA table_info($t)')) c['name'] as String};
       for (final linha in (dados[t] as List? ?? [])) {
-        final m = Map<String, Object?>.from(linha as Map)..removeWhere((k, _) => !colunas.contains(k));
+        final m = emCentavos(t, Map<String, Object?>.from(linha as Map))..removeWhere((k, _) => !colunas.contains(k));
         await tx.insert(t, m, conflictAlgorithm: ConflictAlgorithm.ignore);
       }
     }

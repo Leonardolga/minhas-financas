@@ -72,8 +72,8 @@ void main() {
 
   test('dia e grupo da calculadora vão junto, como no computador', () async {
     final a = await novo(), b = await novo();
-    await a.db.insert('calculadora', {'tipo': 'conta', 'nome': 'Aluguel', 'valor': 900, 'dia': 5});
-    await a.db.insert('calculadora', {'tipo': 'extra', 'nome': 'Reserva', 'valor': 100, 'grupo': 'Gasto extra'});
+    await a.db.insert('calculadora', emCentavos('calculadora', {'tipo': 'conta', 'nome': 'Aluguel', 'valor': 900, 'dia': 5}));
+    await a.db.insert('calculadora', emCentavos('calculadora', {'tipo': 'extra', 'nome': 'Reserva', 'valor': 100, 'grupo': 'Gasto extra'}));
     var (arq, _) = await sincronizar(a.db, null, senha);
     (arq, _) = await sincronizar(b.db, arq, senha);
     Future<List<String>> calc(Banco x) async =>

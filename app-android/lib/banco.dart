@@ -381,6 +381,50 @@ class ResumoMes {
 String _iso(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
+/// Dinheiro é guardado em centavos inteiros (coluna `nome_centavos`); `nome` continua legível, em reais.
+const colunasDeDinheiro = {
+  'lancamentos': ['valor'], 'faturas': ['total'], 'fatura_itens': ['valor'], 'previstos': ['valor'],
+  'calculadora': ['valor'], 'metas': ['alvo', 'guardado'], 'contas': ['saldo'], 'orcamento': ['valor'],
+  'orcamento_historico': ['valor'],
+};
+
+int? centavos(Object? v) => v == null ? null : ((v as num) * 100).round();
+
+/// Troca, no que vai ser gravado, cada valor em reais pela coluna em centavos.
+Map<String, Object?> emCentavos(String tabela, Map<String, Object?> colunas) {
+  final dinheiro = colunasDeDinheiro[tabela] ?? const <String>[];
+  return {
+    for (final e in colunas.entries)
+      dinheiro.contains(e.key) ? '${e.key}_centavos' : e.key: dinheiro.contains(e.key) ? centavos(e.value) : e.value
+  };
+}
+
+/// Versão 9: o dinheiro sai de REAL e passa a centavos inteiros, sem reconstruir as tabelas.
+Future<void> paraCentavos(DatabaseExecutor db) async {
+  // a mudança de formato não é uma alteração da pessoa: a sincronização não pode achar que tudo mudou agora
+  final marcas = (await db.rawQuery("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'alteracoes'"))
+      .isNotEmpty;
+  if (marcas) await db.execute('CREATE TEMP TABLE marcas_antes AS SELECT * FROM alteracoes');
+  for (final e in colunasDeDinheiro.entries) {
+    final feitas = {for (final c in await db.rawQuery('PRAGMA table_xinfo(${e.key})')) c['name']};
+    for (final c in e.value) {
+      final novo = '${c}_centavos';
+      if (feitas.contains(novo)) continue;
+      final regra = e.key == 'lancamentos' ? ' CHECK ($novo > 0)' : '';
+      await db.execute('ALTER TABLE ${e.key} ADD COLUMN $novo INTEGER$regra');
+      final valor = 'CAST(ROUND($c * 100) AS INTEGER)';
+      await db.execute('UPDATE ${e.key} SET $novo = ${e.key == 'lancamentos' ? 'MAX($valor, 1)' : valor}');
+      await db.execute('ALTER TABLE ${e.key} DROP COLUMN $c');
+      await db.execute('ALTER TABLE ${e.key} ADD COLUMN $c REAL GENERATED ALWAYS AS ($novo / 100.0) VIRTUAL');
+    }
+  }
+  if (marcas) {
+    await db.execute('DELETE FROM alteracoes');
+    await db.execute('INSERT INTO alteracoes SELECT * FROM marcas_antes');
+    await db.execute('DROP TABLE marcas_antes');
+  }
+}
+
 class Banco {
   Banco._(this.db);
 
@@ -401,6 +445,8 @@ class Banco {
     final caminho = await _caminho(arquivo);
     final f = fabrica;
     f == null ? await deleteDatabase(caminho) : await f.deleteDatabase(caminho);
+    final antes = File('$caminho$_sufixoAntes');
+    if (antes.existsSync()) antes.deleteSync();
   }
   static const _cofre = FlutterSecureStorage();
 
@@ -505,9 +551,16 @@ class Banco {
       if (de < 6) await _v6(db);
       if (de < 7) await _v7(db);
       if (de < 8) await _v8(db);
+      if (de < 9) await paraCentavos(db);
     }
 
     final f = fabrica;
+    await copiarAntesDosCentavos(
+        caminho,
+        () => f == null
+            ? openDatabase(caminho, password: chave, singleInstance: false)
+            : f.openDatabase(caminho,
+                options: OpenDatabaseOptions(singleInstance: false, onConfigure: (db) => trancar(db, chave!))));
     final db = f == null
         ? await openDatabase(caminho, password: chave, version: versaoBanco, onCreate: _criar, onUpgrade: atualizar)
         : await f.openDatabase(caminho,
@@ -524,7 +577,19 @@ class Banco {
     return b;
   }
 
-  static const versaoBanco = 8;
+  static const versaoBanco = 9;
+
+  static const _sufixoAntes = '.antes-dos-centavos';
+
+  /// Antes de mudar o formato do dinheiro, guarda o arquivo como estava (continua criptografado).
+  static Future<void> copiarAntesDosCentavos(String caminho, Future<Database> Function() abrirParaLer) async {
+    final destino = File('$caminho$_sufixoAntes');
+    if (!File(caminho).existsSync() || destino.existsSync()) return;
+    final db = await abrirParaLer();
+    final versao = await db.getVersion();
+    await db.close();
+    if (versao > 0 && versao < 9) await File(caminho).copy(destino.path);
+  }
 
   /// Colunas que entraram sem mudar a versão do banco, para a cópia de segurança continuar valendo em quem
   /// ainda não atualizou (a restauração ignora colunas que não conhece).
@@ -636,6 +701,7 @@ class Banco {
     await _v7(db);
     await _v8(db);
     await _colunasNovas(db);
+    await paraCentavos(db);
   }
 
   /// O que a pessoa desmarcou ou corrigiu na lista "Falta pagar" do mês.
@@ -715,10 +781,10 @@ class Banco {
       'tipo': p.tipo, 'categoria': p.categoria, 'conta_id': p.contaId,
     };
     if (p.id != null) {
-      await db.update('previstos', m, where: 'id = ?', whereArgs: [p.id]);
+      await db.update('previstos', emCentavos('previstos', m), where: 'id = ?', whereArgs: [p.id]);
       return p.id!;
     }
-    return db.insert('previstos', m);
+    return db.insert('previstos', emCentavos('previstos', m));
   }
 
   Future<void> excluirPrevisto(int id) => db.delete('previstos', where: 'id = ?', whereArgs: [id]);
@@ -1424,11 +1490,11 @@ class Banco {
       'fixa': l.fixa,
     };
     if (l.id == null) {
-      await db.insert('lancamentos', dados);
+      await db.insert('lancamentos', emCentavos('lancamentos', dados));
     } else {
       const colunas = ['data', 'descricao', 'valor', 'tipo', 'origem'];
       final antes = await db.query('lancamentos', columns: colunas, where: 'id = ?', whereArgs: [l.id]);
-      await db.update('lancamentos', dados, where: 'id = ?', whereArgs: [l.id]);
+      await db.update('lancamentos', emCentavos('lancamentos', dados), where: 'id = ?', whereArgs: [l.id]);
       final depois = await db.query('lancamentos', columns: colunas, where: 'id = ?', whereArgs: [l.id]);
       if (antes.isNotEmpty && depois.isNotEmpty) await religar(this, antes.first, depois.first);
     }
@@ -1703,12 +1769,12 @@ class Banco {
     };
     try {
       if (c.id == null) {
-        final id = await db.insert('contas', dados);
+        final id = await db.insert('contas', emCentavos('contas', dados));
         if (c.saldo != null && c.saldoData != null) await _guardarSaldo(id, c.saldo!, c.saldoData!, null);
         return id;
       }
       final antes = await db.query('contas', where: 'id = ?', whereArgs: [c.id]);
-      await db.update('contas', dados, where: 'id = ?', whereArgs: [c.id]);
+      await db.update('contas', emCentavos('contas', dados), where: 'id = ?', whereArgs: [c.id]);
       if (c.saldo != null && c.saldoData != null) {
         await _guardarSaldo(c.id!, c.saldo!, c.saldoData!, antes.firstOrNull);
       }
@@ -2014,7 +2080,7 @@ class Banco {
             {
               'data': _iso(t.data),
               'descricao': t.descricao.trim(),
-              'valor': double.parse(t.valor.abs().toStringAsFixed(2)),
+              'valor_centavos': centavos(t.valor.abs()),
               'tipo': t.tipo,
               'categoria_id': cat,
               'chave': chave,
@@ -2064,7 +2130,7 @@ class Banco {
         'cartao': f.cartao,
         'vencimento': _iso(f.vencimento),
         'emissao': _iso(f.emissao),
-        'total': f.totalFatura,
+        'total_centavos': centavos(f.totalFatura),
       });
       for (var i = 0; i < f.itens.length; i++) {
         final it = f.itens[i];
@@ -2072,7 +2138,7 @@ class Banco {
           'fatura_id': id,
           'data': _iso(it.data),
           'descricao': it.descricao,
-          'valor': it.valor,
+          'valor_centavos': centavos(it.valor),
           'parcela': it.parcela,
           'internacional': it.internacional ? 1 : 0,
           'categoria_id': categorias[i],
@@ -2383,7 +2449,7 @@ class Banco {
       if (v == 0) {
         await db.delete('orcamento', where: 'categoria_id = ?', whereArgs: [categoriaId]);
       } else {
-        await db.insert('orcamento', {'categoria_id': categoriaId, 'valor': v},
+        await db.insert('orcamento', {'categoria_id': categoriaId, 'valor_centavos': centavos(v)},
             conflictAlgorithm: ConflictAlgorithm.replace);
       }
     }
@@ -2409,7 +2475,7 @@ class Banco {
         await definirConfig('orcmes_${quando}_${soEste ? 's' : 'd'}_$nome', '$v');
       }
     }
-    await db.insert('orcamento_historico', {'categoria_id': categoriaId, 'valor': v});
+    await db.insert('orcamento_historico', {'categoria_id': categoriaId, 'valor_centavos': centavos(v)});
   }
 
   /// Os gastos do mês como o orçamento soma: sem o pagamento da fatura, com as compras dela.
@@ -2597,9 +2663,9 @@ class Banco {
       'parte': m.parte.clamp(0, 100).toDouble(),
     };
     if (m.id == null) {
-      await db.insert('metas', {...dados, 'criada': _iso(m.criada ?? DateTime.now())});
+      await db.insert('metas', emCentavos('metas', {...dados, 'criada': _iso(m.criada ?? DateTime.now())}));
     } else {
-      await db.update('metas', dados, where: 'id = ?', whereArgs: [m.id]);
+      await db.update('metas', emCentavos('metas', dados), where: 'id = ?', whereArgs: [m.id]);
     }
   }
 
@@ -2625,9 +2691,9 @@ class Banco {
     if (i.valor <= 0) throw ArgumentError('O valor precisa ser maior que zero.');
     final dados = {'tipo': i.tipo, 'nome': i.nome.trim(), 'valor': i.valor, 'dia': i.dia, 'grupo': i.grupo};
     if (i.id == null) {
-      await db.insert('calculadora', dados);
+      await db.insert('calculadora', emCentavos('calculadora', dados));
     } else {
-      await db.update('calculadora', dados, where: 'id = ?', whereArgs: [i.id]);
+      await db.update('calculadora', emCentavos('calculadora', dados), where: 'id = ?', whereArgs: [i.id]);
     }
   }
 

@@ -26,10 +26,10 @@ Future<List<Lancamento>> saidas(Banco b) async => [for (final l in await todos(b
 Future<cp.Pagamento?> paga(Banco b) async => (await cp.doMes(b, 2026, 12, hoje)).first.paga;
 
 Future<Lancamento> doExtrato(Banco b, DateTime dia, String nome, double valor) async {
-  await b.db.insert('lancamentos', {
+  await b.db.insert('lancamentos', emCentavos('lancamentos', {
     'data': dia.toIso8601String().substring(0, 10), 'descricao': nome, 'valor': valor, 'tipo': 'saida',
     'categoria_id': await cat(b, 'Outras despesas'), 'origem': 'extrato'
-  });
+  }));
   return (await saidas(b)).firstWhere((l) => l.descricao == nome);
 }
 

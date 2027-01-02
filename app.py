@@ -2805,14 +2805,19 @@ def pagina_fechamento():
     if (ano, mes) <= (hoje.year, hoje.month):
         r = calendario.fechamento(b.listar_lancamentos(conta_id=conta_filtro()), ano, mes, hoje,
                                   b.categorias_fixas(), previstos=b.listar_previstos(conta_id=conta_filtro()),
-                                  mudancas=contas_pagar.mudancas(b))
+                                  mudancas=contas_pagar.mudancas(b),
+                                  contas=[] if conta_filtro() else contas_pagar.do_fechamento(b, ano, mes))
     if r is None:
         vazio("Ainda não há o que comparar", "Escolha um mês que já começou e que tenha meses anteriores importados.")
         return
     c1, c2, c3 = st.columns(3)
     c1.metric("O app previa gastar", brl(r["previsto"]), border=True)
     c2.metric("Gastou até agora" if r["parcial"] else "Gastou", brl(r["real"]), border=True)
-    c3.metric("Diferença", brl(r["real"] - r["previsto"]), border=True)
+    if r["parcial"]:
+        c3.metric("Ainda pode sair", brl(r["falta"]), border=True,
+                  help="As contas previstas que ainda não vieram e o que sobra do dia a dia.")
+    else:
+        c3.metric("Diferença", brl(r["real"] - r["previsto"]), border=True)
     if r["parcial"]:
         st.info("O mês ainda não acabou: os números vão mudar.", icon="⏳")
     marcas = {}  # ids -> só desta vez
@@ -3489,6 +3494,8 @@ def pagina_resumo():
         c4.metric("Guardado no mês", brl(fv0["poupanca"]), border=True, height="stretch",
                   help="Transferências para a poupança neste mês.")
     faixa_saldo(b, lancs, ano, mes)
+    if (ano, mes) == (date.today().year, date.today().month) and not conta_filtro():
+        quadro_contas_a_vencer(b, limite=3, onde="ini")
     if not atual["tem_dados"]:
         st.info(f"Nenhum lançamento em {MESES[mes - 1].lower()}/{ano} ainda.")
         ultimo = b.ultimo_mes_com_dados()
@@ -4053,18 +4060,18 @@ def pagina_pagar():
             janela_conta(contas[o["id"]])
 
 
-def quadro_contas_a_vencer(b):
-    """Em Avisos: o que venceu ou está para vencer."""
+def quadro_contas_a_vencer(b, limite=5, onde="av"):
+    """No Início e em Avisos: o que venceu ou está para vencer."""
     lista = contas_pagar.avisos(b, date.today())
     if not lista:
         return
     with st.container(border=True):
         titulo_quadro("🧾", f"Contas a pagar ({len(lista)})",
                       "Contas vencidas e sem marcar, e as que vencem nos próximos 7 dias.")
-        for o in lista[:5]:
+        for o in lista[:limite]:
             c1, c2 = st.columns([8, 1.4], vertical_alignment="center")
             c1.markdown(f"{texto_situacao(o)} · **{digitado(o['nome'])}** · {o['vencimento']:%d/%m} · {digitado(brl(o['valor']))}")
-            if c2.button("Paguei", key=f"cp_av_{o['id']}_{o['mes']}", type="primary", width="stretch"):
+            if c2.button("Paguei", key=f"cp_{onde}_{o['id']}_{o['mes']}", type="primary", width="stretch"):
                 janela_paguei(o)
         st.page_link(PAGINAS["pagar"], label="Ver todas as contas a pagar", icon="🧾")
 

@@ -812,15 +812,16 @@ class LinhaFechamento {
 class Fechamento {
   final List<LinhaFechamento> linhas;
   final List<Lancamento> fora; // gastos fora das contas previstas, do maior para o menor
-  final double previsto, real, resto, diaADia;
+  final double previsto, real, resto, diaADia, falta; // falta: o que ainda pode sair no mês em andamento
   final bool parcial;
-  const Fechamento(this.linhas, this.fora, this.previsto, this.real, this.resto, this.diaADia, this.parcial);
+  const Fechamento(this.linhas, this.fora, this.previsto, this.real, this.resto, this.diaADia, this.parcial, this.falta);
 }
 
 /// O que o app teria previsto no dia 1º x o que aconteceu (veja calendario.fechamento no PC).
 Fechamento? fechamento(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     {Set<String> categoriasFixas = fixasPadrao, List<Previsto> previstos = const [],
-    List<Map<String, dynamic>> mudancas = const []}) {
+    List<Map<String, dynamic>> mudancas = const [],
+    List<({String nome, double valor, int dia, List<dynamic>? lanc})> contas = const []}) {
   final p = projecao(lancs, ano, mes, DateTime(ano, mes, 1),
       categoriasFixas: categoriasFixas, previstos: previstos, soRecentes: true, mudancas: mudancas);
   if (p == null) return null;
@@ -845,10 +846,10 @@ Fechamento? fechamento(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
         achados.isNotEmpty && achados.every((l) => l.fixa == excecao)));
   }
 
-  final contas = p.recorrentes.where((r) => r.tipo == 'saida' && r.grupo != 'poupanca').toList();
-  for (final r in contas) {
+  final costume = p.recorrentes.where((r) => r.tipo == 'saida' && r.grupo != 'poupanca').toList();
+  for (final r in costume) {
     var livres = [for (final l in reais) if (!usados.contains(l) && _chave(l) == r.chave) l];
-    if (contas.where((x) => x.chave == r.chave).length > 1 && livres.isNotEmpty) {
+    if (costume.where((x) => x.chave == r.chave).length > 1 && livres.isNotEmpty) {
       livres = [livres.reduce((a, b) => (b.valor - r.valor).abs() < (a.valor - r.valor).abs() ? b : a)];
     }
     linha(r.nome, r.valor, livres, r.dia);
@@ -858,14 +859,30 @@ Fechamento? fechamento(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     final achado = reais.where((l) => !usados.contains(l) && (l.valor - x.valor).abs() < 0.01).firstOrNull;
     linha(x.descricao, x.valor, [?achado], x.data.day);
   }
+  // cadastradas em Contas a pagar que o extrato sozinho não previa
+  for (final k in contas) {
+    if (linhas.any((x) => mesmoNome(k.nome, x.nome))) continue;
+    final livres = [for (final l in reais) if (!usados.contains(l)) l];
+    final pago = k.lanc;
+    final achado = livres
+            .where((l) =>
+                pago != null &&
+                '${_isoDia(l.data)}|${normalizar(l.descricao)}' == '${pago[0]}|${pago[1]}' &&
+                (l.valor - (pago[2] as num)).abs() < 0.005)
+            .firstOrNull ??
+        livres.where((l) => (l.valor - k.valor).abs() < 0.01 || mesmoNome(k.nome, l.descricao)).firstOrNull;
+    linha(k.nome, k.valor, [?achado], k.dia);
+  }
   final guardado = {for (final r in p.recorrentes) if (r.grupo == 'poupanca') r.chave};
   final fora = [
     for (final l in reais)
       if (!usados.contains(l) && !guardado.contains(_chave(l)) && !categoriasPoupanca.contains(l.categoria)) l
   ]..sort((a, b) => b.valor.compareTo(a.valor));
   final resto = _r(fora.fold(0.0, (a, l) => a + l.valor));
+  final falta = linhas.where((x) => x.situacao == 'ainda não veio').fold(0.0, (a, x) => a + x.previsto) +
+      (p.diaADia > resto ? p.diaADia - resto : 0);
   return Fechamento(linhas, fora, _r(linhas.fold(0.0, (a, x) => a + x.previsto) + p.diaADia),
-      _r(linhas.fold(0.0, (a, x) => a + x.real) + resto), resto, p.diaADia, corrente);
+      _r(linhas.fold(0.0, (a, x) => a + x.real) + resto), resto, p.diaADia, corrente, _r(falta));
 }
 
 class ItemFalta {
@@ -1279,3 +1296,5 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
         faturas: faturas);
   return (cal, p);
 }
+
+String _isoDia(DateTime d) => d.toIso8601String().substring(0, 10);

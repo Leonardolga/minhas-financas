@@ -22,7 +22,8 @@ class TelaFechamento extends StatelessWidget {
     return fechamento(await e.banco.lancamentosEntre(DateTime(1900), DateTime(2200), contaId: e.contaId), e.ano,
         e.mes, hoje,
         previstos: await e.banco.previstos(contaId: e.contaId), categoriasFixas: await e.banco.categoriasFixas(),
-        mudancas: await cp.mudancas(e.banco));
+        mudancas: await cp.mudancas(e.banco),
+        contas: e.contaId != null ? const [] : await cp.doFechamento(e.banco, e.ano, e.mes));
   }
 
   @override
@@ -134,7 +135,7 @@ class _ComputadorState extends State<_Computador> {
           Numeros([
             Numero('O app previa gastar', brl(r.previsto)),
             Numero(r.parcial ? 'Gastou até agora' : 'Gastou', brl(r.real)),
-            Numero('Diferença', brl(r.real - r.previsto)),
+            r.parcial ? Numero('Ainda pode sair', brl(r.falta)) : Numero('Diferença', brl(r.real - r.previsto)),
           ]),
           if (r.parcial) ...[
             const SizedBox(height: 10),

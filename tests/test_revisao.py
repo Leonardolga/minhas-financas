@@ -133,3 +133,16 @@ def test_resgate_sem_aplicacao_sai_da_poupanca():
     assert calendario.guardado(ls, 2027, 1) == {"investido": 0, "poupanca": 100, "total": 100}
     meta = {"nome": "Viagem", "alvo": 2000, "inicial": 0, "usar_poupanca": 1, "parte": 100, "criada": "2027-01-01"}
     assert insights.progresso_meta(meta, ls, date(2027, 1, 10))["juntado"] == 100
+
+
+def test_fechamento_conta_as_contas_cadastradas_e_diz_o_que_ainda_pode_sair(b):
+    outros = _cat(b, "Outras despesas")
+    for m in (10, 11, 12):
+        b.criar_lancamento(date(2026, m, 10), "ALUGUEL TESTE", 1000, "saida", outros)
+    cp.salvar(b, "Aluguel teste", 1000, date(2027, 1, 10))  # já prevista pelo extrato: não conta duas vezes
+    cp.salvar(b, "Seguro do carro", 300, date(2027, 1, 20), vezes=1)
+    sem = calendario.fechamento(b.listar_lancamentos(), 2027, 1, date(2027, 1, 2))
+    r = calendario.fechamento(b.listar_lancamentos(), 2027, 1, date(2027, 1, 2),
+                              contas=cp.do_fechamento(b, 2027, 1))
+    assert r["previsto"] == sem["previsto"] + 300
+    assert r["falta"] >= 1300

@@ -124,6 +124,13 @@ def do_mes(b, ano, mes, hoje):
     return atrasadas + sorted(deste, key=lambda o: (o["vencimento"], o["nome"].casefold()))
 
 
+def do_fechamento(b, ano, mes):
+    """As contas cadastradas do mês, para o Fechamento: entram no previsto, como no Falta pagar do Início."""
+    return [{"nome": o["nome"], "valor": o["valor"], "dia": o["vencimento"].day,
+             "lanc": (o["paga"] or {}).get("lanc")}
+            for o in do_mes(b, ano, mes, date(ano, mes, 1)) if o["mes"] == _mes(ano, mes)]
+
+
 def avisos(b, hoje):
     """Atrasadas e as que vencem nos próximos dias (inclusive as do comecinho do mês que vem)."""
     contas, pagos, aj = listar(b), _ler(b, "pago_*"), _ajustes(b)

@@ -382,7 +382,7 @@ def dia_para_incluir(dia_costume, ano, mes, hoje):
     return dia_costume if dia_costume and hoje.day + 2 < dia_costume <= fim else fim
 
 
-def fechamento(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), mudancas=()):
+def fechamento(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previstos=(), mudancas=(), contas=()):
     """O que o app teria previsto no dia 1º do mês x o que aconteceu, conta por conta. None sem histórico."""
     p = projecao(lancamentos, ano, mes, date(ano, mes, 1), categorias_fixas, so_recentes=True, previstos=previstos,
                  mudancas=mudancas)
@@ -406,11 +406,11 @@ def fechamento(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
                        "ids": [l["id"] for l in achados if l.get("id")],
                        "excecao": bool(achados) and all(l.get("fixa") == EXCECAO for l in achados)})
 
-    contas = [r for r in p["recorrentes"] if r["tipo"] == "saida" and r["grupo"] != "poupanca"]
+    costume = [r for r in p["recorrentes"] if r["tipo"] == "saida" and r["grupo"] != "poupanca"]
     quantas = {}
-    for r in contas:
+    for r in costume:
         quantas[r["chave"]] = quantas.get(r["chave"], 0) + 1
-    for r in contas:
+    for r in costume:
         livres = [l for l in reais if id(l) not in usados and _chave(l) == r["chave"]]
         if quantas[r["chave"]] > 1 and livres:  # várias vezes por mês: uma de cada, a de valor mais perto
             livres = [min(livres, key=lambda l: abs(float(l["valor"]) - r["valor"]))]
@@ -419,12 +419,26 @@ def fechamento(lancamentos, ano, mes, hoje, categorias_fixas=FIXAS_PADRAO, previ
         if x["tipo"] == "saida":
             achado = next((l for l in reais if id(l) not in usados and abs(float(l["valor"]) - x["valor"]) < 0.01), None)
             linha(x["nome"], x["valor"], [achado] if achado else [], x["dia"])
+    from contas_pagar import mesmo_nome
+    from importador import normalizar
+    for c in contas:  # cadastradas em Contas a pagar que o extrato sozinho não previa
+        if any(mesmo_nome(c["nome"], x["nome"]) for x in linhas):
+            continue
+        livres = [l for l in reais if id(l) not in usados]
+        pago = c.get("lanc")
+        achado = next((l for l in livres if pago and [str(_data(l)), normalizar(l["descricao"]),
+                                                      round(float(l["valor"]), 2)] == pago), None) \
+            or next((l for l in livres if abs(float(l["valor"]) - c["valor"]) < 0.01
+                     or mesmo_nome(c["nome"], l["descricao"])), None)
+        linha(c["nome"], c["valor"], [achado] if achado else [], c["dia"])
     guardado = {r["chave"] for r in p["recorrentes"] if r["grupo"] == "poupanca"}
     fora = sorted((l for l in reais if id(l) not in usados and _chave(l) not in guardado
                    and l.get("categoria") not in CATEGORIAS_POUPANCA), key=lambda l: -float(l["valor"]))
     resto = round(sum(float(l["valor"]) for l in fora), 2)
     total_previsto = round(sum(x["previsto"] for x in linhas) + p["dia_a_dia"], 2)
+    falta = sum(x["previsto"] for x in linhas if x["situacao"] == "ainda não veio") + max(p["dia_a_dia"] - resto, 0)
     return {"linhas": linhas, "fora": fora, "resto": resto, "dia_a_dia": p["dia_a_dia"], "parcial": corrente,
+            "falta": round(falta, 2),
             "previsto": total_previsto, "real": round(sum(x["real"] for x in linhas) + resto, 2)}
 
 

@@ -497,6 +497,15 @@ Future<void> pagueiPorFora(Banco b, Novidade x) async {
 
 /// As contas do mês no formato dos "previstos" do calendário. As pagas vêm marcadas: não entram nas somas,
 /// só servem para a previsão não repetir a mesma conta que ela já reconheceu nos extratos.
+/// As contas cadastradas do mês, para o Fechamento (contas_pagar.do_fechamento no computador).
+Future<List<({String nome, double valor, int dia, List<dynamic>? lanc})>> doFechamento(Banco b, int ano, int mes) async {
+  final chave = '$ano-${'$mes'.padLeft(2, '0')}';
+  return [
+    for (final o in await doMes(b, ano, mes, DateTime(ano, mes, 1)))
+      if (o.mes == chave) (nome: o.conta.nome, valor: o.conta.valor, dia: o.vencimento.day, lanc: o.paga?.lanc)
+  ];
+}
+
 Future<List<Previsto>> previstos(Banco b, int ano, int mes, DateTime hoje) async {
   final dia1 = DateTime(hoje.year, hoje.month, hoje.day + 1);
   final saida = [

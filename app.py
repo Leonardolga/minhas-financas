@@ -2617,8 +2617,10 @@ def pagina_calendario():
     if futuro:  # o mês que ainda não chegou é mostrado pela projeção, partindo de como o mês de hoje fecha
         ano, mes = hoje.year, hoje.month
     previstos = b.listar_previstos(conta) + contas_no_calendario(b, ano, mes)
+    ajustes, muda = b.ajustes_falta(ano, mes), contas_pagar.mudancas(b)
     esperados = calendario.ajustar_esperados(
-        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas(), mudancas=contas_pagar.mudancas(b)), b.ajustes_falta(ano, mes))
+        calendario.esperados_do_mes(lancs, ano, mes, hoje, b.categorias_fixas(), mudancas=muda), ajustes,
+        calendario.falta_pagar(lancs, ano, mes, hoje, b.categorias_fixas(), previstos, ajustes, muda))
     cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos, esperados=esperados)
     prox_a, prox_m = insights.somar_meses(ano, mes, 1)
     nome_mes, nome_prox = f"{MESES[mes - 1]}/{ano}", f"{MESES[prox_m - 1]}/{prox_a}"
@@ -3620,37 +3622,50 @@ def mostrar_juntadas(b, juntadas, chave):
             st.rerun()
 
 
+def tabela_falta(b, itens, ano, mes, grupo):
+    """Um grupo da lista do que falta: marcar, desmarcar e corrigir o valor."""
+    tabela = pd.DataFrame([{"Vai pagar": i["marcado"], "Dia": i["dia"], "Conta": i["nome"], "Valor": i["valor"],
+                            "Por quê": i["detalhe"]} for i in itens])
+    v = st.session_state.get("versao_falta", 0)
+    novo = st.data_editor(
+        tabela, hide_index=True, width="stretch", disabled=["Dia", "Conta", "Por quê"],
+        key=f"falta_{grupo}_{ano}_{mes}_{v}",
+        column_config={"Valor": st.column_config.NumberColumn("Valor (R$)", min_value=0.0, format="%.2f"),
+                       "Dia": st.column_config.NumberColumn(width="small")})
+    mudou = False
+    for i, marcado, valor in zip(itens, novo["Vai pagar"], novo["Valor"]):
+        if bool(marcado) != i["marcado"]:
+            b.marcar_falta(ano, mes, i, bool(marcado))
+            mudou = True
+        if pd.notna(valor) and round(float(valor), 2) != i["valor"]:
+            a = b.ajustes_falta(ano, mes)
+            b.definir_ajustes_falta(ano, mes, {**a, "valores": {**a.get("valores", {}), i["chave"]: round(float(valor), 2)}})
+            mudou = True
+    if mudou:
+        st.session_state["versao_falta"] = v + 1
+        st.rerun()
+
+
 def secao_falta(b, falta, ano, mes):
     """A lista do que falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta."""
     with st.expander(f"🧾 Falta pagar neste mês: {brl(falta['total'])}"):
         st.caption("É o que soma na **Previsão de gastos**. Desmarque o que não vai ter, corrija o valor ou "
                    "inclua o que faltou. Quando a conta aparecer no extrato, ela sai da lista sozinha.")
         mostrar_juntadas(b, falta.get("juntadas", []), "falta")
-        itens = falta["itens"]
-        if itens:
-            tabela = pd.DataFrame([{"Vai pagar": i["marcado"], "Dia": i["dia"], "Conta": i["nome"],
-                                    "Valor": i["valor"]} for i in itens])
-            v = st.session_state.get("versao_falta", 0)
-            novo = st.data_editor(
-                tabela, hide_index=True, width="stretch", disabled=["Dia", "Conta"], key=f"falta_{ano}_{mes}_{v}",
-                column_config={"Valor": st.column_config.NumberColumn("Valor (R$)", min_value=0.0, format="%.2f"),
-                               "Dia": st.column_config.NumberColumn(width="small")})
-            ajustes = b.ajustes_falta(ano, mes)
-            tirados, valores = set(ajustes.get("tirados", [])), dict(ajustes.get("valores", {}))
-            mudou = False
-            for i, marcado, valor in zip(itens, novo["Vai pagar"], novo["Valor"]):
-                if bool(marcado) != i["marcado"]:
-                    tirados.symmetric_difference_update({i["chave"]})
-                    mudou = True
-                if pd.notna(valor) and round(float(valor), 2) != i["valor"]:
-                    valores[i["chave"]] = round(float(valor), 2)
-                    mudou = True
-            if mudou:
-                b.definir_ajustes_falta(ano, mes, {"tirados": sorted(tirados), "valores": valores})
-                st.session_state["versao_falta"] = v + 1
-                st.rerun()
+        grupos = {g: [i for i in falta["itens"] if i["grupo"] == g] for g in calendario.GRUPOS}
+        if grupos["certa"]:
+            st.markdown("**✅ Contas certas**")
+            st.caption("Vêm todo mês ou estão em Contas a pagar.")
+            tabela_falta(b, grupos["certa"], ano, mes, "certa")
         else:
-            st.write("Nada que se repete está faltando.")
+            st.write("Nenhuma conta certa está faltando.")
+        if grupos["pode"]:
+            st.markdown("**❔ Pode acontecer**")
+            st.caption("Não somam no total. Marque a que vai ter neste mês; o app lembra nos próximos.")
+            tabela_falta(b, grupos["pode"], ano, mes, "pode")
+        if grupos["parou"] and st.toggle(f"Parou de vir ({len(grupos['parou'])})", key="falta_parou",
+                                         help="Contas que não aparecem há 2 meses ou mais."):
+            tabela_falta(b, grupos["parou"], ano, mes, "parou")
         incluir_falta(b, falta, ano, mes)
         if falta["dia_a_dia"] >= 1:
             st.caption(f"Fora da previsão: o dia a dia (mercado, lanches…), que nos dias que faltam costuma somar "

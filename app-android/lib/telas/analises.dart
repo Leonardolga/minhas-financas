@@ -144,10 +144,18 @@ class TelaAnalises extends StatelessWidget {
 }
 
 /// O que ainda falta pagar no mês: desmarcar, corrigir o valor ou incluir uma conta.
-class ListaFalta extends StatelessWidget {
+class ListaFalta extends StatefulWidget {
   const ListaFalta(this.e, this.f, {super.key});
   final Estado e;
   final Falta f;
+  @override
+  State<ListaFalta> createState() => _ListaFaltaState();
+}
+
+class _ListaFaltaState extends State<ListaFalta> {
+  bool _verParou = false;
+  Estado get e => widget.e;
+  Falta get f => widget.f;
 
   Future<void> _mudar(void Function(Set<String>, Map<String, double>) mudanca) async {
     final (tirados, valores) = await e.banco.ajustesFalta(e.ano, e.mes);
@@ -187,6 +195,31 @@ class ListaFalta extends StatelessWidget {
     );
   }
 
+  Widget _linha(BuildContext context, ItemFalta i) => Row(children: [
+        Checkbox(
+            value: i.marcado,
+            onChanged: (v) async {
+              await e.banco.marcarFalta(e.ano, e.mes, i.chave, i.conta, v!);
+              e.mudou();
+            }),
+        Expanded(
+            child: InkWell(
+          onTap: () async {
+            final r = await _pedir(context, i.nome, nome: i.nome, valor: i.valor);
+            if (r != null) await _mudar((_, valores) => valores[i.chave] = r.$2);
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(i.nome, maxLines: 2, overflow: TextOverflow.ellipsis),
+              Text('${brl(i.valor)} · dia ${i.dia}',
+                  style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary)),
+              if (i.detalhe.isNotEmpty) Text(i.detalhe, style: Theme.of(context).textTheme.bodySmall),
+            ]),
+          ),
+        )),
+      ]);
+
   @override
   Widget build(BuildContext context) {
     final pequeno = Theme.of(context).textTheme.bodySmall;
@@ -194,27 +227,26 @@ class ListaFalta extends StatelessWidget {
       const SizedBox(height: 8),
       Text('Desmarque o que não vai ter ou toque no valor para corrigir.', style: pequeno),
       AvisoJuntadas(e, f.juntadas),
-      for (final i in f.itens)
-        Row(children: [
-          Checkbox(
-              value: i.marcado,
-              onChanged: (v) => _mudar((tirados, _) => v! ? tirados.remove(i.chave) : tirados.add(i.chave))),
-          Expanded(
-              child: InkWell(
-            onTap: () async {
-              final r = await _pedir(context, i.nome, nome: i.nome, valor: i.valor);
-              if (r != null) await _mudar((_, valores) => valores[i.chave] = r.$2);
-            },
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 6),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text(i.nome, maxLines: 2, overflow: TextOverflow.ellipsis),
-                Text('${brl(i.valor)} · dia ${i.dia}',
-                    style: TextStyle(fontWeight: FontWeight.w600, color: Theme.of(context).colorScheme.primary)),
-              ]),
-            ),
-          )),
-        ]),
+      for (final (grupo, titulo, explica) in const [
+        ('certa', '✅ Contas certas', 'Vêm todo mês ou estão em Contas a pagar.'),
+        ('pode', '❔ Pode acontecer', 'Não somam no total. Marque a que vai ter neste mês; o app lembra nos próximos.'),
+        ('parou', '', 'Contas que não aparecem há 2 meses ou mais.'),
+      ])
+        if (f.itens.any((i) => i.grupo == grupo)) ...[
+          if (grupo == 'parou')
+            TextButton.icon(
+                icon: Icon(_verParou ? Icons.expand_less : Icons.expand_more),
+                label: Text('Parou de vir (${f.itens.where((i) => i.grupo == grupo).length})'),
+                onPressed: () => setState(() => _verParou = !_verParou))
+          else
+            Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Text(titulo, style: const TextStyle(fontWeight: FontWeight.w700))),
+          if (grupo != 'parou' || _verParou) ...[
+            Text(explica, style: pequeno),
+            for (final i in f.itens.where((i) => i.grupo == grupo)) _linha(context, i),
+          ],
+        ],
       TextButton.icon(
         icon: const Icon(Icons.add),
         label: const Text('Incluir o que falta'),

@@ -867,8 +867,17 @@ class ItemFalta {
   final double valor;
   final int dia;
   final bool marcado;
-  const ItemFalta(this.chave, this.nome, this.valor, this.dia, this.categoria, this.marcado);
+  final String grupo, detalhe; // um de [gruposFalta] e o porquê
+  final String? conta; // a conta que se repete (o app lembra o que a pessoa marcou); null em boleto e anotado
+  const ItemFalta(this.chave, this.nome, this.valor, this.dia, this.categoria, this.marcado,
+      {this.grupo = 'certa', this.conta, this.detalhe = ''});
 }
+
+const gruposFalta = ['certa', 'pode', 'parou'];
+const _meses = [
+  'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro',
+  'dezembro'
+];
 
 class Falta {
   final List<ItemFalta> itens;
@@ -939,6 +948,8 @@ Falta? faltaPagar(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     List<Previsto> previstos = const [],
     Set<String> tirados = const {},
     Map<String, double> valores = const {},
+    Set<String> marcados = const {},
+    Map<String, bool> lembra = const {},
     List<Map<String, dynamic>> mudancas = const []}) {
   if (ano != hoje.year || mes != hoje.month) return null;
   final p = projecao(lancs, ano, mes, hoje, categoriasFixas: categoriasFixas, mudancas: mudancas);
@@ -956,8 +967,17 @@ Falta? faltaPagar(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     if (noMes(l.data) && l.tipo == 'saida' && rotina[l] != false) feitos[_chave(l)] = (feitos[_chave(l)] ?? 0) + 1;
   }
   final itens = <ItemFalta>[];
-  void item(String chave, String nome, double valor, int dia, String categoria) => itens
-      .add(ItemFalta(chave, nome, _r(valores[chave] ?? valor), dia, categoria, !tirados.contains(chave)));
+  void item(String chave, String nome, double valor, int dia, String categoria,
+      {String grupo = 'certa', String? conta, String detalhe = ''}) {
+    final antes = lembra[conta];
+    if (antes != null && grupo != 'parou') {
+      // o que a pessoa marcou ou tirou antes vale nos outros meses
+      (grupo, detalhe) = antes ? ('certa', 'você marcou antes') : ('pode', 'você tirou antes');
+    }
+    itens.add(ItemFalta(chave, nome, _r(valores[chave] ?? valor), dia, categoria,
+        marcados.contains(chave) || (grupo == 'certa' && !tirados.contains(chave)),
+        grupo: grupo, conta: conta, detalhe: detalhe));
+  }
 
   final contasDoMes = [for (final x in previstos) if (x.contaPagar && noMes(x.data)) x];
   final aMostrar = [
@@ -965,39 +985,86 @@ Falta? faltaPagar(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
   ];
   final (esperadas, _, juntadas) = semAnotadas(
       semRepetidas(p.recorrentes, contasDoMes, _deRecorrente).$1, aMostrar, _deRecorrente, (r) => r.dia);
+  // o histórico de cada conta nos meses que a projeção olha (sem os pedidos extras)
+  final historia = <String, Map<(int, int), List<Lancamento>>>{};
+  for (final l in lancs) {
+    final m = (l.data.year, l.data.month);
+    if (l.tipo == 'saida' && !l.interna && rotina[l] != false && l.fixa != excecao && (base.contains(m) || noMes(l.data))) {
+      historia.putIfAbsent(_chave(l), () => {}).putIfAbsent(m, () => []).add(l);
+    }
+  }
+  List<T> ultimos<T>(List<T> v, int n) => v.skip(v.length > n ? v.length - n : 0).toList();
+
+  (String, String, int) classificar(String chave) {
+    final porMes = historia[chave] ?? const <(int, int), List<Lancamento>>{};
+    final vieram = [for (final m in base) if (porMes.containsKey(m)) m];
+    final recentes = [for (final m in ultimos(base, 3)) if (porMes.containsKey(m)) m];
+    final quantos = [for (final m in recentes.isEmpty ? vieram : recentes) porMes[m]!.length]..sort();
+    final vezes = quantos.isEmpty ? 1 : quantos[quantos.length ~/ 2];
+    if (vieram.isNotEmpty && ![...ultimos(base, 2), (ano, mes)].any(porMes.containsKey)) {
+      return ('parou', 'nada desde ${_meses[vieram.last.$2 - 1]}', vezes);
+    }
+    final ultima = vieram.isEmpty ? '' : ' · última em ${_meses[vieram.last.$2 - 1]}';
+    if (vezes > 1) return ('pode', 'várias vezes por mês', vezes);
+    if (recentes.length < ultimos(base, 3).length) return ('pode', 'não é todo mês$ultima', vezes);
+    final v = [for (final m in recentes) porMes[m]!.first.valor];
+    final cat = porMes[recentes.last]!.first.categoria;
+    final variacao = v.reduce((a, b) => a > b ? a : b) - v.reduce((a, b) => a < b ? a : b);
+    if (cat == 'Cartão de crédito' || categoriasFixas.contains(cat) || variacao <= _estavel * _mediana(v)) {
+      return ('certa', 'todo mês', vezes);
+    }
+    return ('pode', 'o valor varia$ultima', vezes);
+  }
+
+  // várias vezes no mês: uma linha só, com o que ainda costuma faltar
+  void varias(String chave, String nome, int dia, String categoria) {
+    final porMes = historia[chave] ?? const <(int, int), List<Lancamento>>{};
+    final totais = ultimos(
+        [for (final m in base) if (porMes.containsKey(m)) porMes[m]!.fold(0.0, (a, l) => a + l.valor)], 3);
+    if (totais.isEmpty || contasDoMes.any((c) => mesmoNome(c.descricao, nome))) return;
+    final falta = _mediana(totais) - (porMes[(ano, mes)] ?? const <Lancamento>[]).fold(0.0, (a, l) => a + l.valor);
+    if (falta >= 0.01) {
+      item('$chave|g', nome, falta, dia, categoria,
+          grupo: 'pode', conta: chave, detalhe: 'várias vezes por mês · costuma somar');
+    }
+  }
+
+  final agrupadas = <String>{};
+  final minimoMeses = base.length < 3 ? base.length : 3;
   for (final r in esperadas) {
-    if (r.tipo != 'saida' || r.grupo == 'poupanca') continue;
+    if (r.tipo != 'saida' || r.grupo == 'poupanca' || agrupadas.contains(r.chave)) continue;
+    final (grupo, detalhe, vezes) = classificar(r.chave);
+    if (vezes > 1 && grupo != 'parou') {
+      if (r.meses >= minimoMeses) {
+        agrupadas.add(r.chave);
+        final dia = [for (final x in esperadas) if (x.chave == r.chave) x.dia].reduce((a, b) => a > b ? a : b);
+        varias(r.chave, r.nome, dia, r.categoria);
+      }
+      continue;
+    }
     if ((feitos[r.chave] ?? 0) > 0) {
       feitos[r.chave] = feitos[r.chave]! - 1;
       continue;
     }
-    if (r.meses >= (base.length < 3 ? base.length : 3) && r.dia >= ultimo - _folga) {
-      item('${r.chave}|${r.diaMeio}', r.nome, r.valor, r.dia, r.categoria);
+    if (r.meses >= minimoMeses && r.dia >= ultimo - _folga) {
+      item('${r.chave}|${r.diaMeio}', r.nome, r.valor, r.dia, r.categoria, grupo: grupo, conta: r.chave, detalhe: detalhe);
     }
   }
-  // PIX para a mesma pessoa várias vezes no mês (ex.: cada consulta): se este mês veio menos que de costume
-  final jaNaLista = {for (final r in p.recorrentes) r.chave};
-  final pix = <String, Map<(int, int), List<Lancamento>>>{};
-  for (final l in lancs) {
-    final m = (l.data.year, l.data.month);
-    if (l.tipo == 'saida' && !l.interna && (l.pessoa ?? '').isNotEmpty && (base.contains(m) || noMes(l.data))) {
-      pix.putIfAbsent(_chave(l), () => {}).putIfAbsent(m, () => []).add(l);
-    }
-  }
-  for (final e in pix.entries) {
+  // PIX para a mesma pessoa várias vezes no mês em dias sem padrão (a projeção não os mostra)
+  final naProjecao = {for (final r in p.recorrentes) r.chave};
+  for (final e in historia.entries) {
     final antes = [for (final m in base) if (e.value[m] != null) e.value[m]!];
-    if (jaNaLista.contains(e.key) || base.length < 4 || antes.length < base.length - 1) continue;
+    if (naProjecao.contains(e.key) || base.length < 4 || antes.length < base.length - 1) continue;
+    if ((antes.last.last.pessoa ?? '').isEmpty) continue;
     final todos = [for (final v in antes) ...v];
     final vezes = <double, int>{};
     for (final l in todos) {
       vezes[_r(l.valor)] = (vezes[_r(l.valor)] ?? 0) + 1;
     }
-    final comum = vezes.entries.reduce((a, b) => b.value > a.value ? b : a);
-    if (comum.value < 0.7 * todos.length) continue;
-    final faltam = _mediana([for (final v in antes) v.length]).floor() - (e.value[(ano, mes)]?.length ?? 0);
-    final ultimoPix = todos.reduce((a, b) => b.data.isAfter(a.data) ? b : a);
-    for (var n = 0; n < faltam; n++) {
-      item('${e.key}|x$n', 'PIX para ${ultimoPix.pessoa}', comum.key, _diasNoMes(ano, mes), ultimoPix.categoria);
+    if (vezes.values.reduce((a, b) => b > a ? b : a) < 0.7 * todos.length) continue;
+    if (_mediana([for (final v in antes) v.length]) > 1) {
+      final ultimoPix = todos.reduce((a, b) => b.data.isAfter(a.data) ? b : a);
+      varias(e.key, 'PIX para ${ultimoPix.pessoa}', _diasNoMes(ano, mes), ultimoPix.categoria);
     }
   }
   for (final x in contasDoMes) {
@@ -1020,22 +1087,44 @@ Falta? faltaPagar(List<Lancamento> lancs, int ano, int mes, DateTime hoje,
     }
     item('previsto|${x.id}', x.descricao, x.valor, x.data.day, x.categoria);
   }
-  itens.sort((a, b) => a.dia != b.dia ? a.dia.compareTo(b.dia) : b.valor.compareTo(a.valor));
+  int ordem(ItemFalta i) => gruposFalta.indexOf(i.grupo);
+  itens.sort((a, b) => ordem(a) != ordem(b)
+      ? ordem(a).compareTo(ordem(b))
+      : a.dia != b.dia
+          ? a.dia.compareTo(b.dia)
+          : b.valor.compareTo(a.valor));
   final dias = _diasNoMes(ano, mes);
   return Falta(itens, _r(itens.where((i) => i.marcado).fold(0.0, (a, i) => a + i.valor)),
       _r(p.diaADia * (dias - ultimo) / dias), ultimo, juntadas);
 }
 
-/// O que a pessoa desmarcou ou corrigiu na lista do que falta vale também no calendário.
-List<Previsto> ajustarEsperados(List<Previsto> esperados, Set<String> tirados, Map<String, double> valores) => [
-      for (final e in esperados)
-        if (!tirados.contains(e.chaveFalta))
-          valores.containsKey(e.chaveFalta)
-              ? Previsto(
-                  data: e.data, descricao: e.descricao, valor: valores[e.chaveFalta]!, tipo: e.tipo,
-                  categoria: e.categoria, esperado: true, chaveFalta: e.chaveFalta, quando: e.quando)
-              : e
-    ];
+/// O que está fora da lista do que falta (desmarcado, "pode acontecer" sem marcar, parou de vir) ou foi corrigido
+/// nela vale também no calendário.
+List<Previsto> ajustarEsperados(List<Previsto> esperados, Set<String> tirados, Map<String, double> valores,
+    [Falta? falta]) {
+  final itens = {for (final i in falta?.itens ?? const <ItemFalta>[]) i.chave: i};
+  final juntas = {for (final i in itens.values) if (i.chave.endsWith('|g')) i.conta: i};
+  Previsto com(Previsto e, double valor, String chave) => Previsto(
+      data: e.data, descricao: e.descricao, valor: valor, tipo: e.tipo, categoria: e.categoria, esperado: true,
+      chaveFalta: chave, quando: e.quando);
+  final out = <Previsto>[];
+  final postas = <String>{};
+  for (final e in esperados) {
+    final chave = e.chaveFalta;
+    final corte = chave.lastIndexOf('|');
+    final conta = corte < 0 ? '' : chave.substring(0, corte);
+    final junta = e.tipo == 'saida' ? juntas[conta] : null;
+    if (junta != null) {
+      // várias vezes no mês: vale a linha da lista, uma vez só
+      if (junta.marcado && postas.add(conta)) out.add(com(e, junta.valor, junta.chave));
+      continue;
+    }
+    final item = e.tipo == 'saida' ? itens[chave] : null;
+    if (item != null ? !item.marcado : tirados.contains(chave)) continue;
+    out.add(valores.containsKey(chave) ? com(e, valores[chave]!, chave) : e);
+  }
+  return out;
+}
 
 /// Junta o que o calendário precisa do banco: o mês escolhido e a projeção do seguinte.
 /// No mês de hoje: o que costuma entrar ou sair todo mês (pelos 6 meses anteriores), cai depois de hoje
@@ -1160,8 +1249,12 @@ Future<(MesCalendario, Projecao?)> calendarioDoMes(Banco b, int ano, int mes, {i
   final (tirados, valores) = await b.ajustesFalta(ano, mes);
   final fixas = await b.categoriasFixas();
   final mud = await cp.mudancas(b);
+  final (marcados, lembra) = await b.marcasFalta(ano, mes);
   final esperados = ajustarEsperados(
-      esperadosDoMes(lancs, ano, mes, h, categoriasFixas: fixas, mudancas: mud), tirados, valores);
+      esperadosDoMes(lancs, ano, mes, h, categoriasFixas: fixas, mudancas: mud), tirados, valores,
+      faltaPagar(lancs, ano, mes, h,
+          categoriasFixas: fixas, previstos: prev, tirados: tirados, valores: valores, marcados: marcados,
+          lembra: lembra, mudancas: mud));
   final cal = diasDoMes(lancs, ano, mes, contas, hoje: h, previstos: [...prev, ...esperados]);
   final faturas = contaId == null ? await b.faturasPrevistas() : const <FaturaPrevista>[];
   var prox = DateTime(ano, mes + 1, 1);

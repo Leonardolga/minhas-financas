@@ -55,7 +55,8 @@ def base(b, hoje, n=MESES_VISTOS, conta=None):
 
     ajustes = b.ajustes_falta(ano, mes)
     esperados = calendario.ajustar_esperados(
-        calendario.esperados_do_mes(lancs, ano, mes, hoje, fixas, mudancas=muda), ajustes)
+        calendario.esperados_do_mes(lancs, ano, mes, hoje, fixas, mudancas=muda), ajustes,
+        calendario.falta_pagar(lancs, ano, mes, hoje, fixas, previstos(ano, mes), ajustes, muda))
     cal = calendario.dias_do_mes(lancs, ano, mes, contas, hoje=hoje, previstos=previstos(ano, mes),
                                  esperados=esperados)
     falta = calendario.falta_pagar(lancs, ano, mes, hoje, fixas, previstos(ano, mes), ajustes, muda)

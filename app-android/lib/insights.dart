@@ -91,8 +91,10 @@ Future<Insights> calcularInsights(Banco b, int ano, int mes, {DateTime? hoje}) a
       final p = (dia / dias) * (dia / dias) * (dia / dias);
       final ritmo = p * (gasto / dia) + (1 - p) * (mediaTotal / dias);
       final (tirados, valores) = await b.ajustesFalta(ano, mes);
+      final (marcados, lembra) = await b.marcasFalta(ano, mes);
       final falta = faltaPagar(await b.lancamentosEntre(DateTime(1900), DateTime(ano, mes + 1, 1)), ano, mes, hoje,
           previstos: [...await b.previstos(), ...await cp.previstos(b, ano, mes, hoje)], tirados: tirados, valores: valores,
+          marcados: marcados, lembra: lembra,
           categoriasFixas: await b.categoriasFixas(), mudancas: await cp.mudancas(b));
       // a fatura em aberto já está no que foi gasto: o pagamento dela, que está na lista, não soma de novo
       final resta = falta == null ? 0.0 : falta.total - cartaoJaContado(falta.itens, await b.faturasPrevistas(), ano, mes);

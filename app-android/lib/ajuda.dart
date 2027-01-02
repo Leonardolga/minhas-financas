@@ -26,7 +26,7 @@ const passosTour = [
 /// (pergunta, resposta).
 const perguntas = [
   ('De onde vem a previsão de gastos do mês?',
-      'É o que você já gastou mais o que falta pagar. Em Gráficos › Avisos, previsão e relatório PDF você vê a lista: desmarque o que não vai '
+      'É o que você já gastou mais o que falta pagar. Em Gráficos › Avisos, previsão e relatório PDF você vê a lista, em contas certas (somam), pode acontecer (marque a que vai ter) e parou de vir: desmarque o que não vai '
           'ter, toque para corrigir o valor ou inclua o que faltou. O dia a dia dos dias que faltam não entra.'),
   ('A mesma empresa aparece com nomes diferentes. Dá para juntar?',
       'Sim. O app junta sozinho quando o nome só foi cortado, abreviado ou grudado, e pergunta quando há dúvida. Em '

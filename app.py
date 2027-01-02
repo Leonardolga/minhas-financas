@@ -5461,6 +5461,11 @@ def pagina_perfis():
     st.title("Quem vai usar?")
     st.caption("Cada perfil tem seus próprios lançamentos, categorias e extratos, "
                "guardados em perfis/<nome>.")
+    apagado = st.session_state.pop("perfil_apagado", None)
+    if apagado is not None:
+        st.success("Perfil apagado deste computador.")
+        if apagado:
+            st.warning("Não consegui tirar das cópias: " + ", ".join(apagado) + ". Apague esses arquivos à mão.")
     pedindo = st.session_state.get("pedindo_senha")
     if pedindo:
         st.subheader(f"🔒 {pedindo}")
@@ -5898,6 +5903,7 @@ def pagina_backup():
 
     secao_levar_celular()
     secao_atualizacoes()
+    secao_apagar_dados(cfg)
 
     if lista:
         with st.expander("♻️ Restaurar um backup"):
@@ -5920,6 +5926,32 @@ def pagina_backup():
                 st.query_params.clear()
                 st.success(f"Backup restaurado. Os dados anteriores ficaram em {guardada.name}.")
                 st.rerun()
+
+
+def secao_apagar_dados(cfg):
+    """Apaga o perfil aberto deste computador, com duas confirmações."""
+    nome = st.session_state["perfil"]
+    with st.expander("🗑️ Apagar meus dados"):
+        st.warning(f"Apaga o perfil **{digitado(nome)}** deste computador: lançamentos, faturas, extratos, metas e "
+                   "senha. **Não dá para desfazer.** Não apaga o arquivo de sincronização que estiver no seu Google "
+                   "Drive, o que foi levado para o celular nem cópias que você salvou em outro lugar.")
+        copias = st.checkbox("Apagar também das cópias de backup deste computador", value=True, key="apagar_copias")
+        digitou = st.text_input(f"Para confirmar, escreva o nome do perfil: {nome}", key="apagar_nome")
+        if st.button("Apagar de vez", type="primary", disabled=digitou.strip() != nome, key="apagar_ok"):
+            google_drive.parar_todos()
+            _auto_sinc.clear()
+            _limpar_caches()
+            faltaram = backup.tirar_das_copias(perfis.PASTA_PERFIS, cfg["pasta_backup"], nome) if copias else []
+            try:
+                perfis.apagar(nome)
+            except OSError as e:
+                st.error(f"Não consegui apagar tudo: {e}. Feche o que estiver usando os arquivos e tente de novo.")
+                st.stop()
+            for k in ("perfil", "chave", "codigo_recuperacao"):
+                st.session_state.pop(k, None)
+            st.session_state["perfil_apagado"] = [a.name for a in faltaram]
+            st.query_params.clear()
+            st.rerun()
 
 
 def secao_levar_celular():

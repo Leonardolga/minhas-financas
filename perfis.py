@@ -50,6 +50,15 @@ def criar(nome, raiz=PASTA_PERFIS):
     return p
 
 
+def apagar(nome, raiz=PASTA_PERFIS):
+    """Apaga a pasta inteira do perfil (dados, extratos, faturas, senha e sincronização)."""
+    nome = nome_valido(nome)
+    pasta = Path(raiz) / nome
+    if pasta.parent != Path(raiz) or nome in (".", ".."):
+        raise ValueError("Nome de perfil inválido.")
+    shutil.rmtree(pasta)
+
+
 def migrar_legado(pasta_app=PASTA_APP, raiz=PASTA_PERFIS, nome=PERFIL_LEGADO):
     """Move dados/ e extratos/ da raiz do app (versão sem perfis) para perfis/<nome>/."""
     pasta_app, raiz = Path(pasta_app), Path(raiz)

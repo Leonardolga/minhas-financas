@@ -128,8 +128,13 @@ const perguntas = [
           'Ajustes. Sem PIN e sem digital, só reinstalando o app (os dados se perdem); por isso mantenha a cópia '
           'de segurança em dia.'),
   ('Meus dados vão para a internet?',
-      'Não. Ficam só neste celular, criptografados. A cópia de segurança só sai quando você escolhe onde salvar, '
-          'e vai trancada com a sua senha.'),
+      'Só se você usar Sincronizar ou salvar a cópia na nuvem. No aparelho os dados ficam criptografados. A cópia '
+          'de segurança e o arquivo de sincronização vão para onde você escolher, trancados com a sua senha. Quem fez '
+          'o app não recebe os seus dados.'),
+  ('Como apago todos os meus dados?',
+      'Em "Quem está usando?", abra o menu do perfil e toque em Apagar (para o perfil aberto agora, troque antes '
+          'para outro). Desinstalar o app também apaga tudo o que está no aparelho. Apague à parte as cópias e o '
+          'arquivo de sincronização que você salvou na nuvem.'),
   ('Como mudo para o tema escuro?',
       'Ajustes › Aparência e PIN: Igual ao celular, Claro ou Escuro.'),
 ];

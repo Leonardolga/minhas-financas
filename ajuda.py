@@ -285,8 +285,14 @@ FAQ = [
      "No app do celular: **Mais › Cópia de segurança › Restaurar**, escolha o arquivo e digite a senha. "
      "Restaurar troca tudo o que estava no perfil aberto do celular."),
     ("Começando", "Meus dados vão para a internet?",
-     "Não. Tudo fica numa pasta do seu computador (Documentos\\Financas\\perfis). O app só usa a internet "
-     "para baixar atualizações do próprio programa, sem enviar nenhum dado seu."),
+     "Só se você ligar a sincronização. Tudo fica numa pasta do seu computador (Documentos\\Financas\\perfis). "
+     "O app usa a internet para baixar atualizações do próprio programa, sem enviar nada seu, e, se você "
+     "ligar **Sincronizar**, para guardar no **seu** Google Drive um arquivo trancado com a sua senha. O acesso "
+     "pelo celular funciona só na rede da sua casa. Quem fez o app não recebe os seus dados."),
+    ("Segurança", "Como apago todos os meus dados?",
+     "Em **💾 Backup e atualizações**, abra **Apagar meus dados**, no fim da página, e escreva o nome do perfil "
+     "para confirmar. Dá para apagar também das cópias de backup. Se você usa sincronização, apague o arquivo "
+     "no seu Google Drive; no celular, apague o perfil em **Quem está usando?**."),
     ("Começando", "O que é um perfil?",
      "Cada pessoa da casa pode ter o seu perfil, com gastos, categorias e orçamento separados. "
      "Para trocar, clique no seu nome no pé da barra da esquerda e depois em **Trocar perfil**."),

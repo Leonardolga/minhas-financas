@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import cofre
+import perfis
 import sincronia
 
 PASTA_APP = Path(__file__).parent
@@ -201,3 +202,38 @@ def trancar_copias(pasta_perfis, pasta_backup, nome, chave):
         except (ValueError, OSError, zipfile.BadZipFile):
             continue  # segue listada em copias_legiveis
     return n
+
+
+# ---------- apagar os dados de um perfil ----------
+def tirar_das_copias(pasta_perfis, pasta_backup, nome):
+    """Tira o perfil dos backups deste computador e das pastas de antes de uma restauração. Os outros perfis
+    ficam como estão. Devolve as cópias em que não deu para mexer."""
+    nome = perfis.nome_valido(nome)
+    de_dele, faltaram = ("perfis", nome), []
+    for arq in listar(pasta_backup):
+        tmp = arq.with_name(arq.name + ".parcial")
+        try:
+            with zipfile.ZipFile(arq) as z:
+                ficam = [i for i in z.infolist() if Path(i.filename).parts[:2] != de_dele]
+                if len(ficam) == len(z.infolist()):
+                    continue
+                if ficam:
+                    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as novo:
+                        for i in ficam:
+                            novo.writestr(i, z.read(i), zipfile.ZIP_DEFLATED)
+            if ficam:
+                datas = arq.stat()
+                os.utime(tmp, (datas.st_atime, datas.st_mtime))
+                os.replace(tmp, arq)
+            else:
+                arq.unlink()
+        except (zipfile.BadZipFile, OSError):
+            faltaram.append(arq)
+        finally:
+            tmp.unlink(missing_ok=True)
+    for pasta in _guardadas(pasta_perfis):
+        if (pasta / nome).is_dir():
+            shutil.rmtree(pasta / nome, ignore_errors=True)
+            if (pasta / nome).exists():
+                faltaram.append(pasta / nome)
+    return faltaram

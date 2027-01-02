@@ -153,17 +153,17 @@ class _TelaCalendarioState extends State<TelaCalendario> {
         else
           (rotulo, cal.saldoFim, cal.saldoFim >= 0 ? corOk(context) : corAlerta(context)),
       ]),
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Text(
-            semSaldo
-                ? '🏦 Para ver o saldo de cada dia, informe o saldo de hoje da conta.'
-                : 'Toque num dia para ver os lançamentos.',
-            style: Theme.of(context).textTheme.bodySmall),
-      ),
+      // uma linha só, para a grade do mês caber melhor na tela (o "toque num dia" fica na Ajuda)
+      if (semSaldo)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text('🏦 Para ver o saldo de cada dia, informe o saldo de hoje da conta.',
+              style: Theme.of(context).textTheme.bodySmall),
+        ),
       Align(
         alignment: Alignment.centerLeft,
         child: TextButton.icon(
+            style: TextButton.styleFrom(visualDensity: VisualDensity.compact),
             onPressed: () => _informarSaldo(context),
             icon: const Icon(Icons.account_balance),
             label: const Text('Informar o saldo de hoje da conta')),
